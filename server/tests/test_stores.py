@@ -2243,3 +2243,62 @@ async def test_push_appstore_makes_the_next_version_first(tmp_path: Path) -> Non
     assert ("PATCH", "/v1/appInfoLocalizations/NEXT-DE") in calls
     assert not [c for c in calls if c[1].startswith("/v1/appInfoLocalizations/LIVE")]
     assert not [c for c in calls if c == ("PATCH", "/v1/appInfos/LIVE")]
+
+
+async def test_ios_build_is_refused_for_a_closed_version(tmp_path: Path) -> None:
+    """2026-11-28: allskyhub 1.5.0 and bortle 0.7.1 were released; Codemagic's builds then
+    failed after 20 minutes ("train ... is closed"). Now the hub says so before building."""
+    seen: list[str] = []
+    state = {"version": "0.7.1", "apple": "READY_FOR_DISTRIBUTION"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if request.url.host == "api.github.com":
+            assert request.url.path == "/repos/benhartwich/bortle-app/contents/pubspec.yaml"
+            return httpx.Response(200, text=f"name: bortle\nversion: {state['version']}+15\n")
+        if request.url.path.endswith("/apps"):
+            return httpx.Response(200, json={"data": [{"id": "A1", "attributes": {}}]})
+        if request.url.path.endswith("/apps/A1/appStoreVersions"):
+            version = {"versionString": "0.7.1", "appVersionState": state["apple"]}
+            return httpx.Response(200, json={"data": [{"id": "V1", "attributes": version}]})
+        return httpx.Response(404)
+
+    hub = stores.Stores(
+        tmp_path / "store", "benhartwich/allskyhub",
+        httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+    )  # fmt: skip
+    bortle = stores.OTHER_APPS["bortle"]
+    assert await appstore.closed_version(hub, bortle) is None  # no App Store key: no check
+    secret, meta = stores.parse_asc(_p8(), "2X9R4HXF34", ISSUER)
+    hub.vault.put("asc", secret, meta, by="a")
+    assert await appstore.closed_version(hub, bortle) == "0.7.1"
+    state["version"] = "0.7.2"  # raised on main: builds again
+    assert await appstore.closed_version(hub, bortle) is None
+    state["version"], state["apple"] = "0.7.1", "PREPARE_FOR_SUBMISSION"  # still open
+    assert await appstore.closed_version(hub, bortle) is None
+
+
+def test_a_further_apps_whats_new_comes_from_its_repository(tmp_path: Path) -> None:
+    """2026-11-28: what's new for an update of any app, from store/whats_new in its
+    repository (the App Store step reads it next to store/play)."""
+    import io
+    import tarfile
+
+    files = {
+        "store/play/de-DE/title.txt": b"bortle",
+        "store/whats_new/de-DE.txt": b"Fehlerbehebungen.",
+        "store/whats_new/en-US.txt": b"Bug fixes.",
+        "pubspec.yaml": b"name: bortle\nversion: 0.7.2+15\n",
+    }
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(f"bortle-app-0d8b95b/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    store = stores.extract_listing(out.getvalue(), tmp_path / "bortle")
+    play = store / "play"
+    assert stores.whats_new(play.parent / "whats_new") == {
+        "de-DE": "Fehlerbehebungen.",
+        "en-US": "Bug fixes.",
+    }

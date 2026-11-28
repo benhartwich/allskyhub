@@ -159,6 +159,14 @@ async def apps_action(
             )
         if action in ("build-android", "build-ios"):
             platform = action.removeprefix("build-")
+            if platform == "ios" and (closed := await appstore.closed_version(stores, other)):
+                raise admin_stores.StoreError(tr(
+                    f"Version {closed} ist im App Store schon freigegeben; Apple nimmt dafür "
+                    "keine Builds mehr an. Erst die Versionsnummer auf main anheben (pubspec.yaml "
+                    "bzw. app.json), dann bauen.",
+                    f"Version {closed} is already approved in the App Store; Apple takes no "
+                    "more builds for it. Raise the version number on main first (pubspec.yaml "
+                    "or app.json), then build."))  # fmt: skip
             await stores.build(platform, by, app=other)
             notice = (
                 tr(

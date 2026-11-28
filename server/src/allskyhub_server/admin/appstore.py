@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from allskyhub_server.admin.deploy import github_headers
 from allskyhub_server.admin.stores import (
     ASC,
     CONTACT_EMAIL,
@@ -38,6 +39,7 @@ from allskyhub_server.admin.stores import (
     _list,  # pyright: ignore[reportPrivateUsage]
     _message,  # pyright: ignore[reportPrivateUsage]
     _now,  # pyright: ignore[reportPrivateUsage]
+    github_token,
     whats_new,
 )
 
@@ -455,16 +457,20 @@ async def _version_texts(
     update: bool = False,
 ) -> None:
     """Texts and screenshots of the version in preparation, in both languages; for an
-    update also what's new (app/store/whats_new, allskyhub only so far)."""
+    update also what's new: ``whats_new/<locale>.txt`` next to the store folders
+    (app/store/whats_new here, store/whats_new in a further app's repository; for every
+    app since 2026-11-28)."""
     version_id = str(version["id"])
     number = _dict(version.get("attributes")).get("versionString", p.version)
-    news = whats_new(WHATS_NEW) if update and p.key == "allskyhub" else {}
+    folder = WHATS_NEW if p.key == "allskyhub" else play.parent / "whats_new"
+    news = whats_new(folder) if update else {}
     if update and any(locale not in news for locale in LOCALES):
+        where = "app/store/whats_new" if p.key == "allskyhub" else "store/whats_new"
         report.add(
             "Neu in dieser Version",
             "warn",
-            "Apple verlangt den Text für ein Update; bitte in App Store Connect eintragen"
-            + (" (app/store/whats_new fehlt)." if p.key == "allskyhub" else "."),
+            "Apple verlangt den Text für ein Update; bitte in App Store Connect eintragen "
+            f"oder im Repository unter {where}/de-DE.txt und en-US.txt ablegen.",
         )
 
     known = {
@@ -995,6 +1001,54 @@ async def live(client: httpx.AsyncClient, auth: Auth, p: Profile) -> list[dict[s
         {"version": str(_dict(v.get("attributes")).get("versionString", "")), "state": _state(v)}
         for v in versions
     ]
+
+
+# A version Apple has approved or released takes no new builds ("Invalid Pre-Release
+# Train ... is closed for new build submissions", allskyhub 1.5.0 and bortle 0.7.1 on
+# 2026-11-28): the version number must go up first.
+CLOSED = RELEASED | {
+    "PROCESSING_FOR_DISTRIBUTION",
+    "PENDING_DEVELOPER_RELEASE",
+    "PENDING_APPLE_RELEASE",
+}
+
+
+async def main_version(
+    client: httpx.AsyncClient, stores: Stores, app: OtherApp | None
+) -> str | None:
+    """The version on the repository's main, the one Codemagic builds; None if unknown."""
+    repo = app.repo if app else stores.repo
+    path = app.version_file if app else "app/pubspec.yaml"
+    headers = github_headers(github_token(stores.vault))
+    headers["Accept"] = "application/vnd.github.raw+json"
+    r = await client.get(
+        f"https://api.github.com/repos/{repo}/contents/{path}", params={"ref": "main"},
+        headers=headers,
+    )  # fmt: skip
+    if r.status_code != 200:
+        return None
+    return version_in(Path(path).name, r.text)
+
+
+async def closed_version(stores: Stores, app: OtherApp | None) -> str | None:
+    """The version main would build, if Apple already closed it for new builds; None
+    when it is open or nothing can be checked (no key, GitHub or Apple unreachable: the
+    build then goes ahead as before)."""
+    if not stores.vault.has("asc"):
+        return None
+    client = stores.client or httpx.AsyncClient(timeout=30)
+    try:
+        version = await main_version(client, stores, app)
+        if version is None:
+            return None
+        found = await live(client, stores.asc_auth, profile(app))
+    except (httpx.HTTPError, StoreError, KeyError, ValueError):
+        return None
+    finally:
+        if stores.client is None:
+            await client.aclose()
+    closed = any(v["version"] == version and v["state"] in CLOSED for v in found)
+    return version if closed else None
 
 
 async def submit_report(stores: Stores, app: OtherApp | None = None) -> Report:

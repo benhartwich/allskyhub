@@ -86,11 +86,14 @@ camera has not measured it, or when the measurement is older than 20 minutes
 if the hub has it, else the thumbnail.
 
 ``GET /target?ra=<deg>&dec=<deg>`` (``Cache-Control: no-store``): "Ziel frei?" (roadmap H4,
-devices/target.py) for a J2000 position: where it stands now and in each of the next 12
-hours, how dark it is, the moon, the forecast cloud cover per hour (%, Open-Meteo) and the
-cloud cover the camera sees now in that direction (its ``cloud_map`` cell, else the whole
-sky). ``verdict``: ``clear``, ``partly``, ``cloudy``, ``low`` (below 20°) or ``bright``
-(sun above -12°).
+devices/target.py) for a position given in J2000 (epoch 2000.0, ICRS-like), **right
+ascension in degrees 0..360, not hours**, declination in degrees -90..90. Not JNow: the hub
+precesses to the date itself, so a mount's JNow coordinates would be off by that amount
+(about 0.3° in 2026); convert them to J2000 first. It answers where the position stands now
+and in each of the next 12 hours, how dark it is, the moon, the forecast cloud cover per
+hour (%, Open-Meteo) and the cloud cover the camera sees now in that direction (its
+``cloud_map`` cell, else the whole sky). ``verdict``: ``clear``, ``partly``, ``cloudy``,
+``low`` (below 20°) or ``bright`` (sun above -12°).
 """
 
 from __future__ import annotations

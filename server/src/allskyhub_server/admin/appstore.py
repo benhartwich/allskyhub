@@ -1007,6 +1007,7 @@ async def live(client: httpx.AsyncClient, auth: Auth, p: Profile) -> list[dict[s
 # Train ... is closed for new build submissions", allskyhub 1.5.0 and bortle 0.7.1 on
 # 2026-11-28): the version number must go up first.
 CLOSED = RELEASED | {
+    "ACCEPTED",
     "PROCESSING_FOR_DISTRIBUTION",
     "PENDING_DEVELOPER_RELEASE",
     "PENDING_APPLE_RELEASE",
@@ -1042,7 +1043,7 @@ async def closed_version(stores: Stores, app: OtherApp | None) -> str | None:
         if version is None:
             return None
         found = await live(client, stores.asc_auth, profile(app))
-    except (httpx.HTTPError, StoreError, KeyError, ValueError):
+    except (httpx.HTTPError, StoreError, KeyError, ValueError, OSError):
         return None
     finally:
         if stores.client is None:

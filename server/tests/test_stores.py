@@ -2276,6 +2276,8 @@ async def test_ios_build_is_refused_for_a_closed_version(tmp_path: Path) -> None
     assert await appstore.closed_version(hub, bortle) is None
     state["version"], state["apple"] = "0.7.1", "PREPARE_FOR_SUBMISSION"  # still open
     assert await appstore.closed_version(hub, bortle) is None
+    state["apple"] = "ACCEPTED"  # approved, release planned: closed too
+    assert await appstore.closed_version(hub, bortle) == "0.7.1"
 
 
 def test_a_further_apps_whats_new_comes_from_its_repository(tmp_path: Path) -> None:

@@ -38,6 +38,7 @@ from allskyhub_server.api import (
 from allskyhub_server.api import connect as connect_api
 from allskyhub_server.api import device as device_api
 from allskyhub_server.api import indi_allsky as indi_allsky_api
+from allskyhub_server.api import read as read_api
 from allskyhub_server.api import widget as app_widget
 from allskyhub_server.api import zenivo as zenivo_api
 from allskyhub_server.auth.hub_keys import HubKeys
@@ -247,6 +248,10 @@ def _install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:  # pyright: ignore[reportUnusedFunction]
         return await _http_error(request, exc)
+
+    @app.exception_handler(read_api.ReadError)
+    async def read_error(request: Request, exc: read_api.ReadError) -> Response:  # pyright: ignore[reportUnusedFunction]
+        return read_api.error_response(exc)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -468,6 +473,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(app_overview.router)
     app.include_router(app_manage.router)
     app.include_router(app_widget.router)
+    app.include_router(read_api.router)  # other apps' servers, e.g. bortle
     app.include_router(app_network.router)
     app.include_router(app_public.router)
     app.include_router(app_sky.router)

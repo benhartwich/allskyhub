@@ -131,6 +131,12 @@ STATION_AUTH_PER_IP = (Limit(30, 900),)
 # burn the server's bandwidth (review of #354). The cap across all is ~50 GB a day.
 APK_PER_IP = (Limit(10, 3600),)
 APK_ALL = (Limit(500, 86400),)
+# Read API for other apps (api/read.py): per key, enough for /now every minute plus images
+# and targets; wrong keys per IP like station logins.
+READ_PER_KEY = (Limit(60, 60), Limit(1500, 3600))
+READ_AUTH_PER_IP = (Limit(30, 900),)
+# Its images (up to 8 MB each): a few a minute per camera are plenty with max-age 60.
+READ_IMAGE_PER_CAMERA = (Limit(3, 60), Limit(120, 3600))
 
 
 class AccountLockedError(RateLimitedError):

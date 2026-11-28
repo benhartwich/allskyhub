@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
@@ -79,6 +80,9 @@ class TargetNow:
     cloud_cover: float | None
     source: str
     verdict: Verdict
+    # cloud_cover is the camera's cloud map cell in the object's direction (else the whole
+    # sky's cover, or None).
+    from_map: bool = False
 
     @property
     def direction(self) -> str:
@@ -139,12 +143,23 @@ def _sep(a: tuple[float, float], b: tuple[float, float]) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, c))))
 
 
-def _position(key: str, at: dt.datetime, lat: float, lon: float) -> tuple[float, float, float]:
+# Where an object stands at a time: J2000 right ascension and declination in degrees.
+Where = Callable[[dt.datetime], tuple[float, float]]
+
+
+def _catalogued(key: str) -> Where:
+    def where(at: dt.datetime) -> tuple[float, float]:
+        found = radec(key, at)
+        if found is None:
+            raise ValueError(f"unknown object {key!r}")
+        return found
+
+    return where
+
+
+def _position(where: Where, at: dt.datetime, lat: float, lon: float) -> tuple[float, float, float]:
     """Altitude, azimuth and the distance to the moon (degrees)."""
-    found = radec(key, at)
-    if found is None:
-        raise ValueError(f"unknown object {key!r}")
-    ra, dec = precess(*found, at)
+    ra, dec = precess(*where(at), at)
     alt, az = alt_az(ra, dec, sidereal_deg(at, lon), lat)
     return alt, az, _sep((ra, dec), moon_radec(at))
 
@@ -184,6 +199,30 @@ def plan(
     now: dt.datetime,
 ) -> Plan | None:
     """None when the camera's location is unknown."""
+    return _plan(target, _catalogued(target.key), status, forecast, now)
+
+
+def plan_position(
+    ra: float,
+    dec: float,
+    status: dict[str, Any] | None,
+    forecast: list[Hour],
+    now: dt.datetime,
+) -> Plan | None:
+    """``plan`` for any fixed J2000 position (degrees), e.g. a telescope's target that is
+    not in the catalogue (api/read.py). None when the camera's location is unknown."""
+    target = SkyObject(key=f"{ra:.4f},{dec:+.4f}", label=f"RA {ra:.2f}° Dec {dec:+.2f}°",
+                       kind="position", mag=None)  # fmt: skip
+    return _plan(target, lambda _at: (ra, dec), status, forecast, now)
+
+
+def _plan(
+    target: SkyObject,
+    where: Where,
+    status: dict[str, Any] | None,
+    forecast: list[Hour],
+    now: dt.datetime,
+) -> Plan | None:
     settings: dict[str, Any] = (status or {}).get("settings") or {}
     lat, lon = settings.get("latitude"), settings.get("longitude")
     if not isinstance(lat, int | float) or not isinstance(lon, int | float):
@@ -191,9 +230,10 @@ def plan(
     lat, lon = float(lat), float(lon)
     clouds = {h.at: h.clouds for h in forecast}
 
-    alt, az, _ = _position(target.key, now, lat, lon)
+    alt, az, _ = _position(where, now, lat, lon)
     sky: dict[str, Any] = (status or {}).get("sky") or {}
     cover: float | None = None
+    from_map = False
     source = tr("ganzer Himmel", "whole sky")
     try:
         measured = dt.datetime.fromisoformat(str(sky.get("at")))
@@ -204,6 +244,7 @@ def plan(
         value = sky.get("cloud_cover")
         if cell is not None:
             cover, source = cell, tr("in Richtung des Objekts", "towards the object")
+            from_map = True
         elif isinstance(value, int | float):
             cover = float(value)
     now_verdict = _judge(
@@ -213,14 +254,14 @@ def plan(
     )
     result = Plan(
         target,
-        TargetNow(alt, az, cover, source, now_verdict),
+        TargetNow(alt, az, cover, source, now_verdict, from_map),
         tz=str(settings.get("timezone") or "UTC"),
     )
     moon_lit = moon_illumination(now) >= MOON_BRIGHT
     start = _hour(now) + dt.timedelta(hours=1)
     for i in range(HOURS):
         at = start + dt.timedelta(hours=i)
-        h_alt, h_az, moon_sep = _position(target.key, at, lat, lon)
+        h_alt, h_az, moon_sep = _position(where, at, lat, lon)
         sun = sun_altitude(at, lat, lon)
         moon_near = moon_lit and moon_sep < MOON_NEAR and moon_altitude(at, lat, lon) > 0
         cover_at = clouds.get(at)

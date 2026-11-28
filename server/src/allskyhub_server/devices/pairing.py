@@ -44,6 +44,7 @@ from allskyhub_server.models import (
     ObsToken,
     PairingCode,
     Product,
+    ReadKey,
     RenderJob,
     SkySample,
     StatusSample,
@@ -266,9 +267,10 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     )
     # Sharing belongs to the pairing too (roadmap C10).
     await db.execute(delete(CameraMember).where(CameraMember.device_id == device.id))
-    # Read-only keys of the owner (widget, stream view) end with the pairing.
+    # Read-only keys of the owner (widget, stream view, other apps) end with the pairing.
     await db.execute(delete(WidgetToken).where(WidgetToken.device_id == device.id))
     await db.execute(delete(ObsToken).where(ObsToken.device_id == device.id))
+    await db.execute(delete(ReadKey).where(ReadKey.device_id == device.id))
     device.latest_image_at = None
     device.latest_thumb_at = None
     device.last_frame = None

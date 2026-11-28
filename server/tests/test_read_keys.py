@@ -74,6 +74,8 @@ async def test_create_list_and_revoke(app: FastAPI, client: httpx.AsyncClient) -
     device_id = await _camera(app, client)
     page = (await client.get(f"/cameras/{device_id}")).text
     assert "Für andere Apps freigeben" in page
+    # Review of #542: /target reveals the place (altitude and azimuth of any position).
+    assert "genauen Standort der Kamera ableiten" in page
     key = await _new_key(client, device_id)
     assert len(key) == 4 + 43
     again = (await client.get(f"/cameras/{device_id}")).text
@@ -173,6 +175,11 @@ async def test_only_a_bearer_header(app: FastAPI, client: httpx.AsyncClient) -> 
         both = await bortle.get("/api/v1/read/now", params={"token": key}, headers=_bearer(key))
         assert both.status_code == 401
         assert both.json() == {"error": "key_in_query"}
+        # Review of #542: a repeated name hid the key from query_params.values().
+        twice = await bortle.get(f"/api/v1/read/now?x={key}&x=1", headers=_bearer(key))
+        assert twice.json() == {"error": "key_in_query"}
+        in_name = await bortle.get(f"/api/v1/read/now?{key}=1", headers=_bearer(key))
+        assert in_name.json() == {"error": "key_in_query"}
         basic = await bortle.get("/api/v1/read/now", headers={"Authorization": f"Basic {key}"})
         assert basic.json() == {"error": "missing_key"}
         bare = await bortle.get("/api/v1/read/now", headers=_bearer(key.removeprefix("ahr_")))
@@ -194,6 +201,24 @@ async def test_rate_limited_per_key(app: FastAPI, client: httpx.AsyncClient) -> 
         assert over.status_code == 429
         assert over.json() == {"error": "too_often"}
         assert int(over.headers["retry-after"]) >= 1
+
+
+async def test_images_have_their_own_limit(app: FastAPI, client: httpx.AsyncClient) -> None:
+    """Review of #542: a full image is up to 8 MB; a leaked key must not pull gigabytes."""
+
+    device_id = await _camera(app, client)
+    key = await _new_key(client, device_id)
+    store: ImageStore = app.state.images
+    latest = store.path(device_id, FrameVariant.THUMB)
+    latest.parent.mkdir(parents=True, exist_ok=True)
+    latest.write_bytes(b"\xff\xd8thumb")
+    async with _other(client) as bortle:
+        for _ in range(3):
+            got = await bortle.get("/api/v1/read/image.jpg", headers=_bearer(key))
+            assert got.status_code == 200
+        over = await bortle.get("/api/v1/read/image.jpg", headers=_bearer(key))
+        assert over.status_code == 429
+        assert over.json() == {"error": "too_often"}
 
 
 async def test_unknown_values_are_null(app: FastAPI, client: httpx.AsyncClient) -> None:

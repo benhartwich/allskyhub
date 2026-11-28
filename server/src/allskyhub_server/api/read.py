@@ -82,7 +82,9 @@ camera has not measured it, or when the measurement is older than 20 minutes
   SPEC §6.4, without false positives), and its lightning sensor's counts (SPEC §7.12) when
   it has one.
 
-``GET /image.jpg`` (``Cache-Control: private, max-age=60``): the latest picture, full size
+``GET /image.jpg`` (``Cache-Control: private, max-age=60``; at most 3 a minute and 120 an
+hour per camera, ``ratelimit.READ_IMAGE_PER_CAMERA``, as a full image is up to 8 MB): the
+latest picture, full size
 if the hub has it, else the thumbnail.
 
 ``GET /target?ra=<deg>&dec=<deg>`` (``Cache-Control: no-store``): "Ziel frei?" (roadmap H4,
@@ -102,6 +104,7 @@ import datetime as dt
 import math
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
+from urllib.parse import unquote_plus
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -162,7 +165,9 @@ async def _wrong_key(request: Request, code: str) -> ReadError:
 
 async def _camera(request: Request, db: DbSession) -> Device:
     """The camera of the request's key, counted against the key's limit."""
-    if any(v.strip().startswith(PREFIX) for v in request.query_params.values()):
+    # The whole raw query, every name and value (review of #542: query_params.values() gives
+    # only the last value per name, so ?x=ahr_…&x=1 slipped through).
+    if PREFIX in unquote_plus(request.url.query):
         raise ReadError(401, "key_in_query")
     engine = request.app.state.engine
     retry = await ratelimit.blocked(engine, _ip_key(request), ratelimit.READ_AUTH_PER_IP)
@@ -402,6 +407,13 @@ async def now_state(request: Request, db: DbSession, device: ReadCamera) -> JSON
 
 @router.get("/image.jpg")
 async def image(request: Request, device: ReadCamera) -> Response:
+    # A full image is up to 8 MB: its own small limit (review of #542), max-age is 60 s.
+    try:
+        await ratelimit.hit(
+            request.app.state.engine, f"read-image:{device.id}", ratelimit.READ_IMAGE_PER_CAMERA
+        )
+    except ratelimit.RateLimitedError as exc:
+        raise ReadError(429, "too_often", exc.retry_after) from None
     latest = _latest_image(request.app.state.images, device)
     if latest is None:
         raise ReadError(404, "no_image")

@@ -135,6 +135,8 @@ APK_ALL = (Limit(500, 86400),)
 # and targets; wrong keys per IP like station logins.
 READ_PER_KEY = (Limit(60, 60), Limit(1500, 3600))
 READ_AUTH_PER_IP = (Limit(30, 900),)
+# Its images (up to 8 MB each): a few a minute per camera are plenty with max-age 60.
+READ_IMAGE_PER_CAMERA = (Limit(3, 60), Limit(120, 3600))
 
 
 class AccountLockedError(RateLimitedError):

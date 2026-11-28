@@ -1,6 +1,6 @@
-Neu: Der Himmel über deiner Kamera, Rotlicht und Satelliten auf der Erdkugel.
-• Über dem Livebild einblenden: Sternbilder, Sterne, Gitter, Planeten, Satelliten und Wetterballons.
-• Himmel jetzt: Sterne, Bewölkung, Himmelshelligkeit und Sternschärfe, dazu Ausrichtung und Flat der Kamera.
-• Satelliten: jetzt über dir, die Überflüge der Nacht und als Erdkugel mit Bahnen.
-• Messdaten: Verlauf der Sternschärfe.
-• Rotlicht: die ganze App in Rot für dunkeladaptierte Augen.
+Neu: Himmelshelligkeit als Karte, scharfe Vollbilder im Archiv und Mond-HDR.
+• Himmelshelligkeit: Karte pro Nacht und Monat, auch als Ebene über dem Livebild.
+• Archiv: Beim Vergrößern holt die App das Vollbild von der Kamera.
+• Mond-HDR: zusammengeführte Bilder sind gekennzeichnet.
+• Allsky-Kameras verbinden sich als eigene Wahl über das SharedSky-Modul, Zeitzonen weltweit.
+• Einstellungen: Schalter zeigen ihren Zustand wieder richtig.

@@ -1,6 +1,6 @@
-New: the sky over your camera, red light and satellites on a globe.
-• Lay over the live image: constellations, stars, a grid, planets, satellites and weather balloons.
-• Sky now: stars, cloud cover, sky brightness and star size, plus the camera's orientation and flat.
-• Satellites: over you now, tonight's passes and on a globe with their paths.
-• Measurements: star size over time.
-• Red light: the whole app in red to keep your eyes dark-adapted.
+New: a sky brightness map, sharp full frames in the archive and moon HDR.
+• Sky brightness: a map per night and month, also as a layer over the live image.
+• Archive: enlarging a frame fetches the full image from the camera.
+• Moon HDR: fused frames are marked.
+• Allsky cameras connect as their own choice through the SharedSky module, time zones worldwide.
+• Settings: switches show their state correctly again.

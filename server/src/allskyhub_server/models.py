@@ -389,6 +389,24 @@ class ObsToken(Base):
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
 
 
+class ReadKey(Base):
+    """A read-only key for another app's server, e.g. bortle (api/read.py, Benjamin
+    2026-11-28), stored as SHA-256; several per camera, made and revoked by its owner on
+    the camera page. Shown as ``ahr_`` + token once; ``prefix`` keeps its first 8 characters
+    so the owner can tell keys apart. Valid only while its user still owns the camera, and
+    deleted with the pairing (devices/pairing.unpair)."""
+
+    __tablename__ = "read_key"
+
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("device.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    prefix: Mapped[str] = mapped_column(String(8), default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+
+
 class AppToken(Base):
     """Bearer token of a signed-in app (M3), stored as SHA-256."""
 

@@ -10,11 +10,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from allskyhub_protocol import CloseCode, FrameVariant
+from allskyhub_server.api import read as read_api
 from allskyhub_server.auth import ratelimit
 from allskyhub_server.auth.sessions import SessionInfo
+from allskyhub_server.auth.tokens import hash_token, new_token
 from allskyhub_server.billing import plus
 from allskyhub_server.devices import (
     aircraft,
@@ -47,7 +49,8 @@ from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.queries import Role
 from allskyhub_server.devices.tonight import ForecastCache
 from allskyhub_server.i18n import english, tr
-from allskyhub_server.models import Device, Product, User
+from allskyhub_server.models import Device, Product, ReadKey, User
+from allskyhub_server.web import flash
 from allskyhub_server.web.deps import (
     CurrentSession,
     DbSession,
@@ -160,8 +163,10 @@ async def camera(
     if station is not None and station.kind == "station":
         return RedirectResponse(f"/stationen/{station.id}", status_code=303)
     device, role = await _visible(db, session, device_id)
-    context = await _camera_context(request, db, device, role=role)
-    return render(request, "camera.html", context, session=session)
+    status, kept = flash.take(request, session)
+    new_key = kept.get("read_key") if role == "owner" else None
+    context = await _camera_context(request, db, device, role=role, read_key_new=new_key)
+    return render(request, "camera.html", context, session=session, status_code=status)
 
 
 async def _trial_free(db: DbSession, device: Device) -> bool:
@@ -227,6 +232,7 @@ async def _camera_context(
         "youtube_privacy": youtube.PRIVACY_EN if english() else youtube.PRIVACY,
         "youtube_videos": await _youtube_videos(db, device) if role == "owner" else [],
         "masked": discord.masked,
+        "read_keys": await _read_keys(db, device) if role == "owner" else [],
         **extra,
     }
 
@@ -633,6 +639,67 @@ async def unshare(
     await sharing.remove(db, device.id, user_id)
     await db.commit()
     return RedirectResponse(f"/cameras/{device.id}#teilen", status_code=303)
+
+
+# Read-only keys for other apps (api/read.py), e.g. bortle; owner only.
+
+READ_KEYS_MAX = 20
+
+
+async def _read_keys(db: DbSession, device: Device) -> list[ReadKey]:
+    rows = await db.scalars(
+        select(ReadKey).where(ReadKey.device_id == device.id).order_by(ReadKey.created_at)
+    )
+    return list(rows)
+
+
+@router.post("/cameras/{device_id}/read-keys")
+async def read_key_new(
+    request: Request,
+    db: DbSession,
+    session: CurrentSession,
+    device_id: str,
+    label: Annotated[str, Form(max_length=200)] = "",
+) -> Response:
+    """A new key, shown once on the camera page; the others keep working."""
+    device = await _own_device(db, session, device_id)
+    if len(await _read_keys(db, device)) >= READ_KEYS_MAX:
+        context = await _camera_context(
+            request, db, device,
+            read_key_error=tr(f"Höchstens {READ_KEYS_MAX} Schlüssel pro Kamera.",
+                              f"At most {READ_KEYS_MAX} keys per camera."),
+        )  # fmt: skip
+        return render(request, "camera.html", context, session=session, status_code=400)
+    token = new_token()
+    shown = read_api.PREFIX + token
+    db.add(
+        ReadKey(
+            token_hash=hash_token(token),
+            device_id=device.id,
+            user_id=session.user.id,
+            label=" ".join(label.split())[:60],
+            prefix=shown[:8],
+        )
+    )
+    await db.commit()
+    return flash.redirect(request, session, f"/cameras/{device.id}", 200, {"read_key": shown})
+
+
+@router.post("/cameras/{device_id}/read-keys/{key_id}/revoke")
+async def read_key_revoke(
+    db: DbSession, session: CurrentSession, device_id: str, key_id: str
+) -> Response:
+    """``key_id`` is the key's SHA-256 in hex (it is no secret)."""
+    device = await _own_device(db, session, device_id)
+    try:
+        key_hash = bytes.fromhex(key_id)
+    except ValueError:
+        raise HTTPException(404) from None
+    await db.execute(
+        delete(ReadKey).where(ReadKey.device_id == device.id, ReadKey.token_hash == key_hash)
+    )
+    await db.commit()
+    return RedirectResponse(f"/cameras/{device.id}#apps", status_code=303)
 
 
 @router.post("/cameras/{device_id}/public/domain")

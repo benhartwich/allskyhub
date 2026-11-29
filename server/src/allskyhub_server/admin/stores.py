@@ -390,6 +390,7 @@ OTHER_APPS = {
     ),
 }
 # A repository's store folder, downloaded for a listing push (codeload, no API quota).
+IOS_PROJECT = Path("ios/Runner.xcodeproj/project.pbxproj")  # Flutter's, next to pubspec.yaml
 LISTING_TARBALL = "https://codeload.github.com/{repo}/tar.gz/refs/heads/main"
 # A private one through the API with the token (it redirects to a short-lived codeload link).
 PRIVATE_TARBALL = "https://api.github.com/repos/{repo}/tarball/main"
@@ -400,11 +401,13 @@ def extract_listing(tarball: bytes, dest: Path, version_file: str = "pubspec.yam
     """Unpack only ``store/`` and the file with the app's version (``pubspec.yaml``, or
     an Expo app's ``app.json``, kept under its own name) of a GitHub tarball into
     ``dest`` (replaced), with the tarfile data filter: no links, devices or paths
-    outside. Returns ``dest/store``."""
+    outside. A Flutter app's Xcode project next to its pubspec comes along too, as
+    ``project.pbxproj`` (``appstore.on_ipad``). Returns ``dest/store``."""
     import io
     import shutil
     import tarfile
 
+    project = (Path(version_file).parent / IOS_PROJECT).as_posix()
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
@@ -419,6 +422,9 @@ def extract_listing(tarball: bytes, dest: Path, version_file: str = "pubspec.yam
                 members.append(m)
             elif parts[1] == version_file and m.isfile():  # its version
                 m.name = Path(version_file).name
+                members.append(m)
+            elif parts[1] == project and m.isfile():  # whether it runs on iPad
+                m.name = IOS_PROJECT.name
                 members.append(m)
         tar.extractall(dest, members=members, filter="data")
     store = dest / "store"

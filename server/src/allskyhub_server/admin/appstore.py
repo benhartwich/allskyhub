@@ -27,6 +27,7 @@ from allskyhub_server.admin.deploy import github_headers
 from allskyhub_server.admin.stores import (
     ASC,
     CONTACT_EMAIL,
+    IOS_PROJECT,
     LISTING,
     PACKAGE,
     UPLOAD_TIMEOUT,
@@ -286,6 +287,24 @@ def screenshots(
     return []
 
 
+def on_ipad(folder: Path) -> bool:
+    """Whether the app is built for iPad too: TARGETED_DEVICE_FAMILY with 2 in its Xcode
+    project (``project.pbxproj`` as ``extract_listing`` keeps it, or Flutter's place
+    below ``folder``), or an Expo app's ``ios.supportsTablet``."""
+    for project in (folder / IOS_PROJECT.name, folder / IOS_PROJECT):
+        try:
+            text = project.read_text()
+        except OSError:
+            continue
+        families = re.findall(r'TARGETED_DEVICE_FAMILY\s*=\s*"?([0-9,]+)"?\s*;', text)
+        return any("2" in f.split(",") for f in families)
+    try:
+        expo = _dict(_dict(json.loads((folder / "app.json").read_text())).get("expo"))
+    except (OSError, ValueError):
+        return False
+    return _dict(expo.get("ios")).get("supportsTablet") is True
+
+
 async def push(
     client: httpx.AsyncClient,
     auth: Auth,
@@ -294,6 +313,7 @@ async def push(
     play: Path = LISTING,
     p: Profile = ALLSKYHUB,
     made: Path | None = None,
+    ipad: bool = False,
 ) -> None:
     api = _Api(client, auth)
     apps = await api.items("/apps", "App", **{"filter[bundleId]": p.package})
@@ -369,7 +389,7 @@ async def push(
         await _soft(report, "Versionsnummer", _version_string(api, version, p.version))
         # Apple wants "what's new" for every update and refuses it on an app's first one.
         update = any(_state(v) in RELEASED for v in versions)
-        await _version_texts(api, report, version, root, play, p, made, update)
+        await _version_texts(api, report, version, root, play, p, made, update, ipad)
         await _soft(report, "Prüfnotizen", _review_notes(api, str(version["id"]), root))
 
     builds = await api.items(
@@ -463,6 +483,7 @@ async def _version_texts(
     p: Profile = ALLSKYHUB,
     made: Path | None = None,
     update: bool = False,
+    ipad: bool = False,
 ) -> None:
     """Texts and screenshots of the version in preparation, in both languages; for an
     update also what's new: ``whats_new/<locale>.txt`` next to the store folders
@@ -479,6 +500,18 @@ async def _version_texts(
             "warn",
             "Apple verlangt den Text für ein Update; bitte in App Store Connect eintragen "
             f"oder im Repository unter {where}/de-DE.txt und en-US.txt ablegen.",
+        )
+
+    # Apple refuses the review without the 13" iPad set once a build runs on iPad; said
+    # here, before submitting (allsky's review of #543, 2026-11-29).
+    if ipad and (bare := [x for x in LOCALES if not screenshots(x, root, made, "ipad")]):
+        where = "app/store" if p.key == "allskyhub" else "store"
+        report.add(
+            "iPad-Screenshots",
+            "warn",
+            "Die App läuft auch auf dem iPad; Apple verlangt dafür Screenshots in 13″ "
+            f"(2064 x 2752 hochkant) unter {where}/appstore/screenshots/<Sprache>/ipad/. "
+            f"Es fehlen: {', '.join(bare)}.",
         )
 
     known = {
@@ -511,9 +544,9 @@ async def _version_texts(
         shots = screenshots(locale, root, made)
         await _screenshots(api, localization, shots, locale)
         text = f"Version {number}, {len(shots)} iPhone-Screenshots"
-        if ipad := screenshots(locale, root, made, "ipad"):
-            await _screenshots(api, localization, ipad, locale, IPAD_DISPLAY_TYPE)
-            text += f", {len(ipad)} iPad-Screenshots"
+        if ipad_shots := screenshots(locale, root, made, "ipad"):
+            await _screenshots(api, localization, ipad_shots, locale, IPAD_DISPLAY_TYPE)
+            text += f", {len(ipad_shots)} iPad-Screenshots"
         report.add(f"Texte und Screenshots {locale}", "ok", text + ".")
 
 
@@ -841,7 +874,7 @@ async def push_report(stores: Stores, app: OtherApp | None = None) -> Report:
     try:
         if app is None:
             made = stores.generated_dir("allskyhub") / "appstore"
-            await push(client, stores.asc_auth, report, made=made)
+            await push(client, stores.asc_auth, report, made=made, ipad=on_ipad(LISTING.parents[1]))
         else:
             # A further app's texts and screenshots: store/ of its repository's main.
             store = await stores.fetch_listing(client, app)
@@ -849,7 +882,16 @@ async def push_report(stores: Stores, app: OtherApp | None = None) -> Report:
             p = profile(app)
             p = replace(p, version=listing_version(stores, app))
             made = stores.generated_dir(app.key) / "appstore"
-            await push(client, stores.asc_auth, report, store / "appstore", store / "play", p, made)
+            await push(
+                client,
+                stores.asc_auth,
+                report,
+                store / "appstore",
+                store / "play",
+                p,
+                made,
+                ipad=on_ipad(store.parent),
+            )
     except StoreError as exc:
         report.add(TITLE, "fail", str(exc))
     except httpx.HTTPError as exc:

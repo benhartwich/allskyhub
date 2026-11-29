@@ -84,6 +84,10 @@ def listing_version(stores: Stores, app: OtherApp) -> str:
 VERSION = app_version()
 # 1290 x 2796 (app/test/store, STORE_DEVICE=iphone): Apple's 6.7" and 6.9" iPhone set.
 DISPLAY_TYPE = "APP_IPHONE_67"
+# 2064 x 2752 or 2048 x 2732 (screenshots/<locale>/ipad/): Apple's 13" iPad set, from which
+# it makes every smaller iPad size. Required once a build runs on iPad (bortle 0.7.2,
+# 2026-11-29: "A screenshot for ... IPAD_13_PROFILE is required").
+IPAD_DISPLAY_TYPE = "APP_IPAD_PRO_3GEN_129"
 SUPPORT_URL = "https://allskyhub.org"
 PRIVACY_URL = "https://allskyhub.org/datenschutz"
 # Versions whose metadata can still be changed.
@@ -270,9 +274,13 @@ def texts(locale: str, root: Path = APPSTORE, play: Path = LISTING) -> dict[str,
     }
 
 
-def screenshots(locale: str, root: Path = APPSTORE, made: Path | None = None) -> list[Path]:
-    """Those the app made at Codemagic (``Stores.take_screenshots``), else the repository's."""
+def screenshots(
+    locale: str, root: Path = APPSTORE, made: Path | None = None, device: str = ""
+) -> list[Path]:
+    """Those the app made at Codemagic (``Stores.take_screenshots``), else the repository's;
+    with ``device="ipad"`` the iPad ones in the ``ipad/`` folder below."""
     for folder in ((made / locale,) if made else ()) + (root / "screenshots" / locale,):
+        folder = folder / device if device else folder
         if folder.is_dir() and (found := sorted(folder.glob("*.png"))):
             return found
     return []
@@ -502,11 +510,11 @@ async def _version_texts(
         )
         shots = screenshots(locale, root, made)
         await _screenshots(api, localization, shots, locale)
-        report.add(
-            f"Texte und Screenshots {locale}",
-            "ok",
-            f"Version {number}, {len(shots)} iPhone-Screenshots.",
-        )
+        text = f"Version {number}, {len(shots)} iPhone-Screenshots"
+        if ipad := screenshots(locale, root, made, "ipad"):
+            await _screenshots(api, localization, ipad, locale, IPAD_DISPLAY_TYPE)
+            text += f", {len(ipad)} iPad-Screenshots"
+        report.add(f"Texte und Screenshots {locale}", "ok", text + ".")
 
 
 async def _review_notes(api: _Api, version: str, root: Path) -> str:
@@ -753,8 +761,15 @@ async def _beta_contact(api: _Api, app_id: str, version: str) -> None:
         )
 
 
-async def _screenshots(api: _Api, localization: str, shots: list[Path], locale: str) -> None:
-    """Replace the iPhone screenshots of one language (create, upload in parts, commit)."""
+async def _screenshots(
+    api: _Api,
+    localization: str,
+    shots: list[Path],
+    locale: str,
+    display_type: str = DISPLAY_TYPE,
+) -> None:
+    """Replace one language's screenshots of one device (iPhone unless ``display_type``
+    says otherwise): create the set, upload in parts, commit."""
     sets = await api.items(
         f"/appStoreVersionLocalizations/{localization}/appScreenshotSets", "Screenshot-Sätze"
     )
@@ -762,7 +777,7 @@ async def _screenshots(api: _Api, localization: str, shots: list[Path], locale: 
         (
             s
             for s in sets
-            if _dict(s.get("attributes")).get("screenshotDisplayType") == DISPLAY_TYPE
+            if _dict(s.get("attributes")).get("screenshotDisplayType") == display_type
         ),
         None,
     )
@@ -770,7 +785,7 @@ async def _screenshots(api: _Api, localization: str, shots: list[Path], locale: 
         body = {
             "data": {
                 "type": "appScreenshotSets",
-                "attributes": {"screenshotDisplayType": DISPLAY_TYPE},
+                "attributes": {"screenshotDisplayType": display_type},
                 "relationships": {
                     "appStoreVersionLocalization": _rel(
                         "appStoreVersionLocalizations", localization

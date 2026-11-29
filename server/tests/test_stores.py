@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import plistlib
+import shutil
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -2304,3 +2305,60 @@ def test_a_further_apps_whats_new_comes_from_its_repository(tmp_path: Path) -> N
         "de-DE": "Fehlerbehebungen.",
         "en-US": "Bug fixes.",
     }
+
+
+async def test_ipad_screenshots_where_the_app_has_them(tmp_path: Path) -> None:
+    """A further app built for iPad too (bortle 0.7.2, 2026-11-29: Apple asked for the 13"
+    iPad set) gets its ``screenshots/<locale>/ipad/`` as that set next to the iPhone one;
+    an app without that folder only the iPhone set, as before."""
+    store = tmp_path / "store"
+    for locale in appstore.LOCALES:
+        own = store / "appstore" / locale
+        own.mkdir(parents=True)
+        for name in ("name", "subtitle", "keywords", "promotional_text"):
+            (own / f"{name}.txt").write_text(f"{name} {locale}")
+        (store / "play" / locale).mkdir(parents=True)
+        (store / "play" / locale / "full_description.txt").write_text("Beschreibung")
+        shots = store / "appstore" / "screenshots" / locale
+        (shots / "ipad").mkdir(parents=True)
+        for n in ("01-tonight.png", "02-plan.png"):
+            (shots / n).write_bytes(_png(1320, 2868))
+        (shots / "ipad" / "01-tonight.png").write_bytes(_png(2064, 2752))
+    sets: list[str] = []
+    uploads: dict[str, list[str]] = {}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body: dict[str, Any] = json.loads(request.content) if request.content else {}
+        path = request.url.path
+        if request.method == "POST" and path == "/v1/appScreenshotSets":
+            sets.append(body["data"]["attributes"]["screenshotDisplayType"])
+            return httpx.Response(201, json={"data": {"id": f"SET{len(sets)}"}})
+        if request.method == "POST" and path == "/v1/appScreenshots":
+            set_id = body["data"]["relationships"]["appScreenshotSet"]["data"]["id"]
+            uploads.setdefault(set_id, []).append(body["data"]["attributes"]["fileName"])
+            return httpx.Response(201, json={"data": {"id": "S", "attributes": {}}})
+        if request.method == "POST":
+            return httpx.Response(201, json={"data": {"id": "VL"}})
+        if request.method == "PATCH":
+            return httpx.Response(200, json={"data": {}})
+        return httpx.Response(200, json={"data": []})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    api = appstore._Api(client, lambda: {})  # pyright: ignore[reportPrivateUsage]
+    report = stores.Report()
+    version = {"id": "V1", "attributes": {"versionString": "0.7.2"}}
+    await appstore._version_texts(  # pyright: ignore[reportPrivateUsage]
+        api, report, version, store / "appstore", store / "play"
+    )
+    assert sets == [appstore.DISPLAY_TYPE, appstore.IPAD_DISPLAY_TYPE] * 2
+    assert uploads["SET1"] == ["01-tonight.png", "02-plan.png"]  # not the iPad one
+    assert uploads["SET2"] == ["01-tonight.png"]
+    assert report.steps[0].text == "Version 0.7.2, 2 iPhone-Screenshots, 1 iPad-Screenshots."
+
+    sets.clear()
+    for locale in appstore.LOCALES:
+        shutil.rmtree(store / "appstore" / "screenshots" / locale / "ipad")
+    await appstore._version_texts(  # pyright: ignore[reportPrivateUsage]
+        api, stores.Report(), version, store / "appstore", store / "play"
+    )
+    assert sets == [appstore.DISPLAY_TYPE] * 2

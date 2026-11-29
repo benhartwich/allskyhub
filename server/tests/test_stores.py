@@ -1300,6 +1300,7 @@ def _bortle_tarball(leave_out: str = "") -> bytes:
         "store/play/icon.png": png,
         "lib/main.dart": b"void main() {}",
         "pubspec.yaml": b"name: bortle\nversion: 0.3.0+4\n",
+        "ios/Runner.xcodeproj/project.pbxproj": b'TARGETED_DEVICE_FAMILY = "1,2";\n',
         "../evil.txt": b"outside",
     }
     for lang in ("de-DE", "en-US"):
@@ -1400,9 +1401,10 @@ async def test_bortle_app_store_push_uses_its_profile(
 
     async def fake_push(
         client: object, auth: object, report: stores.Report, root: Path, play: Path,
-        p: appstore.Profile, made: Path | None = None,
+        p: appstore.Profile, made: Path | None = None, ipad: bool = False,
     ) -> None:  # fmt: skip
         calls.append((root, play, p))
+        assert ipad  # bortle's Xcode project says iPad too
         report.add("Name und Untertitel", "ok", "de-DE, en-US")
 
     monkeypatch.setattr(appstore, "push", fake_push)
@@ -1745,6 +1747,7 @@ def test_a_further_apps_version_comes_with_its_store(tmp_path: Path) -> None:
     store = stores.extract_listing(_bortle_tarball(), tmp_path / "bortle")
     assert appstore.app_version(store.parent / "pubspec.yaml", "0.2.0") == "0.3.0"
     assert not (tmp_path / "bortle" / "lib").exists()
+    assert appstore.on_ipad(store.parent)  # its Xcode project came along
     (store.parent / "pubspec.yaml").write_text("version: ../evil\n")
     assert appstore.app_version(store.parent / "pubspec.yaml", "0.2.0") == "0.2.0"
 
@@ -2358,7 +2361,43 @@ async def test_ipad_screenshots_where_the_app_has_them(tmp_path: Path) -> None:
     sets.clear()
     for locale in appstore.LOCALES:
         shutil.rmtree(store / "appstore" / "screenshots" / locale / "ipad")
+    report = stores.Report()
     await appstore._version_texts(  # pyright: ignore[reportPrivateUsage]
-        api, stores.Report(), version, store / "appstore", store / "play"
+        api, report, version, store / "appstore", store / "play"
     )
     assert sets == [appstore.DISPLAY_TYPE] * 2
+    assert "iPad-Screenshots" not in [s.title for s in report.steps]  # iPhone only
+
+    # Built for iPad but without the set: said before submitting, not by Apple's 409
+    # (allsky's review of #543).
+    report = stores.Report()
+    await appstore._version_texts(  # pyright: ignore[reportPrivateUsage]
+        api, report, version, store / "appstore", store / "play", ipad=True
+    )
+    step = next(s for s in report.steps if s.title == "iPad-Screenshots")
+    assert step.state == "warn"
+    assert "store/appstore/screenshots/<Sprache>/ipad/" in step.text
+    assert "de-DE, en-US" in step.text
+
+
+def test_on_ipad_from_the_xcode_project_or_expo(tmp_path: Path) -> None:
+    """Flutter's TARGETED_DEVICE_FAMILY (as extract_listing keeps it, or in place), else
+    an Expo app's ios.supportsTablet; allskyhub itself is iPhone only."""
+    assert not appstore.on_ipad(stores.LISTING.parents[1])
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / "project.pbxproj").write_text('TARGETED_DEVICE_FAMILY = "1,2";\n')
+    assert appstore.on_ipad(kept)
+    (kept / "project.pbxproj").write_text("TARGETED_DEVICE_FAMILY = 1;\n")
+    assert not appstore.on_ipad(kept)
+    flutter = tmp_path / "flutter"
+    (flutter / stores.IOS_PROJECT).parent.mkdir(parents=True)
+    (flutter / stores.IOS_PROJECT).write_text("TARGETED_DEVICE_FAMILY = 2;\n")
+    assert appstore.on_ipad(flutter)
+    expo = tmp_path / "expo"
+    expo.mkdir()
+    (expo / "app.json").write_text(json.dumps({"expo": {"ios": {"supportsTablet": True}}}))
+    assert appstore.on_ipad(expo)
+    (expo / "app.json").write_text(json.dumps({"expo": {"ios": {"supportsTablet": False}}}))
+    assert not appstore.on_ipad(expo)
+    assert not appstore.on_ipad(tmp_path / "nothing")

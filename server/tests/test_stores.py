@@ -342,7 +342,9 @@ async def test_others_cannot_upload(app: FastAPI, client: httpx.AsyncClient) -> 
     assert r.status_code == 404
 
 
-def _play_answers(seen: list[tuple[str, str]], track_status: int = 200) -> httpx.MockTransport:
+def _play_answers(
+    seen: list[tuple[str, str]], track_status: int = 200, by_hand: bool = False
+) -> httpx.MockTransport:
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append((request.method, request.url.path))
         path = request.url.path
@@ -365,6 +367,12 @@ def _play_answers(seen: list[tuple[str, str]], track_status: int = 200) -> httpx
                 return httpx.Response(400, json={"error": {"message": msg}})
             return httpx.Response(200, json={})
         if path.endswith("/edits/E1:commit"):
+            if by_hand and request.url.params.get("changesNotSentForReview") != "true":
+                msg = (
+                    "Changes cannot be sent for review automatically. Please set the query "
+                    "parameter changesNotSentForReview to true."
+                )
+                return httpx.Response(400, json={"error": {"message": msg}})
             return httpx.Response(200, json={"id": "E1"})
         return httpx.Response(404, json={"error": {"message": "Package not found"}})
 
@@ -387,6 +395,18 @@ async def test_play_upload(tmp_path: Path) -> None:
         "POST",
         "/androidpublisher/v3/applications/org.allskyhub.app/edits/E1:commit",
     )
+
+    # After a rejection Google sends changes to review only from the Console
+    # (Currywurst Test, 2026-11-30): committed with changesNotSentForReview, said so.
+    seen.clear()
+    hub._client = httpx.AsyncClient(transport=_play_answers(seen, by_hand=True))  # pyright: ignore[reportPrivateUsage]
+    code, text = await hub.play_upload(aab)
+    assert code == 0
+    assert text.startswith("Version 412 ist im internen Test.")
+    assert "Änderungen zur Prüfung senden" in text
+    assert [p for _, p in seen].count(
+        "/androidpublisher/v3/applications/org.allskyhub.app/edits/E1:commit"
+    ) == 2
 
     # A draft app (never published) takes draft releases only.
     hub._client = httpx.AsyncClient(transport=_play_answers(seen, 400))  # pyright: ignore[reportPrivateUsage]
@@ -1671,6 +1691,7 @@ async def test_submit_to_play_production(tmp_path: Path) -> None:
     seen: list[tuple[str, str, Any]] = []
     draft_only = False
     at_commit = False
+    by_hand = False
     puts_status: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -1701,6 +1722,10 @@ async def test_submit_to_play_production(tmp_path: Path) -> None:
                 )
             return httpx.Response(200, json={})
         if path.endswith(":commit"):
+            if by_hand and request.url.params.get("changesNotSentForReview") != "true":
+                message = "Changes cannot be sent for review automatically. Please set the "
+                message += "query parameter changesNotSentForReview to true."
+                return httpx.Response(400, json={"error": {"message": message}})
             if at_commit and puts_status[-1] != "draft":
                 message = "Only releases with status draft may be created on draft app."
                 return httpx.Response(400, json={"error": {"message": message}})
@@ -1720,6 +1745,14 @@ async def test_submit_to_play_production(tmp_path: Path) -> None:
     assert ("PUT", "/androidpublisher/v3/applications/eu.bortle.app/edits/E1/tracks/production",
             {"track": "production", "releases": [
                 {"versionCodes": ["301"], "status": "completed"}]}) in seen  # fmt: skip
+    # After a rejection Google wants the change sent from the Console (Currywurst Test,
+    # 2026-11-30): committed with changesNotSentForReview and said so, not a failure.
+    by_hand = True
+    report = await hub.submit_play("eu.bortle.app")
+    assert [(s.state, s.text) for s in report.steps] == [
+        ("warn", f"Version 301 steht in der Produktion. {stores.SEND_BY_HAND}")
+    ]
+    by_hand = False
     # allskyhub's own release takes what's new (app/store/whats_new), within Google's 500.
     seen.clear()
     await hub.submit_play()

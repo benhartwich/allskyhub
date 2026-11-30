@@ -1031,6 +1031,28 @@ def _list(body: Any) -> list[dict[str, Any]]:
 # --- The accounts ----------------------------------------------------------------------
 
 
+# Google answers a commit with 400 and this parameter's name once changes to an app
+# have to go to review by hand (Currywurst Test, 2026-11-30, after a rejection): the
+# edit is then committed with it and sent from the Play Console.
+NOT_SENT = "changesNotSentForReview"
+SEND_BY_HAND = (
+    "Google schickt diese Änderung nicht von selbst zur Prüfung: in der Play Console unter "
+    "„Veröffentlichungsübersicht“ → „Änderungen zur Prüfung senden“."
+)
+
+
+async def _commit(
+    client: httpx.AsyncClient, edit: str, auth: dict[str, str]
+) -> tuple[httpx.Response, bool]:
+    """Commit an edit (``.../edits/<id>``); the answer and whether it waits to be sent
+    to review in the Play Console (``NOT_SENT``)."""
+    r = await client.post(f"{edit}:commit", headers=auth)
+    if r.status_code == 400 and NOT_SENT in r.text:
+        r = await client.post(f"{edit}:commit", params={NOT_SENT: "true"}, headers=auth)
+        return r, r.status_code == 200
+    return r, False
+
+
 class Stores:
     """The vault plus the three services, for the admin page and the CLI."""
 
@@ -1975,7 +1997,7 @@ class Stores:
             r = await client.put(track, json={"track": TRACK, "releases": [release]}, headers=auth)
         if r.status_code != 200:
             raise StoreError(f"Interner Test nicht gesetzt ({_message(r)}).")
-        r = await client.post(f"{app}/edits/{edit}:commit", headers=auth)
+        r, by_hand = await _commit(client, f"{app}/edits/{edit}", auth)
         if r.status_code != 200:
             raise StoreError(f"Abschließen abgelehnt ({_message(r)}).")
         if release["status"] == "draft":
@@ -1984,6 +2006,8 @@ class Stores:
                 "veröffentlicht war, gibt Google sie nur in der Play Console frei "
                 "(Interner Test → Release prüfen → Einführen)."
             )
+        if by_hand:
+            return 0, f"Version {code} ist im internen Test. {SEND_BY_HAND}"
         return 0, f"Version {code} ist im internen Test."
 
     async def play_tracks(self, package: str = PACKAGE) -> dict[str, list[dict[str, Any]]]:
@@ -2195,11 +2219,13 @@ class Stores:
         # An app never published takes draft releases only; Google says so when the
         # track is set or only at the commit, which spoils the edit: then once more.
         for status in ("completed", "draft"):
-            code, refused = await self._production(client, package, status)
+            code, refused, by_hand = await self._production(client, package, status)
             if not refused:
                 break
         else:
             raise StoreError("Google nimmt auch keinen Entwurf an.")
+        if by_hand and status != "draft":
+            return "warn", f"Version {code} steht in der Produktion. {SEND_BY_HAND}"
         if status == "draft":
             return "warn", (
                 f"Version {code} liegt als Entwurf in der Produktion. Die erste "
@@ -2211,9 +2237,10 @@ class Stores:
 
     async def _production(
         self, client: httpx.AsyncClient, package: str, status: str
-    ) -> tuple[str, bool]:
+    ) -> tuple[str, bool, bool]:
         """One edit: the internal test's newest version code to production with
-        ``status``. Returns the code and whether Google wants a draft instead."""
+        ``status``. Returns the code, whether Google wants a draft instead and whether
+        the change waits to be sent to review by hand (``NOT_SENT``)."""
         auth = {"Authorization": f"Bearer {await self._play_token(client)}"}
         app = f"{PLAY}/applications/{package}"
         r = await client.post(f"{app}/edits", headers=auth)
@@ -2242,15 +2269,15 @@ class Stores:
         r = await client.put(f"{app}/edits/{edit}/tracks/production", json=body, headers=auth)
         if r.status_code == 400 and status != "draft" and "draft" in r.text.lower():
             await client.delete(f"{app}/edits/{edit}", headers=auth)
-            return code, True
+            return code, True, False
         if r.status_code != 200:
             raise StoreError(f"Produktion nicht gesetzt ({_message(r)}).")
-        r = await client.post(f"{app}/edits/{edit}:commit", headers=auth)
+        r, by_hand = await _commit(client, f"{app}/edits/{edit}", auth)
         if r.status_code == 400 and status != "draft" and "draft" in r.text.lower():
-            return code, True
+            return code, True, False
         if r.status_code != 200:
             raise StoreError(f"Einreichen abgelehnt ({_message(r)}).")
-        return code, False
+        return code, False, by_hand
 
     # Store listing
 
@@ -2473,9 +2500,11 @@ class Stores:
                 f"„{texts['title']}“: Texte, Icon, Grafik"
                 + (f" und {len(shots)} Screenshots" if shots else ", noch ohne Screenshots"),
             )
-        r = await client.post(f"{edit}:commit", headers=auth)
+        r, by_hand = await _commit(client, edit, auth)
         if r.status_code != 200:
             raise StoreError(f"Abschließen abgelehnt ({_message(r)}).")
+        if by_hand:
+            report.add("Zur Prüfung senden", "warn", SEND_BY_HAND)
         if any(
             len(
                 self.screenshots(lang, root if other else None, other.key if other else "allskyhub")

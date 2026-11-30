@@ -17,6 +17,7 @@ from sqlalchemy import (
     LargeBinary,
     MetaData,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -910,3 +911,26 @@ class Subscription(Base):
     ended_at: Mapped[dt.datetime | None] = mapped_column(_tz())
     # Paddle's occurred_at of the event this row reflects; older events are ignored.
     event_at: Mapped[dt.datetime] = mapped_column(_tz())
+
+
+class SecurityNotice(Base):
+    """A critical warning to the owners of affected cameras (devices/security.py; Benjamin,
+    2026-11-30): sent once by push and e-mail, shown on their home page until closed."""
+
+    __tablename__ = "security_notice"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    title_de: Mapped[str] = mapped_column(String(120))
+    title_en: Mapped[str] = mapped_column(String(120))
+    body_de: Mapped[str] = mapped_column(Text)
+    body_en: Mapped[str] = mapped_column(Text)
+    # Which devices: "cameras" (ours), "stations" (SharedSky) or "all"; for cameras only
+    # agent versions below ``below_version``, for stations only ``software`` (both optional).
+    target: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
+    below_version: Mapped[str | None] = mapped_column(String(64))
+    software: Mapped[str | None] = mapped_column(String(16))
+    created_by: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
+    sent_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+    recipients: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    closed_at: Mapped[dt.datetime | None] = mapped_column(_tz())

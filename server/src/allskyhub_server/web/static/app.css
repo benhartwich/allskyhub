@@ -558,6 +558,7 @@ table.stats.users-list th, table.stats.users-list td { text-align: left; }
 h1.break { overflow-wrap: anywhere; }
 /* SharedSky (web/routes_stations.py) */
 .choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.security-notice p { margin: 4px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .msg.warn { background: rgba(242, 192, 107, .12); color: var(--warn); border-color: rgba(242, 192, 107, .35); }
 .station-latest, .station-preview { width: 100%; max-width: 640px; border-radius: 12px; background: #05070f; }
 .map.map-small { height: min(50vh, 380px); min-height: 260px; }
@@ -785,7 +786,7 @@ h1.break { overflow-wrap: anywhere; }
 .bright-photo:has(input[value="photo"]:checked) .bright-heat { display: none; }
 .bright-photo:has(input[value="cells"]:checked) .bright-cells path { fill-opacity: .42; stroke: rgb(0 0 0 / .3); stroke-width: .6; vector-effect: non-scaling-stroke; }
 .bright-photo:has(input[value="cells"]:checked) .bright-cells path:hover { fill-opacity: .65; }
-.bright-photo:has(input[value="photo"]:checked) .bright-cells { opacity: 0; }
+.bright-photo:has(input[value="photo"]:checked) .bright-cells { opacity: 0; pointer-events: none; }
 .bright-modes { display: flex; justify-content: center; gap: 4px; margin-bottom: 6px; }
 .bright-modes input { position: absolute; opacity: 0; pointer-events: none; }
 .bright-modes label { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); cursor: pointer; font-size: .875rem; color: var(--text-2); }

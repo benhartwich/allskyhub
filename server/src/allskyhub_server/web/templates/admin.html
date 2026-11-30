@@ -84,6 +84,44 @@
   </form>
   {% endif %}
 </section>
+<section class="card stack" id="sicherheit">
+  <h2>{{ t('Sicherheitswarnung', 'Security notice') }}</h2>
+  <p class="muted small">{{ t('Geht einmal per Push und E-Mail an Besitzer und Kamera-Admins der betroffenen Geräte, unabhängig von ihren Benachrichtigungen, und steht auf ihrer Startseite, bis du sie beendest.', 'Goes once by push and email to the owners and camera admins of the affected devices, whatever notifications they chose, and stays on their home page until you close it.') }}</p>
+  {% set d = security_draft if security_draft is defined else {} %}
+  <form method="post" action="/admin/security#sicherheit" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>{{ t('Titel (Deutsch)', 'Title (German)') }}<input name="title_de" required minlength="3" maxlength="120" value="{{ d.title_de or '' }}"></label>
+    <label>{{ t('Text (Deutsch)', 'Text (German)') }}<textarea name="body_de" required minlength="3" maxlength="4000" rows="4">{{ d.body_de or '' }}</textarea></label>
+    <label>{{ t('Titel (Englisch)', 'Title (English)') }}<input name="title_en" required minlength="3" maxlength="120" value="{{ d.title_en or '' }}"></label>
+    <label>{{ t('Text (Englisch)', 'Text (English)') }}<textarea name="body_en" required minlength="3" maxlength="4000" rows="4">{{ d.body_en or '' }}</textarea></label>
+    <label>{{ t('Betroffen', 'Affected') }}<select name="target">
+      {% for value, de, en_ in (('all', 'Alle Geräte', 'All devices'), ('cameras', 'allskyhub-Kameras', 'allskyhub cameras'), ('stations', 'SharedSky-Stationen', 'SharedSky stations')) %}<option value="{{ value }}"{% if d.target == value %} selected{% endif %}>{{ t(de, en_) }}</option>{% endfor %}
+    </select></label>
+    <label>{{ t('Nur Kameras mit Agent-Version unter', 'Only cameras with agent version below') }} <span class="muted small">({{ t('leer: alle', 'empty: all') }})</span><input name="below_version" maxlength="64" placeholder="0.13.0" value="{{ d.below_version or '' }}"></label>
+    <label>{{ t('Nur Stationen mit Software', 'Only stations running') }}<select name="software"><option value="">{{ t('alle', 'any') }}</option>{% for s in station_software %}<option value="{{ s }}"{% if d.software == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+    {% if d.accounts is defined %}
+    <p class="msg {{ 'ok' if d.accounts else 'error' }}">{{ t('Betrifft', 'Affects') }} {{ d.devices }} {{ t('Geräte', 'devices') }} · {{ d.accounts }} {{ t('Konten', 'accounts') }}.</p>
+    {% if d.accounts %}
+    <label>{{ t('Dein Passwort zum Senden', 'Your password to send') }}<input type="password" name="password" autocomplete="current-password" required></label>
+    <div class="inline-form"><button type="submit" name="send" value="1">{{ t('Jetzt senden', 'Send now') }}</button><button type="submit" class="secondary" formnovalidate>{{ t('Neu zählen', 'Count again') }}</button></div>
+    {% else %}
+    <button type="submit" class="secondary">{{ t('Neu zählen', 'Count again') }}</button>
+    {% endif %}
+    {% else %}
+    <button type="submit" class="secondary">{{ t('Vorschau: Empfänger zählen', 'Preview: count recipients') }}</button>
+    {% endif %}
+  </form>
+  {% if security_notices %}
+  <h3>{{ t('Gesendet', 'Sent') }}</h3>
+  <ul class="parts">
+    {% for n in security_notices %}
+    <li><strong>{{ n.title_en if en else n.title_de }}</strong> <span class="muted small">· {{ n.created_at | localtime }} · {{ n.recipients }} {{ t('Konten', 'accounts') }}{% if n.closed_at %} · {{ t('beendet', 'closed') }}{% endif %}</span>
+      {% if not n.closed_at %}<form method="post" action="/admin/security/{{ n.id }}/close#sicherheit"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="secondary small">{{ t('Beenden', 'Close') }}</button></form>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
 <section class="card stack" id="kameras">
   <h2>{{ t('Kameras', 'Cameras') }}</h2>
   {% if camera_rows %}

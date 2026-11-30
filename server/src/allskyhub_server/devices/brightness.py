@@ -160,7 +160,7 @@ _CENTRES = tuple((low + high) / 2 for low, high in BANDS)
 
 def _ring_value(values: Sequence[float | None], band: int, az: float) -> float | None:
     """A band's value at an azimuth, linear between the two nearest sector centres."""
-    pos = (az / 22.5 - 0.5) % SECTORS
+    pos = (az / (360.0 / SECTORS) - 0.5) % SECTORS
     k = int(pos)
     f = pos - k
     pairs = ((values[band * SECTORS + k], 1 - f), (values[band * SECTORS + (k + 1) % SECTORS], f))

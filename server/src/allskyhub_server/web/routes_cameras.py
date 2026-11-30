@@ -37,6 +37,7 @@ from allskyhub_server.devices import (
     public,
     queries,
     sat_globe,
+    security,
     settings_form,
     sharing,
     star_size,
@@ -109,7 +110,14 @@ async def home(request: Request, db: DbSession, session: OptionalSession) -> Res
         )
     ).all()
     return render(
-        request, "home.html", {"cameras": cameras, "stations": own_stations}, session=session
+        request,
+        "home.html",
+        {
+            "cameras": cameras,
+            "stations": own_stations,
+            "security_notices": await security.open_for(db, session.user.id),
+        },
+        session=session,
     )
 
 

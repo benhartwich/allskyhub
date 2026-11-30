@@ -1,6 +1,26 @@
 /* allskyhub hub web UI: mobile first, no build step. Only classes: the CSP forbids inline
    styles. Tokens and base styles come from packages/design (/static/design/). */
 
+/* Layout guards (2026-11-30): grid and flex children may shrink below their content, and
+   long words, addresses and keys wrap inside their box instead of pushing out of it.
+   First in the file, so that any later rule for a particular grid wins. */
+main { overflow-wrap: break-word; }
+.card, .stack { grid-template-columns: minmax(0, 1fr); }
+.card > *, .stack > * { min-width: 0; }
+/* Signed in, the menu has up to seven entries: below the page width only their icons. */
+@media (max-width: 64rem) {
+  .appbar:has(.nav-out) .nav-link span { position: absolute; width: 1px; height: 1px; overflow: hidden;
+                                          clip-path: inset(50%); white-space: nowrap; }
+}
+/* A check box's text (flex, often a bare text node) wraps a long address too. */
+label.check { overflow-wrap: anywhere; }
+/* Form fields (date and time ones have a wide built-in minimum) fit their label's width. */
+label { grid-template-columns: minmax(0, 1fr); }
+input, select, textarea { min-width: 0; }
+/* Fact lists: a long term (App-Store-Connect-API-Schlüssel) wraps instead of widening its card. */
+.facts { grid-template-columns: fit-content(50%) minmax(0, 1fr); }
+.facts dt { overflow-wrap: break-word; min-width: 0; }
+
 /* Cameras: the fisheye picture is the hero of each card. */
 .cams { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
 @media (min-width: 40rem) { .cams { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -14,6 +34,8 @@ a.card.cam:hover { transform: translateY(-4px); border-color: rgba(122, 162, 247
 .cam .sky-ph { border-radius: 50%; background: url("design/stars.svg") center / 300px, radial-gradient(circle, #16224a 0%, #05070f 72%);
                box-shadow: 0 0 0 1px rgba(122, 162, 247, .3); }
 .cam-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-family: var(--display); font-size: 18px; }
+.cam-meta > span { min-width: 0; }
+.cam-meta > .badge { flex: none; }
 .live { margin: 0; display: grid; gap: 10px; }
 /* Cameras deliver 16:9 (ASI678MC) or 4:3 pictures: show them in their own shape. */
 .live img { aspect-ratio: auto; height: auto; object-fit: contain; background: #000; border-radius: 20px;
@@ -102,7 +124,8 @@ a.card.cam:hover { transform: translateY(-4px); border-color: rgba(122, 162, 247
 
 /* Events */
 .event-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
-.event-thumb { display: grid; gap: 6px; text-decoration: none; color: var(--text); font-size: 13px; }
+.event-thumb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; text-decoration: none;
+               color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
 .event-thumb img, .event-thumb .sky-ph { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px;
                                          box-shadow: 0 0 0 1px var(--line); transition: box-shadow .2s, transform .2s; }
 .event-thumb:hover img { transform: translateY(-2px); box-shadow: 0 0 0 1px rgba(122, 162, 247, .5), 0 10px 30px -10px rgba(122, 162, 247, .8); }
@@ -430,7 +453,9 @@ details.settings-group[open] > summary { margin-bottom: 8px; }
 .hour-bar .bar.h10 { height: 100%; }
 .hour-bar .n { color: var(--text); font-weight: 600; min-height: 1.2em; }
 .hour-bar .c { color: var(--ok); min-height: 1.2em; }
-@media (max-width: 600px) { .hour-bar .t { visibility: hidden; } .hour-bar:nth-child(3n+1) .t { visibility: visible; } }
+@media (max-width: 64rem) { .hour-bar .t { visibility: hidden; } .hour-bar:nth-child(3n+1) .t { visibility: visible; } }
+/* On a phone a column is about 11 px: every fourth hour, so the times do not run together. */
+@media (max-width: 30rem) { .hour-bar:nth-child(3n+1) .t { visibility: hidden; } .hour-bar:nth-child(4n+1) .t { visibility: visible; } }
 
 /* Roadmap N4: the next hour's clouds. */
 .nowcast-steps { display: grid; gap: 4px; padding: 0; list-style: none; margin: 0; }
@@ -493,7 +518,7 @@ pre code { white-space: pre; }
 .ovf-key.unknown::after, .ovf-dot.unknown { background: var(--text-2); }
 .ovf-key.meteor::after, .ovf-dot.meteor { background: var(--accent-2); }
 .ovf-dot { margin: 0 6px 0 0; }
-.ovf-player { display: flex; gap: 10px; align-items: center; }
+.ovf-player { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .ovf-player input[type="range"] { flex: 1; min-width: 0; }
 .ovf-player output { min-width: 3.5em; font-variant-numeric: tabular-nums; }
 .ovf-list tbody tr { cursor: pointer; }
@@ -511,9 +536,17 @@ table.stats.ovf-list th, table.stats.ovf-list td { text-align: left; }
   .appbar:has(.nav-lang) .nav-link { padding: 0 9px; }
   .appbar:has(.nav-lang) .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/* The smallest phones (320 px) with all seven icons of an admin: narrower icons, the logo stays. */
+.brand { flex: none; }
+@media (max-width: 22rem) {
+  .appbar:has(.nav-lang) .nav-link { padding: 0 7px; }
+  .appbar .button.small { padding: 0 12px; }
+  .appbar:has(.nav-out) .nav-link { padding: 0 5px; }
+}
 /* Admin: the apps page (admin_apps.html) */
 .store-rows { display: grid; gap: 12px; }
-.store-row { display: grid; grid-template-columns: 5rem 1fr auto; gap: 12px; align-items: center; }
+.store-row { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.store-row > * { min-width: 0; }
 @media (max-width: 640px) { .store-row { grid-template-columns: 1fr; gap: 6px; } }
 .tone-done { color: var(--ok); } .tone-wait { color: var(--warn); } .tone-fail { color: var(--danger); }
 .row-links.wrap { flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
@@ -529,11 +562,11 @@ h1.break { overflow-wrap: anywhere; }
 .station-latest, .station-preview { width: 100%; max-width: 640px; border-radius: 12px; background: #05070f; }
 .map.map-small { height: min(50vh, 380px); min-height: 260px; }
 .copy-value { overflow-wrap: anywhere; }
-.join-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.join-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 
 /* Each platform's way on the apps page (_app_card.html): side by side on a desktop,
    one under the other on a phone. */
-.platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
 .platform { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .platform h3 { margin: 0; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -559,7 +592,7 @@ h1.break { overflow-wrap: anywhere; }
    one under the other on a phone. */
 .wizard { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
-.choice-grid.two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.choice-grid.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 .choice-card { display: flex; flex-direction: column; gap: 8px; padding: 20px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); text-decoration: none; }
 .choice-card strong { font-family: var(--display); font-size: 1.15rem; }
 .choice-card:hover, .choice-card:focus-visible { border-color: var(--accent); }

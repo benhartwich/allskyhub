@@ -17,13 +17,15 @@ import statistics
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from allskyhub_server.devices.bright_satellites import location
 from allskyhub_server.devices.sky_overlay import orientation
-from allskyhub_server.models import NightStat, SkySample
+from allskyhub_server.models import Frame, NightStat, SkySample
 from allskyhub_sky import project
 from allskyhub_sky.astro import moon_altitude
 
@@ -114,6 +116,38 @@ def color(value: float) -> str:
     f = t - k
     mixed = (round(int(a[i : i + 2], 16) * (1 - f) + int(b[i : i + 2], 16) * f) for i in (1, 3, 5))
     return "#" + "".join(f"{c:02x}" for c in mixed)
+
+
+# The colour regions over a real frame of the night (Benjamin, 2026-11-30: a photo with
+# coloured areas, not a schematic chart; the plain blue ramp hardly shows on a dark
+# sky): the camera map's light-pollution classes (camera_map.SQM_CLASSES), city white
+# to very dark blue, interpolated between them.
+REGIONS = (
+    (18.5, "#f2f2f2"), (19.5, "#d8392b"), (20.4, "#ec8a1c"),
+    (21.0, "#d4c62b"), (21.5, "#2f9e5b"), (22.0, "#2846b8"),
+)  # fmt: skip
+
+
+def _mix(a: str, b: str, f: float) -> str:
+    mixed = (round(int(a[i : i + 2], 16) * (1 - f) + int(b[i : i + 2], 16) * f) for i in (1, 3, 5))
+    return "#" + "".join(f"{c:02x}" for c in mixed)
+
+
+def region_color(value: float) -> str:
+    """The photo's colour for a value: the light-pollution classes, blended."""
+    if value <= REGIONS[0][0]:
+        return REGIONS[0][1]
+    for (v0, c0), (v1, c1) in pairwise(REGIONS):
+        if value <= v1:
+            return _mix(c0, c1, (value - v0) / (v1 - v0))
+    return REGIONS[-1][1]
+
+
+def region_legend(english: bool = False) -> list[dict[str, str]]:
+    def number(v: float) -> str:
+        return f"{v:.1f}" if english else f"{v:.1f}".replace(".", ",")
+
+    return [{"color": c, "value": number(v)} for v, c in REGIONS]
 
 
 def _cell_path(index: int, point: Callable[[float, float], tuple[float, float]]) -> str:
@@ -326,3 +360,110 @@ def combine(
     if all(v is None for v in result):
         return None
     return result, flat
+
+
+DARK_SUN = -18.0  # a frame for the photo: astronomical night
+CLEAR_FRAME = 0.2  # cloud cover of the sample next to it, at most
+SAMPLE_GAP = dt.timedelta(minutes=10)  # frame to sample, at most
+
+
+@dataclass(frozen=True)
+class Photo:
+    """A real frame of the map's night with the map's cells as colour regions over it,
+    in pixels of the lens's frame (Benjamin, 2026-11-30)."""
+
+    night_id: str
+    frame: str  # Frame.name
+    at: dt.datetime
+    width: int
+    height: int
+    cells: list[Cell]  # color: region_color
+    legend: list[dict[str, str]]
+    flat: str | None
+    brightest: str
+    darkest: str
+
+
+def _pick(
+    frames: Sequence[Frame], samples: Sequence[SkySample], where: tuple[float, float] | None
+) -> Frame | None:
+    """The darkest clear moonless moment's frame: the sample with the highest sky
+    brightness value (cloud cover at most ``CLEAR_FRAME``, moon down) and the frame next
+    to it; without samples (they expire) the moonless frame in the middle of the night."""
+    dark = [f for f in frames if f.mode == "night" and f.sun_elevation <= DARK_SUN]
+    if where is not None:
+        dark = [f for f in dark if moon_altitude(f.captured_at, *where) < 0] or []
+    if not dark:
+        return None
+    good = sorted(
+        (
+            s
+            for s in samples
+            if s.sqm_mag is not None
+            and s.cloud_cover is not None
+            and s.cloud_cover <= CLEAR_FRAME
+            and (where is None or moon_altitude(s.at, *where) < 0)
+        ),
+        key=lambda s: -(s.sqm_mag or 0.0),
+    )
+    for s in good:
+        near = min(dark, key=lambda f: abs(f.captured_at - s.at))
+        if abs(near.captured_at - s.at) <= SAMPLE_GAP:
+            return near
+    return dark[len(dark) // 2]
+
+
+async def photo(
+    db: AsyncSession, device_id: str, status: dict[str, Any] | None, b: Chart
+) -> Photo | None:
+    """The chart's night as a photo with colour regions; None without a lens or a dark
+    frame of that night (thumbnails expire like the samples)."""
+    found = orientation(status)
+    if found is None or found.lens is None:
+        return None
+    lens = found.lens
+    frames = (
+        await db.scalars(
+            select(Frame)
+            .where(
+                Frame.device_id == device_id,
+                Frame.night_id == b.night_id,
+                Frame.has_thumb.is_(True),
+            )
+            .order_by(Frame.captured_at)
+        )
+    ).all()
+    samples = (
+        await db.scalars(
+            select(SkySample).where(
+                SkySample.device_id == device_id, SkySample.night_id == b.night_id
+            )
+        )
+    ).all()
+
+    frame = _pick(frames, samples, location(status))
+    if frame is None:
+        return None
+
+    def pixel(alt: float, az: float) -> tuple[float, float]:
+        return project(alt, az, lens, found.north_deg, found.mirrored)
+
+    values: list[float | None] = [None] * CELLS
+    for c in b.cells:
+        values[c.index] = c.value
+    painted = [
+        Cell(c.index, c.path, c.value, region_color(c.value), c.label)
+        for c in cells(values, pixel, b.english)
+    ]
+    return Photo(
+        b.night_id,
+        frame.name,
+        frame.captured_at,
+        lens.width,
+        lens.height,
+        painted,
+        region_legend(b.english),
+        b.flat,
+        b.brightest.label,
+        b.darkest.label,
+    )

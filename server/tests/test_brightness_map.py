@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_protocol import Mode, SkyMetrics, Status
 from allskyhub_server.devices import brightness, public, stats
-from allskyhub_server.models import Device, NightStat, SkySample
+from allskyhub_server.models import Device, Frame, NightStat, SkySample
 from tests.fake_device import FakeDevice
 from tests.helpers import owner_email
 from tests.test_app_api import _app_login  # pyright: ignore[reportPrivateUsage]
@@ -265,3 +265,73 @@ async def test_night_pages_and_month_maps(app: FastAPI, client: httpx.AsyncClien
     assert page.count('class="brightness-polar"') == 1  # March only
     assert "Mär · 21,5" in page
     assert heading not in (await client.get(f"/cameras/{dev.device_id}/stats?year=2025")).text
+
+
+def _frame(device_id: str, at: dt.datetime, sun: float = -30.0) -> Frame:
+    return Frame(device_id=device_id, night_id="20261108", name=at.strftime("%H%M%S.jpg"),
+                 captured_at=at, mode="night", exposure_us=30_000_000, gain=100.0, mean=20.0,
+                 sun_elevation=sun, has_thumb=True)  # fmt: skip
+
+
+def test_pick_the_darkest_clear_moonless_frame() -> None:
+    frames = [_frame("d", MOONLESS + dt.timedelta(minutes=10 * i)) for i in range(7)]
+    frames.insert(0, _frame("d", MOONLESS - dt.timedelta(hours=2), sun=-10.0))  # twilight
+    clear, cloudy = [0.0] * 24, [0.9] * 24
+    samples = [
+        SkySample(device_id="d", night_id="20261108", at=frames[3].captured_at,
+                  cloud_cover=0.05, sqm_mag=21.2, cloud_map=clear),
+        SkySample(device_id="d", night_id="20261108", at=frames[5].captured_at,
+                  cloud_cover=0.05, sqm_mag=21.6, cloud_map=clear),
+        SkySample(device_id="d", night_id="20261108", at=frames[6].captured_at,
+                  cloud_cover=0.8, sqm_mag=21.9, cloud_map=cloudy),  # darker but cloudy
+    ]  # fmt: skip
+    pick = brightness._pick  # pyright: ignore[reportPrivateUsage]
+    assert pick(frames, samples, (LAT, LON)) is frames[5]
+    # Samples expired: the middle of the dark frames; never the twilight one.
+    assert pick(frames, [], (LAT, LON)) is frames[4]
+    assert pick(frames[:1], [], (LAT, LON)) is None
+    # The moon up all night: no photo.
+    moonlit = [_frame("d", MOONLIT + dt.timedelta(minutes=i)) for i in range(3)]
+    assert pick(moonlit, [], (LAT, LON)) is None
+
+
+async def test_photo_with_colour_regions(app: FastAPI, client: httpx.AsyncClient) -> None:
+    """Benjamin, 2026-11-30: the map as colour regions over a real frame of its night,
+    on the night page; the polar chart only without such a frame."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        device = await db.get(Device, dev.device_id)
+        assert device
+        device.last_status = _status()
+        public.enable(device)
+        slug = device.public_slug
+        db.add(NightStat(device_id=dev.device_id, night_id="20261108", brightness_map=_map(),
+                         brightness_map_flat="geometry"))  # fmt: skip
+        await db.commit()
+    night = f"/cameras/{dev.device_id}/nights/20261108"
+    page = (await client.get(night)).text
+    assert 'class="brightness-polar"' in page  # no frame yet
+    assert "bright-photo" not in page
+
+    async with maker() as db:
+        for i in range(5):
+            db.add(_frame(dev.device_id, MOONLESS + dt.timedelta(minutes=10 * i)))
+        await db.commit()
+    page = (await client.get(night)).text
+    assert 'class="bright-photo"' in page
+    assert f"/cameras/{dev.device_id}/frames/20261108/202000.jpg/thumb.jpg" in page
+    assert "SSW · 15–40°: 19,00 mag/″²" in page
+    assert f'fill="{brightness.region_color(19.0)}"' in page  # the town: white to red
+    assert 'class="brightness-polar"' not in page
+    english = (await client.get(night, params={"lang": "en"})).text
+    assert "view without colours" in english
+    await client.get(night, params={"lang": "de"})
+
+    # Public night page: the thumbnail behind the public frame route, only when frames
+    # are shared (loop or archive).
+    shown = (await client.get(f"/sky/{slug}/nights/20261108")).text
+    profile = public.profile(device)
+    if profile.sections.loop or profile.sections.archive:
+        assert f"/sky/{slug}/frames/20261108/202000.jpg" in shown

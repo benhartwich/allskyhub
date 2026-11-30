@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path as FsPath
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_protocol import EventVariant, FrameVariant
 from allskyhub_server.auth import ratelimit
@@ -106,6 +107,31 @@ async def _sky_device(db: DbSession, slug: str) -> Device:
     return device
 
 
+async def _brightness(
+    db: AsyncSession,
+    device: Device,
+    sections: Any,
+    *,
+    latest: dt.date | None = None,
+    night_id: str | None = None,
+) -> dict[str, object]:
+    """L37: the map on a real frame of its night, where frames are shared at all (loop or
+    archive, as for /sky/<slug>/frames); else the polar chart."""
+    if night_id is not None:
+        chart = await brightness.night_chart(db, device.id, night_id, english())
+    else:
+        chart = await brightness.latest_chart(
+            db, device.id, latest or dt.datetime.now(dt.UTC).date(), english()
+        )
+    shared = sections.loop or sections.archive
+    found = (
+        await brightness.photo(db, device.id, device.last_status, chart)
+        if chart and shared
+        else None
+    )
+    return {"brightness_chart": chart, "brightness_photo": found}
+
+
 @router.get("/sky/{slug}/charts")
 async def sky_charts_page(
     request: Request, session: OptionalSession, db: DbSession, slug: str
@@ -177,11 +203,7 @@ async def sky_page(
             "station": await _station(db, device),
             "part": await network.part(db, device) if device.network else None,
             "comparison": await network.comparison(db, device, now) if sections.sky else None,
-            "brightness_chart": (
-                await brightness.latest_chart(db, device.id, now.date(), english())
-                if sections.sky
-                else None
-            ),
+            **(await _brightness(db, device, sections, latest=now.date()) if sections.sky else {}),
             "night_id": night_id,
             "products": products if sections.archive else [],
             "video": await public.night_video(db, device, night_id) if night_id else None,
@@ -250,11 +272,7 @@ async def sky_night(
                 if sections.sky
                 else []
             ),
-            "brightness_chart": (
-                await brightness.night_chart(db, device.id, night_id, english())
-                if sections.sky
-                else None
-            ),
+            **(await _brightness(db, device, sections, night_id=night_id) if sections.sky else {}),
         },
         session=session,
     )

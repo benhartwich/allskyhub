@@ -621,6 +621,18 @@ base64url-encoded without padding.
   server could not start, §7.5).
   `capture_paused` (optional, default false): the owner paused capture (§4.1).
   `reboot_required` (optional, default false): system updates wait for a reboot (§8).
+  `system` (optional, null or missing for old agents; Benjamin, 2026-11-30, so a security
+  notice reaches only the cameras it concerns, §6.10): `{os, kernel, packages}`. `os` is
+  `PRETTY_NAME` from `/etc/os-release` (at most 64 characters), `kernel` the running
+  kernel's release (`uname -r`, at most 64), `packages` an object of installed Debian
+  package name to its version as `dpkg-query` shows it (each at most 64 characters), only
+  for the fixed list `openssl`, `libssl3t64`, `openssh-server`, `sudo`, `systemd`,
+  `network-manager`, `avahi-daemon`, `polkitd`, `dnsmasq-base`, `nftables`, `python3`,
+  `ffmpeg`, `rpicam-apps-lite`, `libusb-1.0-0` (the image's own and the base system's
+  network-facing ones; packages not installed are left out; the list may grow, the hub ignores names it does not know). The
+  agent reads them at start and then at most once an hour (unattended-upgrades change
+  them, §8) and repeats the last value in every `status`. No other package list, no host
+  names, no addresses.
   `waiting` (optional, null or missing while the camera captures): why it takes no frames
   yet, `{reason, since, message}`: `reason` `location` (setup has not given its place and
   time zone yet, §4.2) or `camera` (the camera failed to open or to capture 3 times in a
@@ -1029,6 +1041,25 @@ listed under `set_settings` (§6.5) and checks them with `SetSettingsArgs` only,
 in `status.settings` before agents send them (deploy the hub first). Models and checks:
 `SettingSpec`, `SettingChoice`, `SettingType`, `LabelText`, `GroupText`, `HelpText`,
 `localized`, `schema_problems` and `invalid_settings` in `allskyhub_protocol.models`.
+
+
+### 6.10 Security notices (draft, hub only)
+
+The hub's admin can send a security notice in German and English to the owners and
+camera admins of affected devices: once by push and e-mail, whatever notifications they
+chose, and on their home page until closed (Benjamin, 2026-11-30, after AllskyTeam/allsky
+discussion #5457). A notice affects all devices, our cameras or SharedSky stations, and
+may narrow that down:
+
+- cameras: agent version below a given one (from `hello`);
+- cameras: a package from `status.system.packages` (§6.3) below a given Debian version,
+  compared by Debian's rules (epoch, upstream, revision; `~` sorts before everything);
+  a camera without `system` (old agent) counts as affected, a camera that reports
+  `system` without that package as not affected;
+- stations: their software (§10).
+
+Nothing in this section changes the device protocol beyond the optional `system` field;
+a notice never sends a command to a camera.
 
 ## 7. Local web UI
 

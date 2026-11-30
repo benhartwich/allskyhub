@@ -110,12 +110,16 @@ def next_patch(version: str) -> str:
 
 
 def automatic_version(stores: Stores, app: OtherApp | None, main: str) -> str | None:
-    """The version the hub chose for ``main`` (``choose_version``), if any."""
+    """The version the hub chose (``choose_version``), while ``main`` has not moved past
+    the main version it was chosen for. Not equality: allskyhub's own ``main`` is the
+    deployed hub's pubspec, which may lag GitHub's main (allsky's review of #550)."""
     saved = stores.vault.read_json(AUTO_VERSION.format(key=app.key if app else "allskyhub"))
-    if not saved or saved.get("base") != main:
+    if not saved:
         return None
-    found = saved.get("version")
+    found, base = saved.get("version"), saved.get("base")
     if not isinstance(found, str) or not re.fullmatch(r"\d+\.\d+\.\d+", found):
+        return None
+    if not isinstance(base, str) or _parts(base) < _parts(main):
         return None
     return found if _parts(found) > _parts(main) else None
 

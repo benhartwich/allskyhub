@@ -2300,6 +2300,11 @@ def test_pick_version() -> None:
     waiting = [v("0.1.1", "READY_FOR_DISTRIBUTION"), v("0.1.2", "PREPARE_FOR_SUBMISSION")]
     assert appstore.pick_version("0.1.1", waiting) == "0.1.2"
     assert appstore.pick_version("1.6", [v("1.6", "READY_FOR_DISTRIBUTION")]) == "1.6.1"
+    # Vinventory's note (2026-11-30): main raised by hand, but still below automatic
+    # versions already out: past the highest of them, never back to main's.
+    behind = [v("1.0.0", "READY_FOR_DISTRIBUTION"), v("1.0.3", "READY_FOR_DISTRIBUTION")]
+    assert appstore.pick_version("1.0.1", behind) == "1.0.4"
+    assert appstore.pick_version("1.1.0", behind) is None  # past them all: main counts
     assert appstore.next_patch("0.7.9") == "0.7.10"
 
 
@@ -2337,6 +2342,11 @@ async def test_ios_build_of_a_closed_version_gets_the_next_one(tmp_path: Path) -
     listing.mkdir(parents=True)
     (listing / "pubspec.yaml").write_text("name: bortle\nversion: 0.7.1+15\n")
     assert appstore.store_version(hub, bortle) == "0.7.2"
+    # The copy here may lag GitHub's main (allskyhub's own is the deployed pubspec):
+    # the automatic version still counts until main passes the version it was made for.
+    (listing / "pubspec.yaml").write_text("name: bortle\nversion: 0.7.0+14\n")
+    assert appstore.store_version(hub, bortle) == "0.7.2"
+    (listing / "pubspec.yaml").write_text("name: bortle\nversion: 0.7.1+15\n")
     # Codemagic gets it as APP_VERSION.
     hub.vault.put("codemagic", b"token", {"bortle_app_id": "CM1"}, by="a")
     await hub.build("ios", "a", app=bortle, version="0.7.2")

@@ -1422,6 +1422,7 @@ async def test_bortle_app_store_push_uses_its_profile(
     async def fake_push(
         client: object, auth: object, report: stores.Report, root: Path, play: Path,
         p: appstore.Profile, made: Path | None = None, ipad: bool = False,
+        automatic: bool = False,
     ) -> None:  # fmt: skip
         calls.append((root, play, p))
         assert ipad  # bortle's Xcode project says iPad too
@@ -2282,14 +2283,34 @@ async def test_push_appstore_makes_the_next_version_first(tmp_path: Path) -> Non
     assert not [c for c in calls if c == ("PATCH", "/v1/appInfos/LIVE")]
 
 
-async def test_ios_build_is_refused_for_a_closed_version(tmp_path: Path) -> None:
-    """2026-11-28: allskyhub 1.5.0 and bortle 0.7.1 were released; Codemagic's builds then
-    failed after 20 minutes ("train ... is closed"). Now the hub says so before building."""
-    seen: list[str] = []
+def test_pick_version() -> None:
+    """Benjamin, 2026-11-30: a closed version is followed by the next patch, without a
+    commit; one still open at Apple above main is used again."""
+
+    def v(version: str, state: str) -> dict[str, str]:
+        return {"version": version, "state": state}
+
+    assert appstore.pick_version("0.1.1", []) is None  # a first version
+    assert appstore.pick_version("0.1.1", [v("0.1.0", "READY_FOR_DISTRIBUTION")]) is None
+    assert appstore.pick_version("0.1.1", [v("0.1.1", "PREPARE_FOR_SUBMISSION")]) is None
+    assert appstore.pick_version("0.1.1", [v("0.1.1", "READY_FOR_DISTRIBUTION")]) == "0.1.2"
+    assert appstore.pick_version("0.1.1", [v("0.1.1", "ACCEPTED")]) == "0.1.2"
+    shipped = [v("0.1.1", "READY_FOR_DISTRIBUTION"), v("0.1.2", "READY_FOR_DISTRIBUTION")]
+    assert appstore.pick_version("0.1.1", shipped) == "0.1.3"
+    waiting = [v("0.1.1", "READY_FOR_DISTRIBUTION"), v("0.1.2", "PREPARE_FOR_SUBMISSION")]
+    assert appstore.pick_version("0.1.1", waiting) == "0.1.2"
+    assert appstore.pick_version("1.6", [v("1.6", "READY_FOR_DISTRIBUTION")]) == "1.6.1"
+    assert appstore.next_patch("0.7.9") == "0.7.10"
+
+
+async def test_ios_build_of_a_closed_version_gets_the_next_one(tmp_path: Path) -> None:
+    """2026-11-28: Codemagic's builds of released versions failed ("train ... is
+    closed"); 2026-11-30: the hub then builds the next patch version on its own."""
+    seen: list[httpx.Request] = []
     state = {"version": "0.7.1", "apple": "READY_FOR_DISTRIBUTION"}
 
     def answer(request: httpx.Request) -> httpx.Response:
-        seen.append(request.url.path)
+        seen.append(request)
         if request.url.host == "api.github.com":
             assert request.url.path == "/repos/benhartwich/bortle-app/contents/pubspec.yaml"
             return httpx.Response(200, text=f"name: bortle\nversion: {state['version']}+15\n")
@@ -2298,6 +2319,8 @@ async def test_ios_build_is_refused_for_a_closed_version(tmp_path: Path) -> None
         if request.url.path.endswith("/apps/A1/appStoreVersions"):
             version = {"versionString": "0.7.1", "appVersionState": state["apple"]}
             return httpx.Response(200, json={"data": [{"id": "V1", "attributes": version}]})
+        if request.url.path.endswith("/builds"):
+            return httpx.Response(201, json={"data": {"id": "B9"}})
         return httpx.Response(404)
 
     hub = stores.Stores(
@@ -2305,16 +2328,27 @@ async def test_ios_build_is_refused_for_a_closed_version(tmp_path: Path) -> None
         httpx.AsyncClient(transport=httpx.MockTransport(answer)),
     )  # fmt: skip
     bortle = stores.OTHER_APPS["bortle"]
-    assert await appstore.closed_version(hub, bortle) is None  # no App Store key: no check
+    assert await appstore.choose_version(hub, bortle) is None  # no App Store key: no check
     secret, meta = stores.parse_asc(_p8(), "2X9R4HXF34", ISSUER)
     hub.vault.put("asc", secret, meta, by="a")
-    assert await appstore.closed_version(hub, bortle) == "0.7.1"
-    state["version"] = "0.7.2"  # raised on main: builds again
-    assert await appstore.closed_version(hub, bortle) is None
+    assert await appstore.choose_version(hub, bortle) == "0.7.2"
+    # The listing push and the review use it while main stays at 0.7.1.
+    listing = hub.vault.root / "listings" / "bortle"
+    listing.mkdir(parents=True)
+    (listing / "pubspec.yaml").write_text("name: bortle\nversion: 0.7.1+15\n")
+    assert appstore.store_version(hub, bortle) == "0.7.2"
+    # Codemagic gets it as APP_VERSION.
+    hub.vault.put("codemagic", b"token", {"bortle_app_id": "CM1"}, by="a")
+    await hub.build("ios", "a", app=bortle, version="0.7.2")
+    started = next(r for r in seen if r.url.path.endswith("/builds"))
+    assert json.loads(started.content)["environment"] == {"variables": {"APP_VERSION": "0.7.2"}}
+
+    state["version"] = "0.7.3"  # raised on main by hand: builds as it is, main counts
+    (listing / "pubspec.yaml").write_text("name: bortle\nversion: 0.7.3+16\n")
+    assert await appstore.choose_version(hub, bortle) is None
+    assert appstore.store_version(hub, bortle) == "0.7.3"
     state["version"], state["apple"] = "0.7.1", "PREPARE_FOR_SUBMISSION"  # still open
-    assert await appstore.closed_version(hub, bortle) is None
-    state["apple"] = "ACCEPTED"  # approved, release planned: closed too
-    assert await appstore.closed_version(hub, bortle) == "0.7.1"
+    assert await appstore.choose_version(hub, bortle) is None
 
 
 def test_a_further_apps_whats_new_comes_from_its_repository(tmp_path: Path) -> None:
@@ -2390,6 +2424,29 @@ async def test_ipad_screenshots_where_the_app_has_them(tmp_path: Path) -> None:
     assert uploads["SET1"] == ["01-tonight.png", "02-plan.png"]  # not the iPad one
     assert uploads["SET2"] == ["01-tonight.png"]
     assert report.steps[0].text == "Version 0.7.2, 2 iPhone-Screenshots, 1 iPad-Screenshots."
+
+    # An automatic version (pick_version): Apple's text is the standard one, not the
+    # repository's, which belongs to the version before.
+    seen_whats_new: list[str] = []
+    real_answer = answer
+
+    def recording(request: httpx.Request) -> httpx.Response:
+        body: dict[str, Any] = json.loads(request.content) if request.content else {}
+        attributes: dict[str, Any] = body.get("data", {}).get("attributes", {})
+        if isinstance(news := attributes.get("whatsNew"), str):
+            seen_whats_new.append(news)
+        return real_answer(request)
+
+    for locale in appstore.LOCALES:
+        (store / "whats_new").mkdir(exist_ok=True)
+        (store / "whats_new" / f"{locale}.txt").write_text("Alter Text")
+    api = appstore._Api(httpx.AsyncClient(transport=httpx.MockTransport(recording)), lambda: {})  # pyright: ignore[reportPrivateUsage]
+    report = stores.Report()
+    await appstore._version_texts(  # pyright: ignore[reportPrivateUsage]
+        api, report, version, store / "appstore", store / "play", update=True, automatic=True
+    )
+    assert seen_whats_new == list(appstore.WHATS_NEW_DEFAULT.values())
+    assert report.steps[0].title == "Neu in dieser Version"
 
     sets.clear()
     for locale in appstore.LOCALES:

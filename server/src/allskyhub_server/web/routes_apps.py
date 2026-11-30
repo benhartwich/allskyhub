@@ -159,15 +159,9 @@ async def apps_action(
             )
         if action in ("build-android", "build-ios"):
             platform = action.removeprefix("build-")
-            if platform == "ios" and (closed := await appstore.closed_version(stores, other)):
-                raise admin_stores.StoreError(tr(
-                    f"Version {closed} ist im App Store schon freigegeben; Apple nimmt dafür "
-                    "keine Builds mehr an. Erst die Versionsnummer auf main anheben (pubspec.yaml "
-                    "bzw. app.json), dann bauen.",
-                    f"Version {closed} is already approved in the App Store; Apple takes no "
-                    "more builds for it. Raise the version number on main first (pubspec.yaml "
-                    "or app.json), then build."))  # fmt: skip
-            await stores.build(platform, by, app=other)
+            # Apple closed main's version: the next patch version, without a commit.
+            version = await appstore.choose_version(stores, other) if platform == "ios" else None
+            await stores.build(platform, by, app=other, version=version)
             notice = (
                 tr(
                     "Der Server baut das App Bundle (gut 10 Minuten) und lädt es in den "
@@ -181,6 +175,14 @@ async def apps_action(
                     "Codemagic builds (about 20 minutes) and sends the build to TestFlight.",
                 )
             )
+            if version:
+                notice += " " + tr(
+                    f"Die Version auf main ist im App Store schon freigegeben; dieser Build "
+                    f"bekommt automatisch {version}, mit einem Standardtext unter „Neu in "
+                    "dieser Version“.",
+                    f"The version on main is already approved in the App Store; this build "
+                    f'gets {version} automatically, with a standard text under "What\'s new".',
+                )
             return await apps_page(request, session, notice=f"{name}: {notice}")
         if action == "play-listing":
             started = stores.start_listing(by, other)

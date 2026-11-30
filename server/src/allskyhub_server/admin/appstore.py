@@ -83,6 +83,66 @@ def listing_version(stores: Stores, app: OtherApp) -> str:
 
 
 VERSION = app_version()
+
+
+# Benjamin, 2026-11-30: a maintenance update needs no hand-raised version. When Apple has
+# closed main's version (CLOSED), "iOS-Release bauen" builds the next patch version
+# (0.1.1 -> 0.1.2) without touching the repository: Codemagic gets it as APP_VERSION
+# (codemagic.yaml: --build-name), and the listing push and the review use it. Kept per
+# app with the main version it was made for; a raised main version replaces it.
+AUTO_VERSION = "version-{key}.json"
+# Apple wants "what's new" for each update; an automatic one says this.
+WHATS_NEW_DEFAULT = {
+    "de-DE": "Fehlerbehebungen und kleinere Verbesserungen.",
+    "en-US": "Bug fixes and small improvements.",
+}
+
+
+def _parts(version: str) -> tuple[int, int, int]:
+    numbers = [int(n) for n in version.split(".")[:3] if n.isdigit()]
+    numbers += [0] * (3 - len(numbers))
+    return numbers[0], numbers[1], numbers[2]
+
+
+def next_patch(version: str) -> str:
+    major, minor, patch = _parts(version)
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def automatic_version(stores: Stores, app: OtherApp | None, main: str) -> str | None:
+    """The version the hub chose for ``main`` (``choose_version``), if any."""
+    saved = stores.vault.read_json(AUTO_VERSION.format(key=app.key if app else "allskyhub"))
+    if not saved or saved.get("base") != main:
+        return None
+    found = saved.get("version")
+    if not isinstance(found, str) or not re.fullmatch(r"\d+\.\d+\.\d+", found):
+        return None
+    return found if _parts(found) > _parts(main) else None
+
+
+def store_version(stores: Stores, app: OtherApp | None) -> str:
+    """The version the stores get: the repository's (app/pubspec.yaml here, a further
+    app's as the last listing fetch left it), or the automatic one chosen for it."""
+    main = VERSION if app is None else listing_version(stores, app)
+    return automatic_version(stores, app, main) or main
+
+
+def pick_version(main: str, found: list[dict[str, str]]) -> str | None:
+    """The version to build when Apple has closed ``main``, else None. One still open at
+    Apple above main (an automatic one not yet out) is used again; otherwise the patch
+    after the highest closed one."""
+    above = [v for v in found if re.fullmatch(r"\d+(\.\d+){0,2}", v["version"])
+             and _parts(v["version"]) >= _parts(main)]  # fmt: skip
+    closed = [v["version"] for v in above if v["state"] in CLOSED]
+    if not closed:
+        return None
+    waiting = [v["version"] for v in above
+               if v["state"] not in CLOSED and _parts(v["version"]) > _parts(main)]  # fmt: skip
+    if waiting:
+        return max(waiting, key=_parts)
+    return next_patch(max(closed, key=_parts))
+
+
 # 1290 x 2796 (app/test/store, STORE_DEVICE=iphone): Apple's 6.7" and 6.9" iPhone set.
 DISPLAY_TYPE = "APP_IPHONE_67"
 # 2064 x 2752 or 2048 x 2732 (screenshots/<locale>/ipad/): Apple's 13" iPad set, from which
@@ -314,6 +374,7 @@ async def push(
     p: Profile = ALLSKYHUB,
     made: Path | None = None,
     ipad: bool = False,
+    automatic: bool = False,
 ) -> None:
     api = _Api(client, auth)
     apps = await api.items("/apps", "App", **{"filter[bundleId]": p.package})
@@ -389,7 +450,7 @@ async def push(
         await _soft(report, "Versionsnummer", _version_string(api, version, p.version))
         # Apple wants "what's new" for every update and refuses it on an app's first one.
         update = any(_state(v) in RELEASED for v in versions)
-        await _version_texts(api, report, version, root, play, p, made, update, ipad)
+        await _version_texts(api, report, version, root, play, p, made, update, ipad, automatic)
         await _soft(report, "Prüfnotizen", _review_notes(api, str(version["id"]), root))
 
     builds = await api.items(
@@ -484,6 +545,7 @@ async def _version_texts(
     made: Path | None = None,
     update: bool = False,
     ipad: bool = False,
+    automatic: bool = False,
 ) -> None:
     """Texts and screenshots of the version in preparation, in both languages; for an
     update also what's new: ``whats_new/<locale>.txt`` next to the store folders
@@ -493,6 +555,14 @@ async def _version_texts(
     number = _dict(version.get("attributes")).get("versionString", p.version)
     folder = WHATS_NEW if p.key == "allskyhub" else play.parent / "whats_new"
     news = whats_new(folder) if update else {}
+    if update and automatic:
+        # The repository's text belongs to the version before; this one is maintenance.
+        news = dict(WHATS_NEW_DEFAULT)
+        report.add(
+            "Neu in dieser Version",
+            "ok",
+            f"Automatische Version {p.version}: „{WHATS_NEW_DEFAULT['de-DE']}“",
+        )
     if update and any(locale not in news for locale in LOCALES):
         where = "app/store/whats_new" if p.key == "allskyhub" else "store/whats_new"
         report.add(
@@ -874,13 +944,21 @@ async def push_report(stores: Stores, app: OtherApp | None = None) -> Report:
     try:
         if app is None:
             made = stores.generated_dir("allskyhub") / "appstore"
-            await push(client, stores.asc_auth, report, made=made, ipad=on_ipad(LISTING.parents[1]))
+            await push(
+                client,
+                stores.asc_auth,
+                report,
+                p=replace(ALLSKYHUB, version=store_version(stores, None)),
+                made=made,
+                ipad=on_ipad(LISTING.parents[1]),
+                automatic=automatic_version(stores, None, VERSION) is not None,
+            )
         else:
             # A further app's texts and screenshots: store/ of its repository's main.
             store = await stores.fetch_listing(client, app)
             # Its version (pubspec.yaml or app.json), fetched with store/.
             p = profile(app)
-            p = replace(p, version=listing_version(stores, app))
+            p = replace(p, version=store_version(stores, app))
             made = stores.generated_dir(app.key) / "appstore"
             await push(
                 client,
@@ -891,6 +969,7 @@ async def push_report(stores: Stores, app: OtherApp | None = None) -> Report:
                 p,
                 made,
                 ipad=on_ipad(store.parent),
+                automatic=p.version != listing_version(stores, app),
             )
     except StoreError as exc:
         report.add(TITLE, "fail", str(exc))
@@ -1088,16 +1167,16 @@ async def main_version(
     return version_in(Path(path).name, r.text)
 
 
-async def closed_version(stores: Stores, app: OtherApp | None) -> str | None:
-    """The version main would build, if Apple already closed it for new builds; None
-    when it is open or nothing can be checked (no key, GitHub or Apple unreachable: the
-    build then goes ahead as before)."""
+async def choose_version(stores: Stores, app: OtherApp | None) -> str | None:
+    """Before an iOS build: when Apple has closed main's version, the next one (kept for
+    the listing push and the review) for Codemagic's APP_VERSION; None to build main's
+    as it is (open at Apple, or nothing can be checked)."""
     if not stores.vault.has("asc"):
         return None
     client = stores.client or httpx.AsyncClient(timeout=30)
     try:
-        version = await main_version(client, stores, app)
-        if version is None:
+        main = await main_version(client, stores, app)
+        if main is None:
             return None
         found = await live(client, stores.asc_auth, profile(app))
     except (httpx.HTTPError, StoreError, KeyError, ValueError, OSError):
@@ -1105,8 +1184,13 @@ async def closed_version(stores: Stores, app: OtherApp | None) -> str | None:
     finally:
         if stores.client is None:
             await client.aclose()
-    closed = any(v["version"] == version and v["state"] in CLOSED for v in found)
-    return version if closed else None
+    chosen = pick_version(main, found)
+    if chosen is not None:
+        stores.vault.write_json(
+            AUTO_VERSION.format(key=app.key if app else "allskyhub"),
+            {"version": chosen, "base": main, "at": _now()},
+        )
+    return chosen
 
 
 async def submit_report(stores: Stores, app: OtherApp | None = None) -> Report:
@@ -1116,9 +1200,8 @@ async def submit_report(stores: Stores, app: OtherApp | None = None) -> Report:
         return report
     client = stores.client or httpx.AsyncClient(timeout=UPLOAD_TIMEOUT)
     try:
-        p = profile(app)
-        if app is not None:  # its version, as the last listing push fetched it
-            p = replace(p, version=listing_version(stores, app))
+        # Its version as the last listing push fetched it, or the automatic one.
+        p = replace(profile(app), version=store_version(stores, app))
         await submit(client, stores.asc_auth, report, p)
     except StoreError as exc:
         report.add("Prüfung", "fail", str(exc))

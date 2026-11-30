@@ -429,6 +429,8 @@ async def photo(
                 Frame.device_id == device_id,
                 Frame.night_id == b.night_id,
                 Frame.has_thumb.is_(True),
+                Frame.mode == "night",
+                Frame.sun_elevation <= DARK_SUN,
             )
             .order_by(Frame.captured_at)
         )

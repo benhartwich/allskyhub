@@ -332,6 +332,6 @@ async def test_photo_with_colour_regions(app: FastAPI, client: httpx.AsyncClient
     # Public night page: the thumbnail behind the public frame route, only when frames
     # are shared (loop or archive).
     shown = (await client.get(f"/sky/{slug}/nights/20261108")).text
-    profile = public.profile(device)
-    if profile.sections.loop or profile.sections.archive:
-        assert f"/sky/{slug}/frames/20261108/202000.jpg" in shown
+    sections = public.profile(device).sections
+    assert sections.archive  # defaults: everything on
+    assert f"/sky/{slug}/frames/20261108/202000.jpg" in shown

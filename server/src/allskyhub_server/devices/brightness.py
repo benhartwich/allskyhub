@@ -16,7 +16,7 @@ import math
 import statistics
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any, cast
 
@@ -148,6 +148,63 @@ def region_legend(english: bool = False) -> list[dict[str, str]]:
         return f"{v:.1f}" if english else f"{v:.1f}".replace(".", ",")
 
     return [{"color": c, "value": number(v)} for v, c in REGIONS]
+
+
+# The heatmap over the photo (Benjamin, 2026-11-30, after a screenshot of another allsky
+# UI): the cell values interpolated between the cell centres onto a finer grid, so the
+# colours flow instead of showing 48 blocks; the page softens the seams with a blur.
+HEAT_AZ = 32  # azimuth steps of the grid
+HEAT_ALT = 5.0  # altitude step of the grid, degrees
+_CENTRES = tuple((low + high) / 2 for low, high in BANDS)
+
+
+def _ring_value(values: Sequence[float | None], band: int, az: float) -> float | None:
+    """A band's value at an azimuth, linear between the two nearest sector centres."""
+    pos = (az / 22.5 - 0.5) % SECTORS
+    k = int(pos)
+    f = pos - k
+    pairs = ((values[band * SECTORS + k], 1 - f), (values[band * SECTORS + (k + 1) % SECTORS], f))
+    weight = sum(w for v, w in pairs if v is not None)
+    if weight <= 0:
+        return None
+    return sum(v * w for v, w in pairs if v is not None) / weight
+
+
+def heat_value(values: Sequence[float | None], alt: float, az: float) -> float | None:
+    """The interpolated value at (alt, az): along the azimuth in each band, then between
+    the bands' centre altitudes (held below the lowest and above the highest)."""
+    if alt <= _CENTRES[0]:
+        return _ring_value(values, 0, az)
+    if alt >= _CENTRES[-1]:
+        return _ring_value(values, len(BANDS) - 1, az)
+    band = next(b for b in range(len(BANDS) - 1) if alt <= _CENTRES[b + 1])
+    f = (alt - _CENTRES[band]) / (_CENTRES[band + 1] - _CENTRES[band])
+    pairs = ((_ring_value(values, band, az), 1 - f), (_ring_value(values, band + 1, az), f))
+    weight = sum(w for v, w in pairs if v is not None)
+    if weight <= 0:
+        return None
+    return sum(v * w for v, w in pairs if v is not None) / weight
+
+
+def heat(
+    values: Sequence[float | None], point: Callable[[float, float], tuple[float, float]]
+) -> list[tuple[str, str]]:
+    """The heatmap as (path, colour) patches through ``point(alt, az) -> (x, y)``."""
+    out: list[tuple[str, str]] = []
+    step = 360.0 / HEAT_AZ
+    rows = round((90.0 - BANDS[0][0]) / HEAT_ALT)
+    for r in range(rows):
+        low = BANDS[0][0] + r * HEAT_ALT
+        high = low + HEAT_ALT
+        for k in range(HEAT_AZ):
+            az0, az1 = k * step, (k + 1) * step
+            v = heat_value(values, (low + high) / 2, (az0 + az1) / 2)
+            if v is None:
+                continue
+            ring = [point(low, az0), point(low, az1), point(high, az1), point(high, az0)]
+            path = "M" + "L".join(f"{x:.0f} {y:.0f}" for x, y in ring) + "Z"
+            out.append((path, region_color(v)))
+    return out
 
 
 def _cell_path(index: int, point: Callable[[float, float], tuple[float, float]]) -> str:
@@ -377,11 +434,17 @@ class Photo:
     at: dt.datetime
     width: int
     height: int
-    cells: list[Cell]  # color: region_color
+    cells: list[Cell]  # color: region_color; the hover targets
     legend: list[dict[str, str]]
     flat: str | None
     brightest: str
     darkest: str
+    heat: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    horizon: str = ""  # path of the map's lower edge (15°), clips the blurred heatmap
+
+    @property
+    def blur(self) -> float:
+        return round(self.width / 90, 1)
 
 
 def _pick(
@@ -468,4 +531,10 @@ async def photo(
         b.flat,
         b.brightest.label,
         b.darkest.label,
+        heat(values, pixel),
+        "M"
+        + "L".join(
+            f"{x:.0f} {y:.0f}" for x, y in (pixel(BANDS[0][0], k * 360.0 / 72) for k in range(72))
+        )
+        + "Z",
     )

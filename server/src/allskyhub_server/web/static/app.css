@@ -777,8 +777,20 @@ h1.break { overflow-wrap: anywhere; }
 .bright-frame { position: relative; max-width: 640px; margin: 0 auto; border-radius: 8px; overflow: hidden; background: #000; }
 .bright-frame img { display: block; width: 100%; height: auto; }
 .bright-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.bright-frame path { fill-opacity: .42; stroke: rgb(0 0 0 / .3); stroke-width: .6; vector-effect: non-scaling-stroke; }
-.bright-frame path:hover { fill-opacity: .65; }
+/* Heatmap (default): the blurred grid; the cells stay as hover targets for the values. */
+.bright-heat { opacity: .7; }
+.bright-cells path { fill-opacity: 0; stroke: none; }
+.bright-cells path:hover { fill-opacity: .25; stroke: rgb(255 255 255 / .7); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bright-photo:has(input[value="cells"]:checked) .bright-heat,
+.bright-photo:has(input[value="photo"]:checked) .bright-heat { display: none; }
+.bright-photo:has(input[value="cells"]:checked) .bright-cells path { fill-opacity: .42; stroke: rgb(0 0 0 / .3); stroke-width: .6; vector-effect: non-scaling-stroke; }
+.bright-photo:has(input[value="cells"]:checked) .bright-cells path:hover { fill-opacity: .65; }
+.bright-photo:has(input[value="photo"]:checked) .bright-cells { opacity: 0; }
+.bright-modes { display: flex; justify-content: center; gap: 4px; margin-bottom: 6px; }
+.bright-modes input { position: absolute; opacity: 0; pointer-events: none; }
+.bright-modes label { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); cursor: pointer; font-size: .875rem; color: var(--text-2); }
+.bright-modes input:checked + label { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.bright-modes input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
 .bright-photo figcaption { text-align: center; margin-top: 4px; }
 .bright-scale { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; margin: 0; color: var(--text-2); }
 .bright-step { display: inline-flex; align-items: center; gap: 4px; }

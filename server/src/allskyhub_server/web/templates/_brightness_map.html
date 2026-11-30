@@ -1,10 +1,28 @@
 {# L37 (devices/brightness.py): the night's sky brightness per sky cell, from the clear
-   moonless frames; zenith in the middle, north up, east left as one looks up. #}
+   moonless frames. With a dark frame of that night (brightness_photo) as colour regions
+   over the real photo (Benjamin, 2026-11-30); otherwise the polar chart, zenith in the
+   middle, north up, east left as one looks up. Public pages pass `slug`. #}
 {% from "_brightness_svg.html" import polar, scale %}
 {% set b = brightness_chart %}
+{% set p = brightness_photo if brightness_photo is defined else none %}
 <div class="card stack brightness-map">
   <div class="cam-meta"><h2>{{ t('Himmelshelligkeit nach Richtung', 'Sky brightness by direction') }}</h2><span class="muted small">{{ b.night_id | night_title }} · mag/⁠″², {{ t('höher ist dunkler', 'higher is darker') }}</span></div>
+  {% if p %}
+  {% if slug is defined and slug %}{% set src = '/sky/' ~ slug ~ '/frames/' ~ p.night_id ~ '/' ~ p.frame %}{% set full = src %}
+  {% else %}{% set src = '/cameras/' ~ device.id ~ '/frames/' ~ p.night_id ~ '/' ~ p.frame ~ '/thumb.jpg' %}{% set full = '/cameras/' ~ device.id ~ '/frames/' ~ p.night_id ~ '/' ~ p.frame ~ '/full.jpg' %}{% endif %}
+  <figure class="bright-photo">
+    <div class="bright-frame">
+      <img src="{{ src }}" alt="{{ t('Aufnahme', 'Image') }} {{ p.at | clock }}" loading="lazy">
+      <svg viewBox="0 0 {{ p.width }} {{ p.height }}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="{{ t('Himmelshelligkeit pro Himmelsrichtung und Höhe über der Aufnahme', 'Sky brightness by direction and altitude over the image') }}">
+        {% for c in p.cells %}<path d="{{ c.path }}" fill="{{ c.color }}"><title>{{ c.label }} mag/″²</title></path>{% endfor %}
+      </svg>
+    </div>
+    <figcaption class="muted small">{{ t('Aufnahme', 'Image') }} {{ p.at | clock }}{{ '' if en else ' Uhr' }}{% if not (slug is defined and slug) %} · <a href="{{ full }}" data-lightbox data-caption="{{ t('Aufnahme', 'Image') }} {{ p.at | clock }}">{{ t('ohne Farben ansehen', 'view without colours') }}</a>{% endif %}</figcaption>
+  </figure>
+  <p class="bright-scale small"><span>{{ t('Stadt', 'City') }}</span>{% for s in p.legend %}<span class="bright-step"><span class="bright-swatch" style="background: {{ s.color }}"></span>{{ s.value }}</span>{% endfor %}<span>{{ t('sehr dunkel', 'very dark') }}</span></p>
+  {% else %}
   {{ polar(b, t('Himmelshelligkeit pro Himmelsrichtung und Höhe', 'Sky brightness by direction and altitude')) }}
   {{ scale(b, en) }}
+  {% endif %}
   <p class="muted small">{{ t('Hellste Richtung', 'Brightest direction') }}: {{ b.brightest.label }} · {{ t('dunkelste', 'darkest') }}: {{ b.darkest.label }}. {{ t('Nur klare Aufnahmen ohne Mond; leere Felder hatten zu wenige.', 'Only clear frames without the moon; empty cells had too few.') }} {{ t('Zum Horizont hin liest die Karte etwas zu dunkel', 'Toward the horizon the map reads a little too dark') }} ({{ t('Vignettierung', 'vignetting') if b.flat == 'geometry' else t('Dämmerungs-Flat', 'twilight flat') }}).</p>
 </div>

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_protocol import EVENT_ID_PATTERN, EventVariant, FrameVariant
 from allskyhub_server.auth.sessions import SessionInfo
@@ -102,6 +103,13 @@ def _registry(request: Request) -> ConnectionRegistry:
     return registry
 
 
+async def _brightness(db: AsyncSession, device: Device, night_id: str) -> dict[str, object]:
+    """L37: the night's map on a real frame of it, else as the polar chart."""
+    chart = await brightness.night_chart(db, device.id, night_id, english())
+    found = await brightness.photo(db, device.id, device.last_status, chart) if chart else None
+    return {"brightness_chart": chart, "brightness_photo": found}
+
+
 @router.get("/cameras/{device_id}/gallery")
 async def gallery(
     request: Request, db: DbSession, session: CurrentSession, device_id: str
@@ -136,7 +144,7 @@ async def night(
                 sky_chart.STATUS_SERIES,
             ),
             "products": await archive.night_products(db, device.id, night_id),
-            "brightness_chart": await brightness.night_chart(db, device.id, night_id, english()),
+            **await _brightness(db, device, night_id),
             "events": events.collapse(night_events),
             "meteors": meteor_summary(night_events),
             "overflights": events.overflight_count(all_events),

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_protocol import CloseCode, FrameVariant
 from allskyhub_server.api import read as read_api
@@ -177,6 +178,14 @@ async def _trial_free(db: DbSession, device: Device) -> bool:
     return owner is not None and owner.plus_trial_at is None
 
 
+async def _brightness(db: AsyncSession, device: Device, now: dt.datetime) -> dict[str, object]:
+    """L37: the newest night map, as a real frame of that night with colour regions
+    (Benjamin, 2026-11-30), else as the polar chart."""
+    chart = await brightness.latest_chart(db, device.id, now.date(), english())
+    found = await brightness.photo(db, device.id, device.last_status, chart) if chart else None
+    return {"brightness_chart": chart, "brightness_photo": found}
+
+
 async def _camera_context(
     request: Request,
     db: DbSession,
@@ -199,7 +208,7 @@ async def _camera_context(
         ),
         "nowcast": await nowcast.for_device(db, forecast, device, now),
         "last_night": await _last_night(db, device),
-        "brightness_chart": await brightness.latest_chart(db, device.id, now.date(), english()),
+        **await _brightness(db, device, now),
         "health": await health.full_check(db, device, online, now, forecast),
         "hfr_usual": await star_size.usual_now(db, device),
         "paused": health.paused(device),

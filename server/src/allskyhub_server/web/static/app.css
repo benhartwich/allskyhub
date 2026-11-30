@@ -738,7 +738,18 @@ h1.break { overflow-wrap: anywhere; }
 .globe-side .sat-list { max-height: 60vh; overflow-y: auto; }
 
 /* L37 (devices/brightness.py): the night's sky brightness per sky cell. */
-.brightness-map svg { width: 100%; max-width: 320px; height: auto; display: block; margin: 0 auto; }
+.brightness-map .brightness-polar { width: 100%; max-width: 320px; height: auto; display: block; margin: 0 auto; }
+/* Benjamin, 2026-11-30: the map as colour regions over a real frame of the night. */
+.bright-photo { margin: 0; }
+.bright-frame { position: relative; max-width: 640px; margin: 0 auto; border-radius: 8px; overflow: hidden; background: #000; }
+.bright-frame img { display: block; width: 100%; height: auto; }
+.bright-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bright-frame path { fill-opacity: .42; stroke: rgb(0 0 0 / .3); stroke-width: .6; vector-effect: non-scaling-stroke; }
+.bright-frame path:hover { fill-opacity: .65; }
+.bright-photo figcaption { text-align: center; margin-top: 4px; }
+.bright-scale { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; margin: 0; color: var(--text-2); }
+.bright-step { display: inline-flex; align-items: center; gap: 4px; }
+.bright-swatch { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
 .brightness-map .cell { stroke: var(--bg); stroke-width: 1; }
 .brightness-map .cell.empty { fill: var(--surface-2); }
 .brightness-map .ring { fill: none; stroke: var(--line); stroke-width: 1; }

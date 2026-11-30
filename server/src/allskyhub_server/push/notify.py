@@ -181,7 +181,8 @@ class Notifier:
     async def security(self, notice_id: uuid.UUID, now: dt.datetime | None = None) -> int:
         """A security notice (devices/security.py) to the owners and camera admins of the
         affected devices: push and e-mail, whatever they switched on otherwise, each in
-        their language. Sent once; returns how many accounts it went to."""
+        their language. Sent once; returns (and keeps) how many accounts it reached: a mail
+        the server took, or a push to at least one phone."""
         now = now or _now()
         async with self._maker() as db:
             notice = await db.get(SecurityNotice, notice_id)
@@ -191,11 +192,16 @@ class Notifier:
             await db.commit()
             users = await security.recipients(db, await security.affected(db, notice))
             base = self.base_url.rstrip("/")
+            reached = 0
             for user in users:
                 en = user.lang == "en"
+                pushed = mailed = False
                 title = notice.title_en if en else notice.title_de
                 body = notice.body_en if en else notice.body_de
-                if self._sender is not None:
+                phones = await db.scalar(
+                    select(func.count()).select_from(PushToken).where(PushToken.user_id == user.id)
+                )
+                if self._sender is not None and phones:
                     try:
                         await self._deliver(
                             db,
@@ -203,6 +209,7 @@ class Notifier:
                             Message(title, body, _data("security", "/", str(notice.id))),
                             by_mail=False,
                         )
+                        pushed = True
                     except Exception:
                         log.exception("push: security notice failed")
                 if self.mailer is not None and self._mail:
@@ -213,7 +220,7 @@ class Notifier:
                         else "Diese Nachricht geht an die Besitzer aller betroffenen Kameras, "
                         "unabhängig von den eingestellten Benachrichtigungen."
                     )
-                    await self.mailer.send(
+                    mailed = await self.mailer.send(
                         Mail(
                             to=user.email,
                             subject=f"allskyhub: {title}",
@@ -221,9 +228,10 @@ class Notifier:
                             reply_to=self.reply_to,
                         )
                     )
-            notice.recipients = len(users)
+                reached += pushed or mailed
+            notice.recipients = reached
             await db.commit()
-            return len(users)
+            return reached
 
     async def event(self, device_id: str, event_id: str) -> None:
         """A new detection (not a resent one). Called in its own task."""

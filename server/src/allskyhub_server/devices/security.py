@@ -24,8 +24,10 @@ _NUMBER = re.compile(r"\d+")
 
 
 def version_parts(version: str) -> tuple[int, ...] | None:
-    """The numbers of a version ("0.12.3", "v1.2-rc1" -> (1, 2, 1)); None without any."""
-    found = tuple(int(n) for n in _NUMBER.findall(version))
+    """The numbers of a version ("0.12.3" -> (0, 12, 3)); None without any. A pre-release
+    or build suffix after "-", "+" or "~" is left out, so "1.2-rc1" gives (1, 2) and
+    sorts before 1.2.0."""
+    found = tuple(int(n) for n in _NUMBER.findall(re.split(r"[-+~]", version, maxsplit=1)[0]))
     return found or None
 
 

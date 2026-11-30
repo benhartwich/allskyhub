@@ -87,11 +87,11 @@ async def confirmed(request: Request, session: SessionInfo, password: str) -> bo
     return await verify_secret_async(session.user.password_hash, password)
 
 
-# Messages the admin pages share, in the request's language.
 # Sending notices runs past the request; kept here so the tasks are not collected early.
 _tasks: set[asyncio.Task[int]] = set()
 
 
+# Messages the admin pages share, in the request's language.
 def wrong_password() -> str:
     return tr("Das Passwort stimmt nicht.", "The password is wrong.")
 

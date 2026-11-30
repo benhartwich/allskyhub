@@ -22,7 +22,10 @@ from tests.ws_helpers import paired_token, until
 
 def test_version_parts() -> None:
     assert security.version_parts("0.12.3") == (0, 12, 3)
-    assert security.version_parts("v1.2-rc1") == (1, 2, 1)
+    assert security.version_parts("v1.2-rc1") == (1, 2)
+    rc = security.version_parts("1.2-rc1")
+    assert rc is not None
+    assert rc < (1, 2, 0)  # a release candidate sorts before its release
     assert security.version_parts("dev") is None
 
 

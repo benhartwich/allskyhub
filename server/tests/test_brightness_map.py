@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -324,6 +325,10 @@ async def test_photo_with_colour_regions(app: FastAPI, client: httpx.AsyncClient
     assert f"/cameras/{dev.device_id}/frames/20261108/202000.jpg/thumb.jpg" in page
     assert "SSW · 15–40°: 19,00 mag/″²" in page
     assert f'fill="{brightness.region_color(19.0)}"' in page  # the town: white to red
+    # The heatmap (default) over it, the cells as the switchable alternative.
+    assert 'class="bright-heat"' in page
+    assert "feGaussianBlur" in page
+    assert 'value="heat" checked' in page
     assert 'class="brightness-polar"' not in page
     english = (await client.get(night, params={"lang": "en"})).text
     assert "view without colours" in english
@@ -335,3 +340,28 @@ async def test_photo_with_colour_regions(app: FastAPI, client: httpx.AsyncClient
     sections = public.profile(device).sections
     assert sections.archive  # defaults: everything on
     assert f"/sky/{slug}/frames/20261108/202000.jpg" in shown
+
+
+def test_heat_value_flows_between_cells() -> None:
+    """The heatmap interpolates between the cell centres (Benjamin, 2026-11-30)."""
+    values: list[float | None] = [21.0] * brightness.CELLS
+    values[0] = 19.0  # band 15–40°, sector N–NNO: centre at 27.5°, 11.25°
+    centre = brightness.heat_value(values, 27.5, 11.25)
+    assert centre == pytest.approx(19.0)
+    halfway = brightness.heat_value(values, 27.5, 22.5)  # between sectors 0 and 1
+    assert halfway == pytest.approx(20.0)
+    assert brightness.heat_value(values, 20.0, 11.25) == pytest.approx(19.0)  # held below
+    up = brightness.heat_value(values, 40.0, 11.25)  # halfway to the next band's centre
+    assert up == pytest.approx(20.0)
+    # A missing neighbour does not pull the value toward zero.
+    values[1] = None
+    assert brightness.heat_value(values, 27.5, 22.5) == pytest.approx(19.0)
+    assert brightness.heat_value([None] * brightness.CELLS, 50.0, 0.0) is None
+
+
+def test_heat_covers_the_map() -> None:
+    values: list[float | None] = [20.5] * brightness.CELLS
+    patches = brightness.heat(values, brightness.chart_point)
+    rows = round((90.0 - brightness.BANDS[0][0]) / brightness.HEAT_ALT)
+    assert len(patches) == brightness.HEAT_AZ * rows
+    assert {c for _, c in patches} == {brightness.region_color(20.5)}

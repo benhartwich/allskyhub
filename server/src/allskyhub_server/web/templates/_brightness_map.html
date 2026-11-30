@@ -10,11 +10,19 @@
   {% if p %}
   {% if slug is defined and slug %}{% set src = '/sky/' ~ slug ~ '/frames/' ~ p.night_id ~ '/' ~ p.frame %}{% set full = src %}
   {% else %}{% set src = '/cameras/' ~ device.id ~ '/frames/' ~ p.night_id ~ '/' ~ p.frame ~ '/thumb.jpg' %}{% set full = '/cameras/' ~ device.id ~ '/frames/' ~ p.night_id ~ '/' ~ p.frame ~ '/full.jpg' %}{% endif %}
+  {% set hid = 'bh-' ~ p.night_id ~ '-' ~ (p.frame | replace('.', '-')) %}
   <figure class="bright-photo">
+    <div class="bright-modes" role="group" aria-label="{{ t('Ansicht', 'View') }}">
+      <input type="radio" name="{{ hid }}" id="{{ hid }}-heat" value="heat" checked><label for="{{ hid }}-heat">{{ t('Heatmap', 'Heatmap') }}</label>
+      <input type="radio" name="{{ hid }}" id="{{ hid }}-cells" value="cells"><label for="{{ hid }}-cells">{{ t('Felder', 'Cells') }}</label>
+      <input type="radio" name="{{ hid }}" id="{{ hid }}-photo" value="photo"><label for="{{ hid }}-photo">{{ t('Foto', 'Photo') }}</label>
+    </div>
     <div class="bright-frame">
       <img src="{{ src }}" alt="{{ t('Aufnahme', 'Image') }} {{ p.at | clock }}" loading="lazy">
       <svg viewBox="0 0 {{ p.width }} {{ p.height }}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="{{ t('Himmelshelligkeit pro Himmelsrichtung und Höhe über der Aufnahme', 'Sky brightness by direction and altitude over the image') }}">
-        {% for c in p.cells %}<path d="{{ c.path }}" fill="{{ c.color }}"><title>{{ c.label }} mag/″²</title></path>{% endfor %}
+        {% if p.heat %}<defs><filter id="{{ hid }}-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="{{ p.blur }}"/></filter><clipPath id="{{ hid }}-sky"><path d="{{ p.horizon }}"/></clipPath></defs>
+        <g class="bright-heat" clip-path="url(#{{ hid }}-sky)"><g filter="url(#{{ hid }}-blur)">{% for path, colour in p.heat %}<path d="{{ path }}" fill="{{ colour }}"/>{% endfor %}</g></g>{% endif %}
+        <g class="bright-cells">{% for c in p.cells %}<path d="{{ c.path }}" fill="{{ c.color }}"><title>{{ c.label }} mag/″²</title></path>{% endfor %}</g>
       </svg>
     </div>
     <figcaption class="muted small">{{ t('Aufnahme', 'Image') }} {{ p.at | clock }}{{ '' if en else ' Uhr' }}{% if not (slug is defined and slug) %} · <a href="{{ full }}" data-lightbox data-caption="{{ t('Aufnahme', 'Image') }} {{ p.at | clock }}">{{ t('ohne Farben ansehen', 'view without colours') }}</a>{% endif %}</figcaption>

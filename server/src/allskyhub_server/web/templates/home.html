@@ -7,6 +7,9 @@
   <h1>{{ t('Meine Kameras', 'My cameras') }}</h1>
   <span class="actions"><a class="button small" href="/cameras/pair">{{ t('Kamera koppeln', 'Pair a camera') }}</a> <a class="button small secondary" href="/stationen/neu">{{ t('Kamera verbinden', 'Connect a camera') }}</a></span>
 </div>
+{% for n in security_notices or [] %}
+<div class="msg warn security-notice" role="alert"><strong>{{ n.title_en if en else n.title_de }}</strong><p>{{ n.body_en if en else n.body_de }}</p></div>
+{% endfor %}
 {% if cameras %}
 <ul class="cams">
   {% for device, online, problems, role in cameras %}

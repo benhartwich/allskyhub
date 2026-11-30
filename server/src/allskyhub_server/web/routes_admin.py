@@ -26,11 +26,20 @@ from allskyhub_server.auth import access_requests, ratelimit
 from allskyhub_server.auth.accounts import AccountError
 from allskyhub_server.auth.passwords import verify_secret_async
 from allskyhub_server.auth.sessions import SessionInfo
-from allskyhub_server.devices import health, sightings, youtube
+from allskyhub_server.devices import health, security, sightings, youtube
 from allskyhub_server.devices.connections import ConnectionRegistry
+from allskyhub_server.devices.stations import SOFTWARE
 from allskyhub_server.i18n import english, tr
 from allskyhub_server.mail.send import Mail, Mailer
-from allskyhub_server.models import AuroraFlag, AuroraReport, Device, SkySample, User
+from allskyhub_server.models import (
+    AuroraFlag,
+    AuroraReport,
+    Device,
+    SecurityNotice,
+    SkySample,
+    User,
+)
+from allskyhub_server.push.notify import Notifier
 from allskyhub_server.settings import Settings
 from allskyhub_server.version import full as running_version
 from allskyhub_server.web import flash
@@ -79,6 +88,10 @@ async def confirmed(request: Request, session: SessionInfo, password: str) -> bo
 
 
 # Messages the admin pages share, in the request's language.
+# Sending notices runs past the request; kept here so the tasks are not collected early.
+_tasks: set[asyncio.Task[int]] = set()
+
+
 def wrong_password() -> str:
     return tr("Das Passwort stimmt nicht.", "The password is wrong.")
 
@@ -250,6 +263,12 @@ async def page(
             "uploaded_screenshots": stores.screenshot_dir.is_dir()
             and any(stores.screenshot_dir.iterdir()),
             "package": admin_stores.PACKAGE,
+            "security_notices": list(
+                await db.scalars(
+                    select(SecurityNotice).order_by(SecurityNotice.created_at.desc()).limit(10)
+                )
+            ),
+            "station_software": SOFTWARE,
             **extra,
         },
         session=session,
@@ -397,6 +416,84 @@ async def mail_test(
         f"Testmail an {session.user.email} ist raus.", f"Test mail sent to {session.user.email}."
     )
     return await page(request, db, session, notice=notice)
+
+
+@router.post("/admin/security")
+async def security_notice(
+    request: Request,
+    db: DbSession,
+    session: CurrentSession,
+    settings: SettingsDep,
+    title_de: Annotated[str, Form(min_length=3, max_length=120)],
+    title_en: Annotated[str, Form(min_length=3, max_length=120)],
+    body_de: Annotated[str, Form(min_length=3, max_length=4000)],
+    body_en: Annotated[str, Form(min_length=3, max_length=4000)],
+    target: Annotated[str, Form(max_length=16)] = "all",
+    below_version: Annotated[str, Form(max_length=64)] = "",
+    software: Annotated[str, Form(max_length=16)] = "",
+    password: Annotated[str, Form(max_length=1024)] = "",
+    send: Annotated[str, Form(max_length=8)] = "",
+) -> Response:
+    """A security notice (devices/security.py): first a preview with the number of
+    accounts it reaches, then, with the password, sent once by push and e-mail."""
+    admin_only(session, settings)
+    if target not in security.TARGETS or (software and software not in SOFTWARE):
+        raise HTTPException(400)
+    notice = SecurityNotice(
+        title_de=title_de.strip(),
+        title_en=title_en.strip(),
+        body_de=body_de.strip(),
+        body_en=body_en.strip(),
+        target=target,
+        below_version=below_version.strip() or None,
+        software=software or None,
+        created_by=session.user.email,
+    )
+    devices = await security.affected(db, notice)
+    users = await security.recipients(db, devices)
+    draft = {
+        "title_de": notice.title_de, "title_en": notice.title_en,
+        "body_de": notice.body_de, "body_en": notice.body_en, "target": target,
+        "below_version": below_version.strip(), "software": software,
+        "devices": len(devices), "accounts": len(users),
+    }  # fmt: skip
+    if not send:
+        return await page(request, db, session, security_draft=draft)
+    if not await confirmed(request, session, password):
+        return await page(request, db, session, 400, error=wrong_password(), security_draft=draft)
+    if not users:
+        error = tr("Kein Konto betroffen, nichts gesendet.", "No account affected, nothing sent.")
+        return await page(request, db, session, 400, error=error, security_draft=draft)
+    db.add(notice)
+    await db.commit()
+    notifier: Notifier = request.app.state.notifier
+    task = asyncio.create_task(notifier.security(notice.id))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return await page(
+        request, db, session,
+        notice=tr(f"Sicherheitswarnung geht an {len(users)} Konten.",
+                  f"Security notice going to {len(users)} accounts."),
+    )  # fmt: skip
+
+
+@router.post("/admin/security/{notice_id}/close")
+async def close_security_notice(
+    request: Request,
+    db: DbSession,
+    session: CurrentSession,
+    settings: SettingsDep,
+    notice_id: uuid.UUID,
+) -> Response:
+    """The notice leaves the owners' home pages (it was sent already)."""
+    admin_only(session, settings)
+    notice = await db.get(SecurityNotice, notice_id)
+    if notice is None:
+        raise HTTPException(404)
+    if notice.closed_at is None:
+        notice.closed_at = dt.datetime.now(dt.UTC)
+        await db.commit()
+    return await page(request, db, session, notice=tr("Warnung beendet.", "Notice closed."))
 
 
 @router.post("/admin/access/{request_id}/invite")

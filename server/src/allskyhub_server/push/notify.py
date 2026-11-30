@@ -25,6 +25,7 @@ from allskyhub_server.devices import (
     health,
     night_summary,
     public,
+    security,
     sightings,
     space_weather,
     tonight,
@@ -44,6 +45,7 @@ from allskyhub_server.models import (
     MeteorPair,
     NightStat,
     PushToken,
+    SecurityNotice,
     User,
 )
 from allskyhub_server.push.fcm import Message
@@ -175,6 +177,53 @@ class Notifier:
                 f"Welche Nachrichten per E-Mail kommen, stellst du unter {base}/account ein.\n"
             ),
         )
+
+    async def security(self, notice_id: uuid.UUID, now: dt.datetime | None = None) -> int:
+        """A security notice (devices/security.py) to the owners and camera admins of the
+        affected devices: push and e-mail, whatever they switched on otherwise, each in
+        their language. Sent once; returns how many accounts it went to."""
+        now = now or _now()
+        async with self._maker() as db:
+            notice = await db.get(SecurityNotice, notice_id)
+            if notice is None or notice.sent_at is not None:
+                return 0
+            notice.sent_at = now  # before sending: a second call does not send twice
+            await db.commit()
+            users = await security.recipients(db, await security.affected(db, notice))
+            base = self.base_url.rstrip("/")
+            for user in users:
+                en = user.lang == "en"
+                title = notice.title_en if en else notice.title_de
+                body = notice.body_en if en else notice.body_de
+                if self._sender is not None:
+                    try:
+                        await self._deliver(
+                            db,
+                            user,
+                            Message(title, body, _data("security", "/", str(notice.id))),
+                            by_mail=False,
+                        )
+                    except Exception:
+                        log.exception("push: security notice failed")
+                if self.mailer is not None and self._mail:
+                    footer = (
+                        "This message goes to the owners of all affected cameras, whatever "
+                        "notifications they switched on."
+                        if en
+                        else "Diese Nachricht geht an die Besitzer aller betroffenen Kameras, "
+                        "unabhängig von den eingestellten Benachrichtigungen."
+                    )
+                    await self.mailer.send(
+                        Mail(
+                            to=user.email,
+                            subject=f"allskyhub: {title}",
+                            body=f"{title}\n\n{body}\n\n{base}/\n\n{footer}\n",
+                            reply_to=self.reply_to,
+                        )
+                    )
+            notice.recipients = len(users)
+            await db.commit()
+            return len(users)
 
     async def event(self, device_id: str, event_id: str) -> None:
         """A new detection (not a resent one). Called in its own task."""

@@ -77,7 +77,12 @@ workflows:
           keychain add-certificates
           xcode-project use-profiles
       - name: IPA
-        script: flutter build ipa --release --build-number=$BUILD_NUMBER --export-options-plist=/Users/builder/export_options.plist
+        # APP_VERSION: set by the hub when Apple has closed pubspec's version (the next
+        # patch version, appstore.choose_version); otherwise pubspec's version.
+        script: |
+          flutter build ipa --release --build-number=$BUILD_NUMBER \
+            ${APP_VERSION:+--build-name=$APP_VERSION} \
+            --export-options-plist=/Users/builder/export_options.plist
     artifacts:
       - build/ios/ipa/*.ipa
     publishing:

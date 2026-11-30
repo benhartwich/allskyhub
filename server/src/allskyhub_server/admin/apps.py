@@ -416,9 +416,7 @@ def _text(steps: list[dict[str, Any]]) -> str:
 def version_of(stores: Stores, app: OtherApp | None) -> str:
     """The version the stores get: app/pubspec.yaml here, a further app's from its
     repository (the copy of the last listing fetch), else its fixed fallback."""
-    if app is None:
-        return appstore.VERSION
-    return appstore.listing_version(stores, app)
+    return appstore.store_version(stores, app)
 
 
 def _newer(a: str, b: str) -> bool:

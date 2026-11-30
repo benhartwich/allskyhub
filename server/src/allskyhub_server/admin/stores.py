@@ -1646,9 +1646,16 @@ class Stores:
         return value if isinstance(value, str) else None
 
     async def build(
-        self, platform: str, by: str, branch: str = "main", app: OtherApp | None = None
+        self,
+        platform: str,
+        by: str,
+        branch: str = "main",
+        app: OtherApp | None = None,
+        version: str | None = None,
     ) -> str:
-        """Start a release build; the build id (Codemagic's, or "local")."""
+        """Start a release build; the build id (Codemagic's, or "local"). ``version``
+        (iOS) goes to Codemagic as APP_VERSION, the build's version instead of the
+        repository's (appstore.choose_version)."""
         if app is not None and not app.stores:
             raise StoreError(_test_apk_only(app))
         if platform == "screenshots" and app is not None and not app.screenshots:
@@ -1673,7 +1680,8 @@ class Stores:
         try:
             r = await client.post(
                 f"{CODEMAGIC}/apps/{app_id}/builds",
-                json={"workflow_id": workflow, "branch": branch},
+                json={"workflow_id": workflow, "branch": branch}
+                | ({"environment": {"variables": {"APP_VERSION": version}}} if version else {}),
                 headers=self._cm_auth(f"Build {platform}"),
             )
         except httpx.HTTPError as exc:
@@ -1696,6 +1704,7 @@ class Stores:
         self.vault.add_build(
             {"id": build_id, "app_id": app_id, "platform": platform, "at": _now(), "by": by}
             | ({"app": app.key} if app else {})
+            | ({"version": version} if version else {})
         )
         return build_id
 

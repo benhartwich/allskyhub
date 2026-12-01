@@ -74,7 +74,7 @@ def _compare_part(a: str, b: str) -> int:
 
 
 def _split_debian(version: str) -> tuple[int, str, str]:
-    epoch, _, rest = version.rpartition(":") if ":" in version else ("0", "", version)
+    epoch, _, rest = version.partition(":") if ":" in version else ("0", "", version)
     upstream, _, revision = rest.rpartition("-") if "-" in rest else (rest, "", "")
     return (int(epoch) if epoch.isdigit() else 0), upstream, revision
 

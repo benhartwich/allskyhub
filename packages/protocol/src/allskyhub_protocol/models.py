@@ -400,9 +400,10 @@ class Waiting(BaseModel):
 
 
 # SPEC §6.3 `system.packages`: the Debian packages a camera reports, network-facing ones of
-# the image and the base system. The list may grow; the hub ignores names it does not know.
+# the image and the base system (libssl3 is libssl3t64's name before Trixie). The list
+# may grow; the hub ignores names it does not know.
 SYSTEM_PACKAGES = (
-    "openssl", "libssl3t64", "openssh-server", "sudo", "systemd", "network-manager",
+    "openssl", "libssl3t64", "libssl3", "openssh-server", "sudo", "systemd", "network-manager",
     "avahi-daemon", "polkitd", "dnsmasq-base", "nftables", "python3", "ffmpeg",
     "rpicam-apps-lite", "libusb-1.0-0",
 )  # fmt: skip

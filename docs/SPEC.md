@@ -626,13 +626,13 @@ base64url-encoded without padding.
   `PRETTY_NAME` from `/etc/os-release` (at most 64 characters), `kernel` the running
   kernel's release (`uname -r`, at most 64), `packages` an object of installed Debian
   package name to its version as `dpkg-query` shows it (each at most 64 characters), only
-  for the fixed list `openssl`, `libssl3t64`, `openssh-server`, `sudo`, `systemd`,
-  `network-manager`, `avahi-daemon`, `polkitd`, `dnsmasq-base`, `nftables`, `python3`,
-  `ffmpeg`, `rpicam-apps-lite`, `libusb-1.0-0` (the image's own and the base system's
-  network-facing ones; packages not installed are left out; the list may grow, the hub ignores names it does not know). The
-  agent reads them at start and then at most once an hour (unattended-upgrades change
-  them, §8) and repeats the last value in every `status`. No other package list, no host
-  names, no addresses.
+  for the fixed list `openssl`, `libssl3t64` (`libssl3` before Trixie), `openssh-server`,
+  `sudo`, `systemd`, `network-manager`, `avahi-daemon`, `polkitd`, `dnsmasq-base`,
+  `nftables`, `python3`, `ffmpeg`, `rpicam-apps-lite`, `libusb-1.0-0` (the image's own and
+  the base system's network-facing ones; packages not installed are left out; the list may
+  grow, the hub ignores names it does not know). The agent reads them at start and then at
+  most once an hour (unattended-upgrades change them, §8) and repeats the last value in
+  every `status`. No other package list, no host names, no addresses.
   `waiting` (optional, null or missing while the camera captures): why it takes no frames
   yet, `{reason, since, message}`: `reason` `location` (setup has not given its place and
   time zone yet, §4.2) or `camera` (the camera failed to open or to capture 3 times in a

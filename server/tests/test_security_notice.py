@@ -199,3 +199,21 @@ def test_package_filter() -> None:
                    package_below="3.5.1-1+deb13u1")  # fmt: skip
     behind.agent_version = "0.13.1"
     assert not security.affects(both, behind)
+
+
+async def test_package_without_version_is_refused(
+    app: FastAPI, client: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    monkeypatch.setattr(settings, "admin_emails", await owner_email(app, dev.device_id))
+    monkeypatch.setitem(app_state(app), "github", FakeGitHub())
+    csrf = csrf_from((await client.get("/admin")).text)
+    r = await client.post(
+        "/admin/security",
+        data={"csrf_token": csrf, "title_de": "abc", "title_en": "abc", "body_de": "abc",
+              "body_en": "abc", "target": "cameras", "package": "openssl"},
+        follow_redirects=True,
+    )  # fmt: skip
+    assert r.status_code == 400
+    assert "Paket und Version gehören zusammen" in r.text

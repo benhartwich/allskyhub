@@ -446,6 +446,17 @@ async def security_notice(
     if package and package not in SYSTEM_PACKAGES:
         raise HTTPException(400)
     package_below = package_below.strip()
+    if bool(package) != bool(package_below):
+        error = tr(
+            "Paket und Version gehören zusammen: beides angeben oder beides leer lassen.",
+            "Package and version go together: give both or leave both empty.",
+        )
+        draft = {
+            "title_de": title_de, "title_en": title_en, "body_de": body_de,
+            "body_en": body_en, "target": target, "below_version": below_version,
+            "software": software, "package": package, "package_below": package_below,
+        }  # fmt: skip
+        return await page(request, db, session, 400, error=error, security_draft=draft)
     notice = SecurityNotice(
         title_de=title_de.strip(),
         title_en=title_en.strip(),
@@ -454,8 +465,8 @@ async def security_notice(
         target=target,
         below_version=below_version.strip() or None,
         software=software or None,
-        package=(package or None) if package_below else None,
-        package_below=(package_below or None) if package else None,
+        package=package or None,
+        package_below=package_below or None,
         created_by=session.user.email,
     )
     devices = await security.affected(db, notice)

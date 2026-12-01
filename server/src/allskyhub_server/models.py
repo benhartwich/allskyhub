@@ -929,6 +929,10 @@ class SecurityNotice(Base):
     target: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
     below_version: Mapped[str | None] = mapped_column(String(64))
     software: Mapped[str | None] = mapped_column(String(16))
+    # SPEC §6.10: cameras whose `status.system.packages` has this package below this
+    # Debian version (both or neither).
+    package: Mapped[str | None] = mapped_column(String(64))
+    package_below: Mapped[str | None] = mapped_column(String(64))
     created_by: Mapped[str] = mapped_column(String(254))
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
     sent_at: Mapped[dt.datetime | None] = mapped_column(_tz())

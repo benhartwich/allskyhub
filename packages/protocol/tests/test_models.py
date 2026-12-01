@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from allskyhub_protocol import (
+    SYSTEM_PACKAGES,
     Command,
     CommandName,
     DeviceSettings,
@@ -23,6 +24,7 @@ from allskyhub_protocol import (
     Status,
     parse_envelope,
 )
+from allskyhub_protocol.models import SYSTEM_PACKAGES_MAX, SYSTEM_TEXT_MAX
 
 TS = datetime(2026, 10, 6, 21, 30, tzinfo=UTC)
 
@@ -576,3 +578,29 @@ def test_settings_keep_bools_inside_an_envelope() -> None:
         json.loads(Envelope.wrap(command, ts=TS).model_dump_json())["body"]["args"]["moon_mode"]
         is False
     )
+
+
+def test_status_system_is_optional_and_never_refused() -> None:
+    """SPEC §6.3 `system`: old agents send none; odd values are cut or dropped, never a
+    refused status (deployed cameras keep working)."""
+    base: dict[str, Any] = {
+        "mode": "night", "exposure_us": 1, "gain": 0.0, "mean": 0.1, "uptime_s": 1,
+        "time_trusted": True,
+    }  # fmt: skip
+    assert Status.model_validate(base).system is None
+    status = Status.model_validate(
+        {**base, "system": {"os": "Debian GNU/Linux 13 (trixie)", "kernel": "6.12.47",
+                            "packages": {"openssl": "3.5.1-1+deb13u1"}, "new": 1}}
+    )  # fmt: skip
+    assert status.system is not None
+    assert status.system.packages == {"openssl": "3.5.1-1+deb13u1"}
+    odd = Status.model_validate(
+        {**base, "system": {"os": "x" * 500, "kernel": 5,
+                            "packages": {"a": "1", "b": 2, **{f"p{i}": "1" for i in range(60)}}}}
+    )  # fmt: skip
+    assert odd.system is not None
+    assert odd.system.os == "x" * SYSTEM_TEXT_MAX
+    assert odd.system.kernel is None
+    assert "b" not in odd.system.packages
+    assert len(odd.system.packages) == SYSTEM_PACKAGES_MAX
+    assert "openssl" in SYSTEM_PACKAGES

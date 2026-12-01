@@ -399,6 +399,45 @@ class Waiting(BaseModel):
     message: str | None = Field(default=None, max_length=200)
 
 
+# SPEC §6.3 `system.packages`: the Debian packages a camera reports, network-facing ones of
+# the image and the base system. The list may grow; the hub ignores names it does not know.
+SYSTEM_PACKAGES = (
+    "openssl", "libssl3t64", "openssh-server", "sudo", "systemd", "network-manager",
+    "avahi-daemon", "polkitd", "dnsmasq-base", "nftables", "python3", "ffmpeg",
+    "rpicam-apps-lite", "libusb-1.0-0",
+)  # fmt: skip
+SYSTEM_TEXT_MAX = 64
+SYSTEM_PACKAGES_MAX = 40
+
+
+class SystemInfo(BaseModel):
+    """The camera's operating system and package versions (SPEC §6.3 `system`). Too long
+    texts are cut and too many packages dropped rather than refused: a status must never
+    fail over it (deployed cameras keep working)."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+    os: str | None = None
+    kernel: str | None = None
+    packages: dict[str, str] = Field(default_factory=dict[str, str])
+
+    @field_validator("os", "kernel", mode="before")
+    @classmethod
+    def _cut(cls, value: Any) -> str | None:
+        return value[:SYSTEM_TEXT_MAX] if isinstance(value, str) else None
+
+    @field_validator("packages", mode="before")
+    @classmethod
+    def _cut_packages(cls, value: Any) -> dict[str, str]:
+        if not isinstance(value, dict):
+            return {}
+        pairs = [
+            (k[:SYSTEM_TEXT_MAX], v[:SYSTEM_TEXT_MAX])
+            for k, v in cast(dict[Any, Any], value).items()
+            if isinstance(k, str) and isinstance(v, str)
+        ]
+        return dict(pairs[:SYSTEM_PACKAGES_MAX])
+
+
 class Status(_Body):
     """Periodic device status (SPEC §6.3)."""
 
@@ -438,6 +477,8 @@ class Status(_Body):
     checks: list[CheckItem] | None = Field(default=None, max_length=30)
     # SPEC §6.3: why no frames come yet (no place from setup, or the camera fails).
     waiting: Waiting | None = None
+    # SPEC §6.3: OS, kernel and the versions of SYSTEM_PACKAGES; null on older agents.
+    system: SystemInfo | None = None
 
 
 class HdrInfo(BaseModel):

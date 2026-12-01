@@ -37,7 +37,10 @@ def _device(kind: str = "camera", version: str = "0.12.3", software: str | None 
 
 
 def _notice(**kw: str | None) -> SecurityNotice:
-    values: dict[str, str | None] = {"target": "all", "below_version": None, "software": None}
+    values: dict[str, str | None] = {
+        "target": "all", "below_version": None, "software": None, "package": None,
+        "package_below": None,
+    }  # fmt: skip
     values.update(kw)
     return SecurityNotice(title_de="t", title_en="t", body_de="b", body_en="b",
                           created_by="x", **values)  # fmt: skip
@@ -152,3 +155,47 @@ async def test_only_admins_send(app: FastAPI, client: httpx.AsyncClient) -> None
               "body_en": "abc"},
     )  # fmt: skip
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "sign"),
+    [
+        ("3.5.1-1", "3.5.1-1", 0),
+        ("3.5.1-1", "3.5.1-1+deb13u1", -1),
+        ("3.5.1-1+deb13u1", "3.5.1-1+deb13u2", -1),
+        ("1.0~rc1-1", "1.0-1", -1),  # ~ sorts before the end
+        ("1.0-1", "1.0a-1", -1),
+        ("1.10", "1.9", 1),
+        ("1:0.1", "2.0", 1),  # the epoch wins
+        ("257.9-1~deb13u1", "257.9-1", -1),
+        ("1.0.0", "1.0", 1),
+        ("9.9p1-3+deb13u1", "10.0p1-1", -1),
+    ],
+)
+def test_debian_compare(a: str, b: str, sign: int) -> None:
+    result = security.debian_compare(a, b)
+    assert (result > 0) - (result < 0) == sign
+    back = security.debian_compare(b, a)
+    assert (back > 0) - (back < 0) == -sign
+
+
+def test_package_filter() -> None:
+    """SPEC §6.10: below the fixed version affected, an old agent without `system` too,
+    a camera without the package not."""
+    notice = _notice(target="cameras", package="openssl", package_below="3.5.1-1+deb13u1")
+    old = _device()
+    assert security.affects(notice, old)  # no `system` yet
+    current = _device()
+    current.last_status = {"system": {"packages": {"openssl": "3.5.1-1+deb13u1"}}}
+    assert not security.affects(notice, current)
+    behind = _device()
+    behind.last_status = {"system": {"packages": {"openssl": "3.5.1-1"}}}
+    assert security.affects(notice, behind)
+    without = _device()
+    without.last_status = {"system": {"packages": {"sudo": "1.9.16p2-3"}}}
+    assert not security.affects(notice, without)
+    # Both filters: a camera must match both to be affected.
+    both = _notice(target="cameras", below_version="0.13", package="openssl",
+                   package_below="3.5.1-1+deb13u1")  # fmt: skip
+    behind.agent_version = "0.13.1"
+    assert not security.affects(both, behind)

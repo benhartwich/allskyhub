@@ -20,6 +20,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from starlette.routing import Match
 
+from allskyhub_protocol import SYSTEM_PACKAGES
 from allskyhub_server.admin import deploy, storage
 from allskyhub_server.admin import stores as admin_stores
 from allskyhub_server.auth import access_requests, ratelimit
@@ -269,6 +270,7 @@ async def page(
                 )
             ),
             "station_software": SOFTWARE,
+            "system_packages": SYSTEM_PACKAGES,
             **extra,
         },
         session=session,
@@ -431,6 +433,8 @@ async def security_notice(
     target: Annotated[str, Form(max_length=16)] = "all",
     below_version: Annotated[str, Form(max_length=64)] = "",
     software: Annotated[str, Form(max_length=16)] = "",
+    package: Annotated[str, Form(max_length=64)] = "",
+    package_below: Annotated[str, Form(max_length=64)] = "",
     password: Annotated[str, Form(max_length=1024)] = "",
     send: Annotated[str, Form(max_length=8)] = "",
 ) -> Response:
@@ -439,6 +443,9 @@ async def security_notice(
     admin_only(session, settings)
     if target not in security.TARGETS or (software and software not in SOFTWARE):
         raise HTTPException(400)
+    if package and package not in SYSTEM_PACKAGES:
+        raise HTTPException(400)
+    package_below = package_below.strip()
     notice = SecurityNotice(
         title_de=title_de.strip(),
         title_en=title_en.strip(),
@@ -447,6 +454,8 @@ async def security_notice(
         target=target,
         below_version=below_version.strip() or None,
         software=software or None,
+        package=(package or None) if package_below else None,
+        package_below=(package_below or None) if package else None,
         created_by=session.user.email,
     )
     devices = await security.affected(db, notice)
@@ -455,6 +464,7 @@ async def security_notice(
         "title_de": notice.title_de, "title_en": notice.title_en,
         "body_de": notice.body_de, "body_en": notice.body_en, "target": target,
         "below_version": below_version.strip(), "software": software,
+        "package": package, "package_below": package_below,
         "devices": len(devices), "accounts": len(users),
     }  # fmt: skip
     if not send:

@@ -106,3 +106,38 @@ def test_update_facts_and_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert cli.request_update("rollback", unit)
     assert (tmp_path / "update-request").read_text() == "rollback\n"
     assert cli.update_facts(install, unit)["pending"]
+
+
+def test_package_versions(tmp_path: Path) -> None:
+    """SPEC §6.3 `system.packages`: installed ones only, nothing without dpkg."""
+    fake = tmp_path / "dpkg-query"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "printf 'openssl\\t3.5.1-1+deb13u1\\tii \\n'\n"
+        "printf 'sudo\\t1.9.16p2-3\\trc \\n'\n"
+        "printf 'other\\t1.0\\tii \\n'\n"
+        "echo 'dpkg-query: no packages found matching ffmpeg' >&2\nexit 1\n"
+    )
+    fake.chmod(0o755)
+    found = system.package_versions(("openssl", "sudo", "ffmpeg"), str(fake))
+    assert found == {"openssl": "3.5.1-1+deb13u1"}
+    assert system.package_versions(("openssl",), str(tmp_path / "missing")) == {}
+    assert system.kernel()
+
+
+def test_system_facts_read_hourly() -> None:
+    """Read at the first status, then at most once an hour; the last value in between."""
+    now = [0.0]
+    reads: list[int] = []
+
+    def read() -> dict[str, Any]:
+        reads.append(1)
+        return {"os": "Debian", "kernel": f"k{len(reads)}", "packages": {}}
+
+    facts = system.SystemFacts((), clock=lambda: now[0], read=read)
+    assert facts.current()["kernel"] == "k1"
+    now[0] = 3599.0
+    assert facts.current()["kernel"] == "k1"
+    now[0] = 3600.0
+    assert facts.current()["kernel"] == "k2"
+    assert len(reads) == 2

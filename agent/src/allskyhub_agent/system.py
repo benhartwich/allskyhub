@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import time
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any
 
 # systemd-timesyncd creates this file once the clock is synchronized (Raspberry Pi OS).
 _TIMESYNC_FLAG = Path("/run/systemd/timesync/synchronized")
@@ -123,3 +127,65 @@ def power_flags(vcgencmd: str | None = None, hwmon: Path = _HWMON) -> list[str] 
     except OSError:
         pass
     return None
+
+
+# --- `status.system` (SPEC §6.3) ----------------------------------------------------------
+_SYSTEM_EVERY_S = 3600.0
+
+
+def kernel() -> str | None:
+    """The running kernel's release (`uname -r`)."""
+    try:
+        return os.uname().release or None
+    except OSError:
+        return None
+
+
+def package_versions(names: Iterable[str], dpkg_query: str | None = None) -> dict[str, str]:
+    """Installed versions of these Debian packages; packages that are not installed are left
+    out, and without dpkg (simulator, laptop) the result is empty."""
+    exe = dpkg_query or shutil.which("dpkg-query")
+    wanted = set(names)
+    if exe is None or not wanted:
+        return {}
+    try:
+        out = subprocess.run(  # noqa: S603 - fixed arguments
+            [exe, "-W", "-f", "${Package}\t${Version}\t${db:Status-Abbrev}\n", *sorted(wanted)],
+            capture_output=True, text=True, timeout=20, check=False,
+        ).stdout  # fmt: skip
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found: dict[str, str] = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        # `ii` = installed; dpkg-query also lists removed packages it still knows.
+        if len(parts) == 3 and parts[0] in wanted and parts[1] and parts[2].startswith("ii"):
+            found[parts[0]] = parts[1]
+    return found
+
+
+class SystemFacts:
+    """SPEC §6.3 `status.system`: read at the first status, then at most once an hour; every
+    status repeats the last value."""
+
+    def __init__(
+        self,
+        packages: Iterable[str],
+        clock: Callable[[], float] = time.monotonic,
+        read: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
+        self._packages = tuple(packages)
+        self._clock = clock
+        self._read = read or self._read_system
+        self._value: dict[str, Any] | None = None
+        self._at = 0.0
+
+    def _read_system(self) -> dict[str, Any]:
+        return {"os": os_name(), "kernel": kernel(),
+                "packages": package_versions(self._packages)}  # fmt: skip
+
+    def current(self) -> dict[str, Any]:
+        now = self._clock()
+        if self._value is None or now - self._at >= _SYSTEM_EVERY_S:
+            self._value, self._at = self._read(), now
+        return self._value

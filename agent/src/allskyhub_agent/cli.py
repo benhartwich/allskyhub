@@ -126,6 +126,7 @@ from allskyhub_agent.web.server import SettingsForm, SystemPage, TlsSetup, Updat
 from allskyhub_agent.web.support import RecentLog, Support
 from allskyhub_agent.web.tls import Certificates
 from allskyhub_protocol import (
+    SYSTEM_PACKAGES,
     AdsbStatus,
     CheckItem,
     DeviceSettings,
@@ -140,6 +141,7 @@ from allskyhub_protocol import (
     SettingSpec,
     SkyMetrics,
     Status,
+    SystemInfo,
     UpdateState,
 )
 from allskyhub_sky.astro import moon_altitude, moon_illumination, moon_radec
@@ -831,6 +833,7 @@ def main(argv: list[str] | None = None) -> int:
         # SPEC §7.4: a paired camera's local UI needs a login.
         local_auth = LocalAuth(args.data / "local_auth.json", identity.device_id)
         pairing.watch(local_auth.mark_paired, local_auth.mark_unpaired)
+        status_system = system.SystemFacts(SYSTEM_PACKAGES)
 
         def status() -> Status | None:
             f = live.last_frame()
@@ -868,6 +871,7 @@ def main(argv: list[str] | None = None) -> int:
                 lightning_sensor=lightning_box[0].status if lightning_box[0] is not None else None,
                 checks=status_checks(),
                 waiting=waiting,
+                system=SystemInfo.model_validate(status_system.current()),
             )
 
         def status_checks() -> list[CheckItem] | None:

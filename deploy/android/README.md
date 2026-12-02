@@ -38,6 +38,10 @@ Admin page → App-Stores → "Android-Release bauen" leaves a request in
 
 - builds an App Bundle of `origin/main` (id `org.allskyhub.app`, build number = commit
   count of `main`) in the same container, after a test build that may be running;
+- version: the repository's, or the one iOS got automatically when Apple has closed it
+  (the request's line `version=x.y.z`, admin/appstore.py `automatic`; taken only above the
+  repository's), so both stores show the same. A new version without a new commit gets the
+  last build number plus one; the same build again keeps its number;
 - signs it with the hub's upload key (`/var/lib/allskyhub-server/store/android_upload.secret`,
   made by the hub on "Prüfen und einrichten"; Google re-signs with the app key, Play App
   Signing). The key goes into the container only for the build, from a temporary 0700

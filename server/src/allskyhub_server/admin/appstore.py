@@ -124,6 +124,13 @@ def automatic_version(stores: Stores, app: OtherApp | None, main: str) -> str | 
     return found if _parts(found) > _parts(main) else None
 
 
+def automatic(stores: Stores, app: OtherApp | None) -> str | None:
+    """The automatic version still in force (``choose_version``), for the Android build
+    too: both stores show the same version (Benjamin, 2026-12-02)."""
+    main = VERSION if app is None else listing_version(stores, app)
+    return automatic_version(stores, app, main)
+
+
 def store_version(stores: Stores, app: OtherApp | None) -> str:
     """The version the stores get: the repository's (app/pubspec.yaml here, a further
     app's as the last listing fetch left it), or the automatic one chosen for it."""

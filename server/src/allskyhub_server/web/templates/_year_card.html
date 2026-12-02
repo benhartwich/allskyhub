@@ -1,0 +1,103 @@
+{# One card of the year in review (devices/year_review.py): a 1080×1920 SVG with only
+   presentation attributes, so year_review.js can turn it into a picture as it is.
+   Context: r (Review), kind, i (1-based), n (cards), yr (the module), stars. #}
+{% set sq = 'mag/arcsec²' %}
+<svg class="yr-card" id="yr-card-{{ i }}" data-name="{{ kind }}" viewBox="0 0 1080 1920" width="1080" height="1920" xmlns="http://www.w3.org/2000/svg" font-family="'Space Grotesk', system-ui, sans-serif" role="img" aria-label="{{ t('Mein Allsky-Jahr', 'My allsky year') }} {{ r.year }} · {{ i }}/{{ n }}">
+  <defs>
+    <linearGradient id="yr-bg{{ i }}" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#101a3f"/><stop offset=".55" stop-color="#070b1f"/><stop offset="1" stop-color="#04060f"/></linearGradient>
+    <radialGradient id="yr-glow{{ i }}" cx=".85" cy=".08" r=".75"><stop offset="0" stop-color="#b48cff" stop-opacity=".32"/><stop offset="1" stop-color="#b48cff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="yr-sheen{{ i }}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9fe8ff"/><stop offset=".35" stop-color="#7aa2f7"/><stop offset=".7" stop-color="#b48cff"/><stop offset="1" stop-color="#ff9bd2"/></linearGradient>
+    <linearGradient id="yr-bar{{ i }}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#7aa2f7"/><stop offset="1" stop-color="#b48cff"/></linearGradient>
+    <radialGradient id="yr-sky{{ i }}" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#16224d"/><stop offset="1" stop-color="#070b1f"/></radialGradient>
+    <clipPath id="yr-disc{{ i }}"><circle cx="540" cy="760" r="400"/></clipPath>
+    <clipPath id="yr-photo{{ i }}"><rect x="64" y="700" width="952" height="640" rx="36"/></clipPath>
+    <filter id="yr-blur{{ i }}" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="14"/></filter>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#yr-bg{{ i }})"/>
+  <rect width="1080" height="1920" fill="url(#yr-glow{{ i }})"/>
+  {% for x, y, s in stars %}<circle cx="{{ x }}" cy="{{ y }}" r="{{ s }}" fill="#eef1fb" opacity=".55"/>{% endfor %}
+  {% set w = (952 - 12 * (n - 1)) / n %}
+  {% for k in range(n) %}<rect x="{{ '%.1f' | format(64 + k * (w + 12)) }}" y="64" width="{{ '%.1f' | format(w) }}" height="8" rx="4" fill="#eef1fb" opacity="{{ '.95' if k < i else '.2' }}"/>{% endfor %}
+  <text x="64" y="150" font-size="30" font-weight="600" letter-spacing="8" fill="#7aa2f7">ALLSKYHUB</text>
+  <text x="1016" y="150" font-size="30" text-anchor="end" fill="#a7b0cc">{{ r.name | truncate(26, true, '…') }}</text>
+
+  {% if kind == 'title' %}
+  <circle cx="540" cy="760" r="400" fill="url(#yr-sky{{ i }})"/>
+  {% if r.cover %}<image href="{{ r.cover.url }}" x="140" y="360" width="800" height="800" preserveAspectRatio="xMidYMid slice" clip-path="url(#yr-disc{{ i }})"/>{% endif %}
+  <circle cx="540" cy="760" r="404" fill="none" stroke="url(#yr-sheen{{ i }})" stroke-width="6"/>
+  <text x="540" y="1400" font-size="230" font-weight="700" text-anchor="middle" fill="url(#yr-sheen{{ i }})">{{ r.year }}</text>
+  <text x="540" y="1500" font-size="68" font-weight="600" text-anchor="middle" fill="#eef1fb">{{ t('Mein Allsky-Jahr', 'My allsky year') }}</text>
+  <text x="540" y="1580" font-size="38" text-anchor="middle" fill="#a7b0cc">{{ t('Was meine Kamera in diesem Jahr gesehen hat', 'What my camera saw this year') }}</text>
+
+  {% elif kind == 'nights' %}
+  <text x="64" y="300" font-size="32" font-weight="600" letter-spacing="6" fill="#4fe3b0">{{ t('NÄCHTE', 'NIGHTS') }}</text>
+  <text x="64" y="540" font-size="250" font-weight="700" fill="url(#yr-sheen{{ i }})">{{ yr.number(r.nights) }}</text>
+  <text x="64" y="620" font-size="46" fill="#eef1fb">{{ t('Nächte unter dem Himmel aufgezeichnet', 'nights under the sky recorded') }}</text>
+  <rect x="64" y="700" width="460" height="230" rx="32" fill="#1c2648" opacity=".7"/>
+  <rect x="556" y="700" width="460" height="230" rx="32" fill="#1c2648" opacity=".7"/>
+  <text x="104" y="820" font-size="96" font-weight="700" fill="#eef1fb">{{ yr.number(r.clear_nights) }}</text>
+  <text x="104" y="885" font-size="32" fill="#a7b0cc">{{ t('klare Nächte', 'clear nights') }}</text>
+  <text x="596" y="820" font-size="96" font-weight="700" fill="#eef1fb">{{ yr.number(r.clear_hours) }}</text>
+  <text x="596" y="885" font-size="32" fill="#a7b0cc">{{ t('Stunden klarer Himmel', 'hours of clear sky') }}</text>
+  {% for b in r.bars %}
+  {% set x = 64 + loop.index0 * 81.1 %}
+  <rect x="{{ '%.1f' | format(x) }}" y="1040" width="60" height="520" rx="10" fill="#1c2648" opacity=".55"/>
+  {% if b.height > 0 %}<rect x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(1560 - [b.height, 12] | max) }}" width="60" height="{{ '%.1f' | format([b.height, 12] | max) }}" rx="10" fill="{{ '#4fe3b0' if b.label == r.clearest else 'url(#yr-bar' ~ i ~ ')' }}"/>{% endif %}
+  <text x="{{ '%.1f' | format(x + 30) }}" y="1610" font-size="24" text-anchor="middle" fill="#a7b0cc">{{ b.label }}</text>
+  {% endfor %}
+  {% if r.clearest %}<text x="64" y="1690" font-size="38" fill="#eef1fb">{{ t('Klarster Monat:', 'Clearest month:') }} <tspan fill="#4fe3b0" font-weight="600">{{ r.clearest }}</tspan></text>{% endif %}
+
+  {% elif kind == 'sky' %}
+  <text x="64" y="250" font-size="32" font-weight="600" letter-spacing="6" fill="#4fe3b0">{{ t('DUNKELSTER HIMMEL', 'DARKEST SKY') }}</text>
+  <circle cx="540" cy="760" r="400" fill="url(#yr-sky{{ i }})"/>
+  {% if r.heat %}<g clip-path="url(#yr-disc{{ i }})" opacity=".85"><g filter="url(#yr-blur{{ i }})">{% for d, c in r.heat %}<path d="{{ d }}" fill="{{ c }}"/>{% endfor %}</g></g>
+  <circle cx="540" cy="760" r="{{ '%.1f' | format(400 * 50 / 75) }}" fill="none" stroke="#eef1fb" stroke-opacity=".25" stroke-width="2"/>
+  <circle cx="540" cy="760" r="{{ '%.1f' | format(400 * 25 / 75) }}" fill="none" stroke="#eef1fb" stroke-opacity=".25" stroke-width="2"/>{% endif %}
+  <circle cx="540" cy="760" r="400" fill="none" stroke="url(#yr-sheen{{ i }})" stroke-width="4"/>
+  {% for x, y, letter in [(540, 344, 'N'), (110, 772, 'E' if en else 'O'), (540, 1212, 'S'), (970, 772, 'W')] %}<text x="{{ x }}" y="{{ y }}" font-size="30" font-weight="600" text-anchor="middle" fill="#a7b0cc">{{ letter }}</text>{% endfor %}
+  <text x="540" y="1350" font-size="170" font-weight="700" text-anchor="middle" fill="url(#yr-sheen{{ i }})">{{ yr.number(r.best_sqm, 2) }}</text>
+  <text x="540" y="1420" font-size="36" text-anchor="middle" fill="#a7b0cc">{{ sq }}</text>
+  <text x="540" y="1520" font-size="46" font-weight="600" text-anchor="middle" fill="#eef1fb">{{ r.sky_class | capitalize }} · {{ yr.day_label(r.best_night) }}</text>
+  <text x="540" y="1590" font-size="32" text-anchor="middle" fill="#a7b0cc">{% if r.heat %}{{ t('Die Karte: Himmelshelligkeit nach Richtung', 'The map: sky brightness by direction') }}{% else %}{{ t('Die dunkelste Messung des Jahres', 'The darkest reading of the year') }}{% endif %}</text>
+
+  {% elif kind == 'meteors' %}
+  <text x="64" y="300" font-size="32" font-weight="600" letter-spacing="6" fill="#4fe3b0">{{ t('METEORE', 'METEORS') }}</text>
+  <text x="64" y="540" font-size="250" font-weight="700" fill="url(#yr-sheen{{ i }})">{{ yr.number(r.meteors) }}</text>
+  <text x="64" y="620" font-size="46" fill="#eef1fb">{{ t('Meteore eingefangen', 'meteors caught') }}</text>
+  {% set y = 760 %}
+  {% if r.meteor %}
+  <rect x="64" y="700" width="952" height="640" rx="36" fill="#070b1f"/>
+  <image href="{{ r.meteor.url }}" x="64" y="700" width="952" height="640" preserveAspectRatio="xMidYMid slice" clip-path="url(#yr-photo{{ i }})"/>
+  <text x="64" y="1400" font-size="32" fill="#a7b0cc">{{ t('Der hellste', 'The brightest') }} · {{ yr.day_label(r.meteor.night_id) }}</text>
+  {% set y = 1500 %}
+  {% endif %}
+  {% if r.shower %}<text x="64" y="{{ y }}" font-size="44" fill="#eef1fb">{{ t('Die meisten aus den', 'Most from the') }} <tspan fill="#4fe3b0" font-weight="600">{{ r.shower[0] }}</tspan>: {{ yr.number(r.shower[1]) }}</text>{% set y = y + 80 %}{% endif %}
+  {% if r.shared %}<text x="64" y="{{ y }}" font-size="38" fill="#a7b0cc">{{ yr.number(r.shared) }} {{ t('davon auch von anderen Kameras gesehen', 'of them also seen by other cameras') if r.shared != 1 else t('davon auch von einer anderen Kamera gesehen', 'of them also seen by another camera') }}</text>{% endif %}
+
+  {% elif kind == 'weather' %}
+  <text x="64" y="300" font-size="32" font-weight="600" letter-spacing="6" fill="#4fe3b0">{{ t('POLARLICHT & GEWITTER', 'AURORA & THUNDERSTORMS') }}</text>
+  <path d="M120 640 C 300 480, 460 700, 620 560 S 900 520, 960 600" fill="none" stroke="#4fe3b0" stroke-width="18" stroke-linecap="round" opacity=".8"/>
+  <path d="M120 700 C 300 560, 460 760, 620 630 S 900 590, 960 660" fill="none" stroke="#b48cff" stroke-width="10" stroke-linecap="round" opacity=".6"/>
+  <text x="540" y="930" font-size="220" font-weight="700" text-anchor="middle" fill="#4fe3b0">{{ yr.number(r.aurora_nights) }}</text>
+  <text x="540" y="1010" font-size="44" text-anchor="middle" fill="#eef1fb">{{ t('Nächte mit Polarlicht', 'nights with aurora') }}</text>
+  <path d="M580 1100 L470 1290 L545 1290 L500 1430 L630 1230 L550 1230 L600 1100 Z" fill="#f2c06b"/>
+  <text x="540" y="1620" font-size="220" font-weight="700" text-anchor="middle" fill="#f2c06b">{{ yr.number(r.storm_nights) }}</text>
+  <text x="540" y="1700" font-size="44" text-anchor="middle" fill="#eef1fb">{{ t('Nächte mit Gewitter', 'nights with thunderstorms') }}</text>
+
+  {% else %}
+  <text x="64" y="300" font-size="32" font-weight="600" letter-spacing="6" fill="#4fe3b0">{{ t('IM NETZ', 'IN THE NETWORK') }}</text>
+  <text x="64" y="540" font-size="250" font-weight="700" fill="url(#yr-sheen{{ i }})">{{ yr.number(r.cameras) }}</text>
+  <text x="64" y="620" font-size="46" fill="#eef1fb">{{ t('Kameras haben mit allskyhub', 'cameras watched the sky') }}</text>
+  <text x="64" y="680" font-size="46" fill="#eef1fb">{{ t('den Himmel beobachtet. Eine davon:', 'with allskyhub. One of them:') }}</text>
+  <text x="64" y="750" font-size="46" font-weight="600" fill="#4fe3b0">{{ r.name | truncate(34, true, '…') }}</text>
+  {% if r.meteor_share %}
+  <text x="64" y="1060" font-size="170" font-weight="700" fill="#eef1fb">{{ yr.percent(r.meteor_share) }}</text>
+  <text x="64" y="1140" font-size="36" fill="#a7b0cc">{{ t('aller Meteore im Netz kamen von dieser Kamera', 'of all meteors in the network came from this camera') }}</text>
+  {% endif %}
+  <text x="540" y="1480" font-size="64" font-weight="700" text-anchor="middle" fill="url(#yr-sheen{{ i }})">{{ t('Danke fürs Hinschauen.', 'Thanks for looking up.') }}</text>
+  <text x="540" y="1560" font-size="42" text-anchor="middle" fill="#eef1fb">{{ t('Auf ein klares', 'Here’s to a clear') }} {{ r.year + 1 }}!</text>
+  {% endif %}
+
+  <rect x="64" y="1760" width="952" height="2" fill="#7aa2f7" opacity=".25"/>
+  <text x="540" y="1840" font-size="34" text-anchor="middle" fill="#a7b0cc">allskyhub.org</text>
+</svg>

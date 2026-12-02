@@ -6,6 +6,7 @@
 <div class="page-head">
   <h1>{{ t('Statistik', 'Statistics') }} {{ stats.year }}</h1>
   <a class="button small secondary" href="/cameras/{{ device.id }}/charts">{{ t('Messdaten', 'Readings') }}</a>
+  {% if review_visible(stats.year) and stats.total.nights >= review_min_nights %}<a class="button small" href="/cameras/{{ device.id }}/jahr/{{ stats.year }}">{{ t('Jahresrückblick', 'Year in review') }}</a>{% endif %}
   <a class="button small secondary" href="/cameras/{{ device.id }}/export">{{ t('Daten exportieren', 'Export data') }}</a>
   {% if stats.years | length > 1 %}
   <nav class="actions" aria-label="{{ t('Jahr', 'Year') }}">

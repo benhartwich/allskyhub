@@ -599,6 +599,15 @@ class HubClient {
             as Map<String, dynamic>,
       );
 
+  /// The year in review on the web, signed in for two minutes: the app has no browser
+  /// session, the hub hands one over (auth/handoff.py).
+  Future<Uri> yearReviewLink(String cameraId, int year) async {
+    final json =
+        await _send('POST', '/cameras/$cameraId/year-review/$year/link')
+            as Map<String, dynamic>;
+    return Uri.parse(json['url'] as String);
+  }
+
   /// Nights with archived frames, newest first.
   Future<List<Night>> nights(String cameraId) async {
     final json =
@@ -1031,6 +1040,7 @@ class YearStats {
       },
       years = [for (final y in json['years'] as List<dynamic>) y as int],
       sqmTrendText = json['sqm_trend_text'] as String? ?? '',
+      reviewYear = json['review_year'] as int?,
       sqmMonths = [
         for (final m in json['sqm_months'] as List<dynamic>? ?? const [])
           (
@@ -1053,6 +1063,9 @@ class YearStats {
   /// the monthly values behind it (mag/″², higher is darker).
   final String sqmTrendText;
   final List<({String label, double sqm})> sqmMonths;
+
+  /// The year in review of this year when there is one (from 15 December), else null.
+  final int? reviewYear;
 }
 
 /// A CSV export (roadmap C11), e.g. `meteors` → `meteors.csv`.

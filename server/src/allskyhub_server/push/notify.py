@@ -1077,7 +1077,8 @@ class Notifier:
     async def check_year_review(self, now: dt.datetime | None = None) -> int:
         """The year in review (devices/year_review.py) is there: once a year on 15 December
         from 10:00 until New Year's Eve, to the owners of cameras with at least
-        ``year_review.MIN_NIGHTS`` nights that year, by push and e-mail in their language.
+        ``year_review.MIN_NIGHTS`` nights that year, by push and (if they want mail at all,
+        ``notify_by_mail``) e-mail in their language.
         Returns how many accounts it reached."""
         now = now or _now()
         local = now.astimezone(_zone())
@@ -1149,14 +1150,14 @@ class Notifier:
                 pushed = True
             except Exception:
                 log.exception("push: year in review failed")
-        if self.mailer is not None and self._mail:
+        if user.notify_by_mail and self.mailer is not None and self._mail:
             links = "\n".join(
                 f"{d.name or 'Allsky-Kamera'}: {base}/cameras/{d.id}/jahr/{year}" for d in devices
             )
             footer = pick(
                 user.lang,
-                "Diese Nachricht kommt einmal im Jahr an alle Kamerabesitzer.",
-                "This message goes once a year to all camera owners.",
+                f"Welche Nachrichten per E-Mail kommen, stellst du unter {base}/account ein.",
+                f"Choose which messages come by e-mail at {base}/account.",
             )
             mailed = await self.mailer.send(
                 Mail(

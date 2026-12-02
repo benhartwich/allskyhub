@@ -288,6 +288,7 @@ def review_visible(year: int) -> bool:
 
 cast(dict[str, Any], templates.env.globals)["review_year"] = review_year
 cast(dict[str, Any], templates.env.globals)["review_visible"] = review_visible
+cast(dict[str, Any], templates.env.globals)["review_min_nights"] = year_review.MIN_NIGHTS
 _filters = cast(dict[str, Any], templates.env.filters)
 _filters["age"] = _by_page_language(age)
 _filters["night_title"] = _by_page_language(night_title)

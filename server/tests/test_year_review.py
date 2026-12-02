@@ -120,7 +120,7 @@ async def test_public_review_with_public_pictures_only(
 
 
 async def test_review_announced_once_on_15_december(
-    app: FastAPI, client: httpx.AsyncClient
+    app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
 ) -> None:
     dev = FakeDevice()
     await paired_token(client, dev)
@@ -139,6 +139,17 @@ async def test_review_announced_once_on_15_december(
                              clear_hours=2.0, meteors=1, showers={}, aurora=0,
                              storms=0))  # fmt: skip
         await db.commit()
+    # Mail only for those who want mail at all; a third owner does not.
+    silent = FakeDevice()
+    await paired_token(new_client, silent)
+    async with maker() as db:
+        for k in range(3):
+            db.add(NightStat(device_id=silent.device_id, night_id=f"202606{10 + k}",
+                             clear_hours=2.0, meteors=1, showers={}, aurora=0,
+                             storms=0))  # fmt: skip
+        owner = select(Device.owner_id).where(Device.id == dev.device_id)
+        await db.execute(update(User).where(User.id.in_(owner)).values(notify_by_mail=True))
+        await db.commit()
     mailer = MemoryMailer()
     notifier = Notifier(maker, None)
     notifier.mailer = mailer
@@ -151,6 +162,8 @@ async def test_review_announced_once_on_15_december(
     assert "Allsky-Jahr 2026" in mail.subject
     assert f"https://hub.example.org/cameras/{dev.device_id}/jahr/2026" in mail.body
     assert quiet.device_id not in mail.body
+    assert silent.device_id not in mail.body
+    assert "https://hub.example.org/account" in mail.body
     assert await notifier.check_year_review(dt.datetime(2026, 12, 16, 9, tzinfo=dt.UTC)) == 0
     assert len(mailer.sent) == 1  # once a year
     async with maker() as db:

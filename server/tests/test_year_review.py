@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 
 import httpx
 import pytest
@@ -10,6 +11,7 @@ from fastapi import FastAPI
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from allskyhub_server.auth import handoff
 from allskyhub_server.devices import year_review
 from allskyhub_server.mail.send import MemoryMailer
 from allskyhub_server.models import (
@@ -18,12 +20,14 @@ from allskyhub_server.models import (
     Frame,
     NightStat,
     User,
+    WebHandoff,
     YearReviewNotice,
 )
 from allskyhub_server.push.notify import Notifier
 from allskyhub_server.settings import Settings
 from allskyhub_server.web.templating import UI_ZONE
 from tests.fake_device import FakeDevice
+from tests.test_app_manage import _camera  # pyright: ignore[reportPrivateUsage]
 from tests.ws_helpers import paired_token
 
 MAP = [21.4 + 0.01 * k for k in range(48)]
@@ -194,3 +198,56 @@ async def test_admins_preview_the_running_year(
         monkeypatch.setattr(settings, "admin_emails", owner.email)
     page = (await client.get(url)).text
     assert "Vorschau für Admins" in page
+
+
+async def test_app_opens_the_review_signed_in(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    new_client: httpx.AsyncClient,
+    settings: Settings,
+) -> None:
+    """auth/handoff.py: the app gets a link that signs the browser in once, for the review."""
+    device_id, auth = await _camera(client)
+    await _year(app, device_id)
+    stats = (await client.get(f"/api/v1/cameras/{device_id}/stats?year=2025", headers=auth)).json()
+    assert stats["review_year"] == 2025
+    few = (await client.get(f"/api/v1/cameras/{device_id}/stats?year=2024", headers=auth)).json()
+    assert few["review_year"] is None
+    link = f"/api/v1/cameras/{device_id}/year-review/2025/link"
+    assert (await new_client.post(link)).status_code == 401
+    assert (await client.post(f"/api/v1/cameras/{device_id}/year-review/2099/link",
+                              headers=auth)).status_code == 404  # fmt: skip
+    url = (await client.post(link, headers=auth)).json()["url"]
+    path = url.removeprefix(str(settings.base_url).rstrip("/"))
+    assert path.startswith("/app-link/")
+
+    # A browser without a session: signed in, on the review page.
+    r = await new_client.get(path)
+    assert (r.status_code, r.headers["location"]) == (303, f"/cameras/{device_id}/jahr/2025")
+    assert "Mein Allsky-Jahr 2025" in (await new_client.get(r.headers["location"])).text
+    # Once only.
+    async with _browser(app) as other:
+        again = await other.get(path)
+        assert (again.status_code, again.headers["location"]) == (303, "/login")
+
+    # Two minutes, then gone.
+    url = (await client.post(link, headers=auth)).json()["url"]
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        past = dt.datetime(2020, 1, 1, tzinfo=dt.UTC)
+        await db.execute(update(WebHandoff).values(expires_at=past))
+        await db.commit()
+    async with _browser(app) as late:
+        r = await late.get(url.removeprefix(str(settings.base_url).rstrip("/")))
+        assert r.headers["location"] == "/login"
+
+    # Only for pages meant for it.
+    with pytest.raises(ValueError, match="/account"):
+        async with maker() as db:
+            await handoff.create(db, uuid.uuid4(), "/account")
+    assert handoff.allowed(f"/cameras/{device_id}/jahr/2025")
+    assert not handoff.allowed(f"/cameras/{device_id}/jahr/2025/../../account")
+
+
+def _browser(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")

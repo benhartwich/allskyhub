@@ -887,6 +887,20 @@ class PasswordReset(Base):
     used_at: Mapped[dt.datetime | None] = mapped_column(_tz())
 
 
+class WebHandoff(Base):
+    """A link from the app into the web pages (auth/handoff.py): signs the browser in once,
+    for one page, valid two minutes; stored as SHA-256 and deleted when used."""
+
+    __tablename__ = "web_handoff"
+
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), index=True
+    )
+    path: Mapped[str] = mapped_column(String(200))
+    expires_at: Mapped[dt.datetime] = mapped_column(_tz(), index=True)
+
+
 class Subscription(Base):
     """A Plus subscription at Paddle (roadmap N7, billing/paddle.py), as its webhooks last
     described it. Removing the camera keeps the row (``device_id`` None) until Paddle has

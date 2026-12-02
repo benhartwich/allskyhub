@@ -18,12 +18,22 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from allskyhub_protocol import PublicState, PublicUpdate
 from allskyhub_server.api.app import AppUser
-from allskyhub_server.auth import ratelimit
-from allskyhub_server.devices import discord, public, queries, science, sharing, sqm_trend, stats
+from allskyhub_server.auth import handoff, ratelimit
+from allskyhub_server.devices import (
+    discord,
+    public,
+    queries,
+    science,
+    sharing,
+    sqm_trend,
+    stats,
+    year_review,
+)
 from allskyhub_server.devices.queries import Role
 from allskyhub_server.i18n import tr
 from allskyhub_server.models import Device, User
 from allskyhub_server.web.deps import DbSession
+from allskyhub_server.web.templating import UI_ZONE
 
 router = APIRouter(prefix="/api/v1")
 
@@ -175,14 +185,26 @@ class YearStats(BaseModel):
     sqm_months: list[tuple[str, float]] = []
     sqm_trend: float | None = None
     sqm_trend_text: str = ""
+    # The year in review of this year (devices/year_review.py) when there is one: from
+    # 15 December, for admins already before. Opened with POST .../year-review/link.
+    review_year: int | None = None
 
 
 def _period(p: stats.Period) -> PeriodItem:
     return PeriodItem(**p.__dict__)
 
 
+def _reviewable(request: Request, user: User, year: int) -> bool:
+    """As the web page (web/routes_year.py): shown from 15 December, admins see it sooner."""
+    today = dt.datetime.now(UI_ZONE).date()
+    admins: frozenset[str] = request.app.state.settings.admins
+    return year_review.visible(year, today) or (year == today.year and user.email.lower() in admins)
+
+
 @router.get("/cameras/{device_id}/stats")
-async def statistics(db: DbSession, user: AppUser, device_id: str, year: int = 0) -> YearStats:
+async def statistics(
+    request: Request, db: DbSession, user: AppUser, device_id: str, year: int = 0
+) -> YearStats:
     """Roadmap C7: clear nights, sky brightness and detections per month."""
     device = await _own(db, user, device_id)
     this_year = dt.datetime.now(dt.UTC).year
@@ -197,7 +219,29 @@ async def statistics(db: DbSession, user: AppUser, device_id: str, year: int = 0
         sqm_months=[(m.label, m.sqm) for m in trend.months],
         sqm_trend=trend.per_year,
         sqm_trend_text=trend.text if trend.months else "",
+        review_year=found.year
+        if found.total.nights >= year_review.MIN_NIGHTS and _reviewable(request, user, found.year)
+        else None,
     )
+
+
+class WebLink(BaseModel):
+    url: str
+
+
+@router.post("/cameras/{device_id}/year-review/{year}/link")
+async def year_review_link(
+    request: Request, db: DbSession, user: AppUser, device_id: str, year: int
+) -> WebLink:
+    """The year in review on the web, signed in (auth/handoff.py): the cards share as
+    pictures from the browser."""
+    device = await _own(db, user, device_id)
+    if not _reviewable(request, user, year):
+        raise HTTPException(404, "Not found")
+    token = await handoff.create(db, user.id, f"/cameras/{device.id}/jahr/{year}")
+    await db.commit()
+    base = request.app.state.settings.base_url.rstrip("/")
+    return WebLink(url=f"{base}/app-link/{token}")
 
 
 # The titles of science.EXPORTS for the English app (i18n.py).

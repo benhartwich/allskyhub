@@ -101,7 +101,12 @@ class FakeManageHub {
           ],
           'sqm_trend': -0.12,
           'sqm_trend_text': 'Der Himmel wird heller: 0,12 mag/″² pro Jahr.',
+          'review_year': full ? 2026 : null,
         });
+      }
+      if (path == '/api/v1/cameras/cam1/year-review/2026/link' &&
+          request.method == 'POST') {
+        return _json({'url': 'https://hub.example/app-link/abc'});
       }
       if (path == '/api/v1/cameras/cam1/exports') {
         return _json([
@@ -283,7 +288,18 @@ void main() {
 
   testWidgets('statistics per year', (tester) async {
     final hub = FakeManageHub();
-    await _pump(tester, StatsScreen(client: hub.client, camera: camera));
+    final opened = <Uri>[];
+    await _pump(
+      tester,
+      StatsScreen(
+        client: hub.client,
+        camera: camera,
+        open: (uri) async => opened.add(uri),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('year-review')));
+    await tester.pumpAndSettle();
+    expect(opened, [Uri.parse('https://hub.example/app-link/abc')]);
     expect(find.text('2 von 4'), findsOneWidget);
     expect(find.text('Orioniden'), findsOneWidget);
     expect(
@@ -295,6 +311,7 @@ void main() {
     await tester.tap(find.text('2025'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('stats-empty')), findsOneWidget);
+    expect(find.byKey(const Key('year-review')), findsNothing);
   });
 
   testWidgets('exports are handed to the share sheet', (tester) async {

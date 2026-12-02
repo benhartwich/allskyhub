@@ -9,7 +9,14 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from allskyhub_server.auth import accounts, invitations, lockout, password_reset, ratelimit
+from allskyhub_server.auth import (
+    accounts,
+    handoff,
+    invitations,
+    lockout,
+    password_reset,
+    ratelimit,
+)
 from allskyhub_server.auth.sessions import ABSOLUTE_LIFETIME, create_session, delete_session
 from allskyhub_server.i18n import english, tr
 from allskyhub_server.mail.send import Mail, Mailer
@@ -61,6 +68,20 @@ async def start_session(
     response = RedirectResponse(safe_next(target), status_code=303)
     _set_session_cookie(response, settings, token)
     return response
+
+
+@router.get("/app-link/{token}")
+async def app_link(
+    request: Request, db: DbSession, settings: SettingsDep, session: OptionalSession, token: str
+) -> Response:
+    """From the app into a web page (auth/handoff.py); a used or expired link asks to sign in."""
+    found = await handoff.use(db, token)
+    await db.commit()
+    if found is None:
+        return RedirectResponse("/login", status_code=303)
+    if session is not None and session.user.id == found.user_id:
+        return RedirectResponse(found.path, status_code=303)
+    return await start_session(request, db, settings, found.user_id, found.path)
 
 
 @router.get("/login")

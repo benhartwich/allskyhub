@@ -1,14 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/hub_client.dart';
 import '../l10n.dart';
 
 /// Roadmap C7: clear nights, sky brightness and detections per month, like the web page.
 class StatsScreen extends StatefulWidget {
-  const StatsScreen({super.key, required this.client, required this.camera});
+  const StatsScreen({
+    super.key,
+    required this.client,
+    required this.camera,
+    this.open = _browser,
+  });
 
   final HubClient client;
   final Camera camera;
+
+  /// Opens the year in review; tests look at the address instead.
+  final Future<void> Function(Uri) open;
+
+  static Future<void> _browser(Uri uri) async {
+    await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+  }
 
   @override
   State<StatsScreen> createState() => _StatsScreenState();
@@ -17,6 +30,7 @@ class StatsScreen extends StatefulWidget {
 class _StatsScreenState extends State<StatsScreen> {
   YearStats? _stats;
   String? _error;
+  var _opening = false;
 
   @override
   void initState() {
@@ -44,6 +58,32 @@ class _StatsScreenState extends State<StatsScreen> {
                 ),
         );
       }
+    }
+  }
+
+  Future<void> _review(int year) async {
+    setState(() => _opening = true);
+    try {
+      await widget.open(
+        await widget.client.yearReviewLink(widget.camera.id, year),
+      );
+    } on Exception catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is HubException
+                  ? e.message
+                  : tr(
+                      'Keine Verbindung zum Hub. Bitte später noch einmal versuchen.',
+                      'No connection to the hub. Please try again later.',
+                    ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _opening = false);
     }
   }
 
@@ -97,6 +137,15 @@ class _StatsScreenState extends State<StatsScreen> {
             ),
           )
         else ...[
+          if (stats.reviewYear case final year?) ...[
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              key: const Key('year-review'),
+              onPressed: _opening ? null : () => _review(year),
+              icon: const Icon(Icons.auto_awesome),
+              label: Text(tr('Mein Allsky-Jahr $year', 'My allsky year $year')),
+            ),
+          ],
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,

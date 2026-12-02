@@ -1666,7 +1666,11 @@ class Stores:
                 )
             )
         if platform == "android":
-            self.request_android(by, app)
+            # The version iOS got automatically, so Google shows the same one.
+            # Imported here: appstore imports this module.
+            from allskyhub_server.admin import appstore
+
+            self.request_android(by, app, version or appstore.automatic(self, app))
             return "local"
         meta = self.vault.meta("codemagic") or {}
         app_id = self.other_app_id(app) if app else meta.get("app_id")
@@ -1841,9 +1845,13 @@ class Stores:
 
     # Android on the hub's server
 
-    def request_android(self, by: str, app: OtherApp | None = None) -> None:
+    def request_android(
+        self, by: str, app: OtherApp | None = None, version: str | None = None
+    ) -> None:
         """Leave a request for the root helper (allskyhub-android-release.path); for a
-        further app its first line is ``app=<key>``. One build at a time."""
+        further app its first line is ``app=<key>``. One build at a time. ``version``
+        (a line ``version=x.y.z``) is the hub's automatic one (appstore.automatic); the
+        script takes it only above the repository's."""
         if app is not None and not app.stores:
             # The build script knows no store build of it and would build allskyhub's.
             raise StoreError(_test_apk_only(app))
@@ -1852,7 +1860,12 @@ class Stores:
         if self.android_busy():
             raise StoreError(_android_busy())
         self.release_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
-        (self.release_dir / "request").write_text((f"app={app.key}\n" if app else "") + f"{by}\n")
+        valid = version is not None and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", version)
+        (self.release_dir / "request").write_text(
+            (f"app={app.key}\n" if app else "")
+            + (f"version={version}\n" if valid else "")
+            + f"{by}\n"
+        )
         self.vault.add_build(
             {"id": "local", "platform": "android", "at": _now(), "by": by}
             | ({"app": app.key} if app else {})

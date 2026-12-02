@@ -75,6 +75,7 @@ main() {
     # flutter, or expo: React Native with expo prebuild and Gradle, in EXPO_IMAGE (pinned
     # like IMAGE; react-native-android v22.0: Node 22, JDK 17, Android SDK).
     local KIND=flutter PRIVATE='' VARIANT=''
+    local wanted=''
     local EXPO_IMAGE=${ALLSKYHUB_EXPO_IMAGE:-reactnativecommunity/react-native-android@sha256:e817ea1959719c97c05adbc55348ebe21d286cec2caed1f18ad3c4b88c08cbf7}
 
     install -d -m 755 "$BASE"
@@ -84,10 +85,15 @@ main() {
         # The spool belongs to the hub and is untrusted: only whether a request is there
         # counts. A test build may be running; wait for it.
         [[ -e $SPOOL/request || -L $SPOOL/request ]] || exit 0
-        # Read as the hub, briefly; only one exact line chooses the other app.
-        local first
-        first=$(timeout 5 runuser -u "$HUB_USER" -- head -n 1 -- "$SPOOL/request" || true)
+        # Read as the hub, briefly; only one exact first line chooses the other app, and
+        # only an exact line "version=x.y.z" asks for a version (admin/stores.py
+        # request_android: the one iOS got automatically).
+        local first request
+        request=$(timeout 5 runuser -u "$HUB_USER" -- head -n 3 -- "$SPOOL/request" || true)
         runuser -u "$HUB_USER" -- rm -f -- "$SPOOL/request"
+        first=${request%%$'\n'*}
+        wanted=$(grep -m1 -xE 'version=[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}' <<<"$request" \
+            | cut -d= -f2 || true)
         if [[ $first == app=bortle ]]; then
             app=bortle APP_DIR=. KEY_KIND=bortle_android_upload PREFIX=BORTLE
             PACKAGE=eu.bortle.app SRC=$BASE/src-bortle
@@ -192,6 +198,9 @@ main() {
     else
         version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' "$SRC/$APP_DIR/pubspec.yaml")
     fi
+    if [[ $force == --release && -z $VARIANT && $KIND == flutter ]]; then
+        store_version
+    fi
     echo "$app: build $build ($version, $commit)"
 
     python3 "$HERE/maven-google-proxy.py" "$PROXY_HOST" "$PROXY_PORT" "$BASE/maven-google" &
@@ -290,6 +299,27 @@ release_build() {
         store_key
     fi
     signed_build
+}
+
+# A store build's version and build number (main's variables). Apple closed the
+# repository's version, so iOS got the next patch automatically (admin/appstore.py
+# choose_version); Google gets the same (Benjamin, 2026-12-02). Only above the
+# repository's version: an older request never lowers it. A new version name needs a new
+# version code even without a new commit: then the last one plus one.
+store_version() {
+    if [[ -n $wanted && $wanted != "$version" &&
+        $(printf '%s\n%s\n' "$version" "$wanted" | sort -V | tail -n 1) == "$wanted" ]]; then
+        version=$wanted
+    fi
+    local last last_version
+    last=$(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1]))["build"]))' \
+        "$RELEASE/latest.json" 2>/dev/null || echo 0)
+    last_version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
+        "$RELEASE/latest.json" 2>/dev/null || true)
+    # Never below the last one; the same build again keeps its number (Google has it).
+    if [[ $last =~ ^[0-9]+$ ]] && ((build <= last)); then
+        if [[ $version == "$last_version" ]]; then build=$last; else build=$((last + 1)); fi
+    fi
 }
 
 # The hub's upload key (and the app's Firebase identifiers) into KEY_TMP.
@@ -396,7 +426,7 @@ signed_build() {
         "${run[@]}" -v "allskyhub-android-pub-cache-$app:/root/.pub-cache" \
             -v "$FLUTTER_SDK:/sdks/flutter" \
             -w "/work/$APP_DIR" "$IMAGE" \
-            sh -c "flutter pub get && flutter build appbundle --release --build-number=$build$DEFINES"
+            sh -c "flutter pub get && flutter build appbundle --release --build-number=$build${version:+ --build-name=$version}$DEFINES"
         aab=$SRC/$APP_DIR/build/app/outputs/bundle/release/app-release.aab
     fi
     rm -rf "$KEY_TMP"

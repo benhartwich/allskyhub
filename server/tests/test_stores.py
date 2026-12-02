@@ -2352,6 +2352,15 @@ async def test_ios_build_of_a_closed_version_gets_the_next_one(tmp_path: Path) -
     await hub.build("ios", "a", app=bortle, version="0.7.2")
     started = next(r for r in seen if r.url.path.endswith("/builds"))
     assert json.loads(started.content)["environment"] == {"variables": {"APP_VERSION": "0.7.2"}}
+    # Android gets the same (2026-12-02: Google kept 0.7.1 and the page asked for 0.7.2).
+    hub.vault.put(bortle.android_upload, b"key", {}, by="a")
+    await hub.build("android", "a", app=bortle)
+    request = tmp_path / "android-release" / "request"
+    assert request.read_text() == "app=bortle\nversion=0.7.2\na\n"
+    request.unlink()
+    hub.request_android("a", bortle, "0.7.2; rm -rf /")  # only a plain version goes there
+    assert request.read_text() == "app=bortle\na\n"
+    request.unlink()
 
     state["version"] = "0.7.3"  # raised on main by hand: builds as it is, main counts
     (listing / "pubspec.yaml").write_text("name: bortle\nversion: 0.7.3+16\n")

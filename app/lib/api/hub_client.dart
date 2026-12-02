@@ -436,10 +436,11 @@ class HubClient {
   Future<Camera> claim(String code, {String name = ''}) async =>
       Camera.fromJson(
         await _send(
-          'POST',
-          '/cameras/claim',
-          body: {'code': code, 'name': name},
-        ) as Map<String, dynamic>,
+              'POST',
+              '/cameras/claim',
+              body: {'code': code, 'name': name},
+            )
+            as Map<String, dynamic>,
       );
 
   Future<void> remove(String id) => _send('DELETE', '/cameras/$id');
@@ -506,10 +507,11 @@ class HubClient {
     required bool summary,
   }) async => DiscordState.fromJson(
     await _send(
-      'PUT',
-      '/cameras/$cameraId/discord',
-      body: {'webhook': webhook, 'kinds': kinds, 'summary': summary},
-    ) as Map<String, dynamic>,
+          'PUT',
+          '/cameras/$cameraId/discord',
+          body: {'webhook': webhook, 'kinds': kinds, 'summary': summary},
+        )
+        as Map<String, dynamic>,
   );
 
   Future<DiscordState> removeDiscord(String cameraId) async =>
@@ -537,10 +539,11 @@ class HubClient {
     bool? onHome,
   }) async => PublicState.fromJson(
     await _send(
-      'PUT',
-      '/cameras/$cameraId/public/profile',
-      body: {'enabled': ?enabled, 'profile': ?profile, 'on_home': ?onHome},
-    ) as Map<String, dynamic>,
+          'PUT',
+          '/cameras/$cameraId/public/profile',
+          body: {'enabled': ?enabled, 'profile': ?profile, 'on_home': ?onHome},
+        )
+        as Map<String, dynamic>,
   );
 
   /// The newest Android test build on the hub, or null (none, or an older hub).
@@ -590,18 +593,18 @@ class HubClient {
   Future<YearStats> stats(String cameraId, {int year = 0}) async =>
       YearStats.fromJson(
         await _sendUri(
-          'GET',
-          _uri('/cameras/$cameraId/stats', {if (year > 0) 'year': '$year'}),
-        ) as Map<String, dynamic>,
+              'GET',
+              _uri('/cameras/$cameraId/stats', {if (year > 0) 'year': '$year'}),
+            )
+            as Map<String, dynamic>,
       );
 
   /// The year in review on the web, signed in for two minutes: the app has no browser
   /// session, the hub hands one over (auth/handoff.py).
   Future<Uri> yearReviewLink(String cameraId, int year) async {
-    final json = await _send(
-      'POST',
-      '/cameras/$cameraId/year-review/$year/link',
-    ) as Map<String, dynamic>;
+    final json =
+        await _send('POST', '/cameras/$cameraId/year-review/$year/link')
+            as Map<String, dynamic>;
     return Uri.parse(json['url'] as String);
   }
 
@@ -614,20 +617,18 @@ class HubClient {
 
   /// Archived frames of one night, oldest first.
   Future<List<FrameItem>> frames(String cameraId, String nightId) async {
-    final json = await _send(
-      'GET',
-      '/cameras/$cameraId/nights/$nightId/frames',
-    ) as List<dynamic>;
+    final json =
+        await _send('GET', '/cameras/$cameraId/nights/$nightId/frames')
+            as List<dynamic>;
     return [
       for (final f in json) FrameItem.fromJson(f as Map<String, dynamic>),
     ];
   }
 
   Future<List<Product>> products(String cameraId, String nightId) async {
-    final json = await _send(
-      'GET',
-      '/cameras/$cameraId/nights/$nightId/products',
-    ) as List<dynamic>;
+    final json =
+        await _send('GET', '/cameras/$cameraId/nights/$nightId/products')
+            as List<dynamic>;
     return [for (final p in json) Product.fromJson(p as Map<String, dynamic>)];
   }
 
@@ -684,10 +685,9 @@ class HubClient {
   /// Drafts 1 and 5: what the live image can show, at the latest image's time, in pixels
   /// of the camera's frame (empty without a lens, a place or an image; older hubs 404).
   Future<SkyOverlay?> skyOverlay(String cameraId) async {
-    final json = await _send(
-      'GET',
-      '/cameras/$cameraId/sky-overlay',
-    ) as Map<String, dynamic>;
+    final json =
+        await _send('GET', '/cameras/$cameraId/sky-overlay')
+            as Map<String, dynamic>;
     return json.isEmpty ? null : SkyOverlay.fromJson(json);
   }
 
@@ -695,9 +695,10 @@ class HubClient {
   Future<SatelliteView> satellites(String cameraId, String filter) async =>
       SatelliteView.fromJson(
         await _sendUri(
-          'GET',
-          _uri('/cameras/$cameraId/satellites', {'f': filter}),
-        ) as Map<String, dynamic>,
+              'GET',
+              _uri('/cameras/$cameraId/satellites', {'f': filter}),
+            )
+            as Map<String, dynamic>,
       );
 
   /// Draft D (app 1.5.0): the bright satellites around the Earth for the globe.
@@ -726,20 +727,18 @@ class HubClient {
   }
 
   Future<List<SkySample>> nightSky(String cameraId, String nightId) async {
-    final json = await _send(
-      'GET',
-      '/cameras/$cameraId/nights/$nightId/sky',
-    ) as List<dynamic>;
+    final json =
+        await _send('GET', '/cameras/$cameraId/nights/$nightId/sky')
+            as List<dynamic>;
     return [
       for (final x in json) SkySample.fromJson(x as Map<String, dynamic>),
     ];
   }
 
   Future<List<SkyEvent>> nightEvents(String cameraId, String nightId) async {
-    final json = await _send(
-      'GET',
-      '/cameras/$cameraId/nights/$nightId/events',
-    ) as List<dynamic>;
+    final json =
+        await _send('GET', '/cameras/$cameraId/nights/$nightId/events')
+            as List<dynamic>;
     return [for (final e in json) SkyEvent.fromJson(e as Map<String, dynamic>)];
   }
 
@@ -758,10 +757,11 @@ class HubClient {
     String? reason,
   }) async => SkyEvent.fromJson(
     await _send(
-      'PUT',
-      '/cameras/$cameraId/events/${event.nightId}/${event.id}/label',
-      body: {'label': label, 'reason': ?reason},
-    ) as Map<String, dynamic>,
+          'PUT',
+          '/cameras/$cameraId/events/${event.nightId}/${event.id}/label',
+          body: {'label': label, 'reason': ?reason},
+        )
+        as Map<String, dynamic>,
   );
 
   Future<bool> ensureEventImage(String cameraId, SkyEvent event) =>
@@ -1564,10 +1564,9 @@ extension PublicSkyForecast on HubClient {
     double lon, {
     String? tz,
   }) async {
-    final json = await _sendUri(
-      'GET',
-      _uri('/public/calendar', _place(lat, lon, tz)),
-    ) as Map<String, dynamic>;
+    final json =
+        await _sendUri('GET', _uri('/public/calendar', _place(lat, lon, tz)))
+            as Map<String, dynamic>;
     return [
       for (final i in json['items'] as List<dynamic>)
         CalendarItem.fromJson(i as Map<String, dynamic>),
@@ -1577,8 +1576,9 @@ extension PublicSkyForecast on HubClient {
   Future<List<Place>> searchPlaces(String query) async {
     final json = await _sendUri(
       'GET',
-      Uri.parse(baseUrl)
-          .replace(path: '/karte/suche', queryParameters: {'q': query}),
+      Uri.parse(
+        baseUrl,
+      ).replace(path: '/karte/suche', queryParameters: {'q': query}),
     );
     return [
       for (final p in json as List<dynamic>)
@@ -1611,12 +1611,13 @@ extension PublicSkyView on HubClient {
   Future<SkyViewData> publicSkyView(double lat, double lon) async =>
       SkyViewData.fromJson(
         await _sendUri(
-          'GET',
-          _uri('/public/sky-view', {
-            'lat': lat.toStringAsFixed(1),
-            'lon': lon.toStringAsFixed(1),
-          }),
-        ) as Map<String, dynamic>,
+              'GET',
+              _uri('/public/sky-view', {
+                'lat': lat.toStringAsFixed(1),
+                'lon': lon.toStringAsFixed(1),
+              }),
+            )
+            as Map<String, dynamic>,
       );
 
   Future<SkyObjectInfo> skyObject(String key) async => SkyObjectInfo.fromJson(
@@ -1686,17 +1687,19 @@ extension SkyReports on HubClient {
     required String constellation,
     required double limit,
     required bool clouds,
-  }) async => await _send(
-    'POST',
-    '/reports',
-    body: {
-      'lat': double.parse(lat.toStringAsFixed(1)),
-      'lon': double.parse(lon.toStringAsFixed(1)),
-      'constellation': constellation,
-      'limit_mag': limit,
-      'clouds': clouds,
-    },
-  ) as Map<String, dynamic>;
+  }) async =>
+      await _send(
+            'POST',
+            '/reports',
+            body: {
+              'lat': double.parse(lat.toStringAsFixed(1)),
+              'lon': double.parse(lon.toStringAsFixed(1)),
+              'constellation': constellation,
+              'limit_mag': limit,
+              'clouds': clouds,
+            },
+          )
+          as Map<String, dynamic>;
 
   /// count, last_sqm, last_at, next_at.
   Future<Map<String, dynamic>> myReports() async =>
@@ -1741,19 +1744,21 @@ extension Sightings on HubClient {
     SkyDir? end,
     required String brightness,
     required List<String> details,
-  }) async => await _send(
-    'POST',
-    '/sightings/fireball',
-    body: {
-      'seen_at': seenAt.toUtc().toIso8601String(),
-      'lat': double.parse(lat.toStringAsFixed(1)),
-      'lon': double.parse(lon.toStringAsFixed(1)),
-      if (start != null) 'start': [start.alt, start.az],
-      if (end != null) 'end': [end.alt, end.az],
-      'brightness': brightness,
-      'details': details,
-    },
-  ) as Map<String, dynamic>;
+  }) async =>
+      await _send(
+            'POST',
+            '/sightings/fireball',
+            body: {
+              'seen_at': seenAt.toUtc().toIso8601String(),
+              'lat': double.parse(lat.toStringAsFixed(1)),
+              'lon': double.parse(lon.toStringAsFixed(1)),
+              if (start != null) 'start': [start.alt, start.az],
+              if (end != null) 'end': [end.alt, end.az],
+              'brightness': brightness,
+              'details': details,
+            },
+          )
+          as Map<String, dynamic>;
 
   Future<AuroraSighting> reportAurora({
     required double lat,
@@ -1784,13 +1789,15 @@ extension Sightings on HubClient {
   }
 
   Future<List<AuroraSighting>> auroraNearby(double lat, double lon) async => [
-    for (final a in await _sendUri(
-      'GET',
-      _uri('/sightings/aurora', {
-        'lat': lat.toStringAsFixed(1),
-        'lon': lon.toStringAsFixed(1),
-      }),
-    ) as List<dynamic>)
+    for (final a
+        in await _sendUri(
+              'GET',
+              _uri('/sightings/aurora', {
+                'lat': lat.toStringAsFixed(1),
+                'lon': lon.toStringAsFixed(1),
+              }),
+            )
+            as List<dynamic>)
       AuroraSighting.fromJson(a as Map<String, dynamic>),
   ];
 
@@ -2166,10 +2173,11 @@ extension Stations on HubClient {
     List<List<double>> track,
   ) async => LateFireball.fromJson(
     await _send(
-      'POST',
-      '/devices/$deviceId/late/$id/track',
-      body: {'track': track},
-    ) as Map<String, dynamic>,
+          'POST',
+          '/devices/$deviceId/late/$id/track',
+          body: {'track': track},
+        )
+        as Map<String, dynamic>,
   );
 
   Future<LateFireball> setLateTime(
@@ -2180,10 +2188,15 @@ extension Stations on HubClient {
     required double exposureS,
   }) async => LateFireball.fromJson(
     await _send(
-      'POST',
-      '/devices/$deviceId/late/$id/time',
-      body: {'taken': wallClock(taken), 'zone': zone, 'exposure_s': exposureS},
-    ) as Map<String, dynamic>,
+          'POST',
+          '/devices/$deviceId/late/$id/time',
+          body: {
+            'taken': wallClock(taken),
+            'zone': zone,
+            'exposure_s': exposureS,
+          },
+        )
+        as Map<String, dynamic>,
   );
 
   Future<void> deleteLateFireball(String deviceId, String id) =>
@@ -2452,9 +2465,9 @@ class SkyMark {
 /// mag/arcsec², the hub's colour and a label ("SSW · 15–40°: 19,00").
 class BrightnessCell {
   BrightnessCell.fromJson(Map<String, dynamic> json)
-    : outline = parseSvgPath(json['path'] as String? ?? '')
-          .expand((l) => l)
-          .toList(),
+    : outline = parseSvgPath(
+        json['path'] as String? ?? '',
+      ).expand((l) => l).toList(),
       value = (json['value'] as num).toDouble(),
       argb = _hex(json['color'] as String? ?? ''),
       label = json['label'] as String? ?? '';

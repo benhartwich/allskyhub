@@ -27,6 +27,7 @@ from allskyhub_server.push.notify import Notifier
 from allskyhub_server.settings import Settings
 from allskyhub_server.web.templating import UI_ZONE
 from tests.fake_device import FakeDevice
+from tests.helpers import make_account
 from tests.test_app_manage import _camera  # pyright: ignore[reportPrivateUsage]
 from tests.ws_helpers import paired_token
 
@@ -229,6 +230,16 @@ async def test_app_opens_the_review_signed_in(
     async with _browser(app) as other:
         again = await other.get(path)
         assert (again.status_code, again.headers["location"]) == (303, "/login")
+
+    # Signed in as someone else: stays so, the link changes nothing (login CSRF).
+    async with _browser(app) as other:
+        await make_account(other)
+        before = other.cookies.get(settings.session_cookie_name)
+        url = (await client.post(link, headers=auth)).json()["url"]
+        r = await other.get(url.removeprefix(str(settings.base_url).rstrip("/")))
+        assert (r.status_code, r.headers["location"]) == (303, "/")
+        assert other.cookies.get(settings.session_cookie_name) == before
+        assert (await other.get(f"/cameras/{device_id}/jahr/2025")).status_code in (303, 404)
 
     # Two minutes, then gone.
     url = (await client.post(link, headers=auth)).json()["url"]

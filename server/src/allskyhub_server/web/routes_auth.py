@@ -74,13 +74,17 @@ async def start_session(
 async def app_link(
     request: Request, db: DbSession, settings: SettingsDep, session: OptionalSession, token: str
 ) -> Response:
-    """From the app into a web page (auth/handoff.py); a used or expired link asks to sign in."""
+    """From the app into a web page (auth/handoff.py); a used or expired link asks to sign in.
+
+    A browser signed in as someone else stays so: a link must never switch accounts (else
+    anyone could slip their own link to others, login CSRF)."""
     found = await handoff.use(db, token)
     await db.commit()
     if found is None:
         return RedirectResponse("/login", status_code=303)
-    if session is not None and session.user.id == found.user_id:
-        return RedirectResponse(found.path, status_code=303)
+    if session is not None:
+        return RedirectResponse(found.path if session.user.id == found.user_id else "/",
+                                status_code=303)  # fmt: skip
     return await start_session(request, db, settings, found.user_id, found.path)
 
 

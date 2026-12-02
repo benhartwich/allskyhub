@@ -311,14 +311,22 @@ store_version() {
         $(printf '%s\n%s\n' "$version" "$wanted" | sort -V | tail -n 1) == "$wanted" ]]; then
         version=$wanted
     fi
-    local last last_version
-    last=$(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1]))["build"]))' \
-        "$RELEASE/latest.json" 2>/dev/null || echo 0)
-    last_version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
-        "$RELEASE/latest.json" 2>/dev/null || true)
-    # Never below the last one; the same build again keeps its number (Google has it).
+    local info last last_version last_commit
+    info=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(int(d["build"]), d["version"] or "-", d["commit"] or "-")' "$RELEASE/latest.json" 2>/dev/null \
+        || echo "0 - -")
+    read -r last last_version last_commit <<<"$info"
+    # Never at or below the last one, except the very same build again (same commit and
+    # version: Google has it). A new commit after an automatic raise (537 -> 538) has a
+    # commit count that may still be at or below the last number: then the last plus one.
     if [[ $last =~ ^[0-9]+$ ]] && ((build <= last)); then
-        if [[ $version == "$last_version" ]]; then build=$last; else build=$((last + 1)); fi
+        if [[ $commit == "$last_commit" && $version == "$last_version" ]]; then
+            build=$last
+        else
+            build=$((last + 1))
+        fi
     fi
 }
 

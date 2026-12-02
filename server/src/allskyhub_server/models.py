@@ -938,3 +938,14 @@ class SecurityNotice(Base):
     sent_at: Mapped[dt.datetime | None] = mapped_column(_tz())
     recipients: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     closed_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+
+
+class YearReviewNotice(Base):
+    """The year in review (devices/year_review.py) announced to the owners: once per year,
+    marked before sending so a restart never sends twice."""
+
+    __tablename__ = "year_review_notice"
+
+    year: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    sent_at: Mapped[dt.datetime] = mapped_column(_tz())
+    recipients: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

@@ -29,6 +29,7 @@ from allskyhub_server.devices import (
     sightings,
     space_weather,
     tonight,
+    year_review,
 )
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.discord import Discord
@@ -47,6 +48,7 @@ from allskyhub_server.models import (
     PushToken,
     SecurityNotice,
     User,
+    YearReviewNotice,
 )
 from allskyhub_server.push.fcm import Message
 
@@ -65,6 +67,7 @@ ONBOARD_WINDOW = dt.timedelta(days=14)  # older pairings are given up, not greet
 ONLINE_LATELY = dt.timedelta(hours=2)  # seen this recently: it waits rather than is gone
 CHECKIN_AFTER = dt.timedelta(days=8)  # the evening of the first clear night + a week
 CHECKIN_WINDOW = dt.timedelta(days=30)
+YEAR_REVIEW_HOUR = 10  # on year_review.REVEAL, local time (UI_ZONE)
 # Roadmap C2: at most one aurora alarm per camera in this time; the sky measurement must
 # be this fresh (status repeats the last one, SPEC §6.3).
 AURORA_QUIET = dt.timedelta(hours=6)
@@ -1071,6 +1074,100 @@ class Notifier:
             reply_to=self.reply_to,
         )
 
+    async def check_year_review(self, now: dt.datetime | None = None) -> int:
+        """The year in review (devices/year_review.py) is there: once a year on 15 December
+        from 10:00 until New Year's Eve, to the owners of cameras with at least
+        ``year_review.MIN_NIGHTS`` nights that year, by push and e-mail in their language.
+        Returns how many accounts it reached."""
+        now = now or _now()
+        local = now.astimezone(_zone())
+        today = (local.month, local.day)
+        if today < year_review.REVEAL or (
+            today == year_review.REVEAL and local.hour < YEAR_REVIEW_HOUR
+        ):
+            return 0
+        year = local.year
+        async with self._maker() as db:
+            if await db.get(YearReviewNotice, year) is not None:
+                return 0
+            notice = YearReviewNotice(year=year, sent_at=now)
+            db.add(notice)  # before sending: a second call does not send twice
+            await db.commit()
+            nights = (
+                select(NightStat.device_id)
+                .where(NightStat.night_id >= f"{year}0101", NightStat.night_id <= f"{year}1231")
+                .group_by(NightStat.device_id)
+                .having(func.count() >= year_review.MIN_NIGHTS)
+            )
+            rows = (
+                await db.execute(
+                    select(Device, User)
+                    .join(User, User.id == Device.owner_id)
+                    .where(
+                        Device.kind == "camera",
+                        Device.id.in_(nights),
+                        User.is_active.is_(True),
+                    )
+                    .order_by(User.email, Device.name)
+                )
+            ).all()
+            cameras: dict[uuid.UUID, tuple[User, list[Device]]] = {}
+            for device, user in rows:
+                cameras.setdefault(user.id, (user, []))[1].append(device)
+            reached = 0
+            for user, devices in cameras.values():
+                reached += await self._year_review(db, user, devices, year)
+            notice.recipients = reached
+            await db.commit()
+            return reached
+
+    async def _year_review(
+        self, db: AsyncSession, user: User, devices: list[Device], year: int
+    ) -> bool:
+        base = self.base_url.rstrip("/")
+        names = [d.name or "Allsky-Kamera" for d in devices]
+        title = pick(
+            user.lang, f"Dein Allsky-Jahr {year} ist da", f"Your allsky year {year} is here"
+        )
+        body = pick(
+            user.lang,
+            f"Nächte, Meteore und der dunkelste Himmel von {', '.join(names)}, "
+            "als Karten zum Teilen.",
+            f"Nights, meteors and the darkest sky of {', '.join(names)}, as cards to share.",
+        )
+        pushed = mailed = False
+        phones = await db.scalar(
+            select(func.count()).select_from(PushToken).where(PushToken.user_id == user.id)
+        )
+        if self._sender is not None and phones:
+            path = f"/cameras/{devices[0].id}/jahr/{year}"
+            try:
+                await self._deliver(
+                    db, user, Message(title, body, _data("year_review", path, str(year))),
+                    by_mail=False,
+                )  # fmt: skip
+                pushed = True
+            except Exception:
+                log.exception("push: year in review failed")
+        if self.mailer is not None and self._mail:
+            links = "\n".join(
+                f"{d.name or 'Allsky-Kamera'}: {base}/cameras/{d.id}/jahr/{year}" for d in devices
+            )
+            footer = pick(
+                user.lang,
+                "Diese Nachricht kommt einmal im Jahr an alle Kamerabesitzer.",
+                "This message goes once a year to all camera owners.",
+            )
+            mailed = await self.mailer.send(
+                Mail(
+                    to=user.email,
+                    subject=f"allskyhub: {title}",
+                    body=f"{title}\n\n{body}\n\n{links}\n\n{footer}\n",
+                    reply_to=self.reply_to,
+                )
+            )
+        return pushed or mailed
+
     async def run_offline_checks(self, registry: ConnectionRegistry) -> None:
         while True:
             try:
@@ -1089,6 +1186,10 @@ class Notifier:
                 await self.check_station_notice()
             except Exception:
                 log.exception("mail: station notice failed")
+            try:
+                await self.check_year_review()
+            except Exception:
+                log.exception("push: year in review failed")
             try:
                 await self.check_offline(registry)
             except Exception:

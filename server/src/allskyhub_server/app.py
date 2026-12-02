@@ -103,6 +103,7 @@ from allskyhub_server.web import (
     routes_stations,
     routes_stores,
     routes_users,
+    routes_year,
 )
 from allskyhub_server.web.deps import LoginRequiredError
 from allskyhub_server.web.image_download import LatestImage
@@ -452,6 +453,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_stations.router)  # SPEC §10
     app.include_router(routes_late.router)  # SPEC §10.8
     app.include_router(routes_gallery.router)
+    app.include_router(routes_year.router)
     app.include_router(routes_legal.router)
     app.include_router(routes_public.router)
     app.include_router(routes_network.router)

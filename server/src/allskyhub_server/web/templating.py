@@ -19,6 +19,7 @@ from allskyhub_server import i18n
 from allskyhub_server.devices import radiosondes as radiosondes_module
 from allskyhub_server.devices import sky_now as sky_now_module
 from allskyhub_server.devices import sky_overlay as overlay
+from allskyhub_server.devices import year_review
 from allskyhub_server.devices.event_text import compass
 
 # Event kind → title in the request's language; kept importable from here.
@@ -274,6 +275,19 @@ cast(dict[str, Any], templates.env.globals)["balloon_credit"] = radiosondes_modu
 cast(dict[str, Any], templates.env.globals)["sky_now"] = sky_now
 cast(dict[str, Any], templates.env.globals)["orientation_badge"] = orientation_badge
 cast(dict[str, Any], templates.env.globals)["flat_line"] = flat_line
+
+
+def review_year() -> int | None:
+    """The year in review that pages point to now (15 December to 31 January)."""
+    return year_review.linked_year(dt.datetime.now(UI_ZONE).date())
+
+
+def review_visible(year: int) -> bool:
+    return year_review.visible(year, dt.datetime.now(UI_ZONE).date())
+
+
+cast(dict[str, Any], templates.env.globals)["review_year"] = review_year
+cast(dict[str, Any], templates.env.globals)["review_visible"] = review_visible
 _filters = cast(dict[str, Any], templates.env.filters)
 _filters["age"] = _by_page_language(age)
 _filters["night_title"] = _by_page_language(night_title)

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
+{% block title %}{{ t('Mein Allsky-Jahr', 'My allsky year') }} {{ year }} · {{ name }}{% endblock %}
+{% block head %}<script src="{{ asset('year_review.js') }}" defer></script>{% endblock %}
+{% block content %}
+<a class="back" href="{{ back_url }}">← {{ name }}</a>
+<div class="page-head">
+  <h1>{{ t('Mein Allsky-Jahr', 'My allsky year') }} {{ year }}</h1>
+  {% if years | length > 1 %}
+  <nav class="actions" aria-label="{{ t('Jahr', 'Year') }}">
+    {% for y in years %}<a class="button small{{ '' if y == year else ' secondary' }}" href="{{ base }}/{{ y }}">{{ y }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+</div>
+{% if preview %}<p class="card"><strong>{{ t('Vorschau für Admins:', 'Preview for admins:') }}</strong> {{ t('Für alle anderen erscheint der Rückblick erst am 15. Dezember.', 'Everyone else sees the review from 15 December.') }}</p>{% endif %}
+{% if review is none %}
+<div class="card empty"><h2>{{ t('Noch zu wenig Nächte', 'Not enough nights yet') }}</h2><p class="muted">{{ t('Der Rückblick braucht mindestens 3 Nächte mit Daten in diesem Jahr.', 'The review needs at least 3 nights with data in this year.') }}</p></div>
+{% else %}
+<p class="muted">{{ t('Wische durch die Karten. Jede lässt sich als Bild teilen, etwa als Story.', 'Swipe through the cards. Each one can be shared as a picture, for example as a story.') }}{% if not year_over %} {{ t('Das Jahr läuft noch: Die Zahlen wachsen bis Silvester.', 'The year is still running: the numbers grow until New Year’s Eve.') }}{% endif %}</p>
+<div class="yr-cards" data-font="{{ asset('design/fonts/space-grotesk.woff2') }}" data-file="allsky-{{ year }}">
+  {% set r = review %}{% set n = review.cards | length %}
+  {% for kind in review.cards %}{% set i = loop.index %}
+  <figure class="yr-slot">
+    {% include "_year_card.html" %}
+    <figcaption><button type="button" class="button small secondary" data-yr-share="{{ i }}">{{ t('Als Bild teilen', 'Share as picture') }}</button></figcaption>
+  </figure>
+  {% endfor %}
+</div>
+<p class="muted small">{{ t('Die Zahlen kommen aus der Statistik der Kamera. Bilder gibt es, solange das Archiv sie noch aufbewahrt.', 'The numbers come from the camera’s statistics. Pictures appear as long as the archive still keeps them.') }}{% if public_url %} {{ t('Öffentlicher Link:', 'Public link:') }} <a href="{{ public_url }}">{{ public_url }}</a>{% endif %}</p>
+{% endif %}
+{% endblock %}

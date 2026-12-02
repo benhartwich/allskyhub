@@ -805,3 +805,8 @@ h1.break { overflow-wrap: anywhere; }
 .brightness-months { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 .brightness-months figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
 .brightness-months figcaption { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* The year in review (year_review.html): the cards side by side, swiped one at a time. */
+.yr-cards { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 0 12px; margin: 16px 0; }
+.yr-slot { flex: 0 0 min(360px, 86vw); margin: 0; scroll-snap-align: center; display: grid; gap: 10px; justify-items: center; }
+.yr-card { width: 100%; height: auto; border-radius: 24px; box-shadow: var(--glow); }

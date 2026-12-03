@@ -212,6 +212,10 @@ async def analyse(
         for k, f in paths.items()
     }
     ready = {k: v for k, v in cams.items() if v is not None}
+    # Measuring takes seconds: give the connection back meanwhile. Detached first, the
+    # frames and cameras keep what they loaded (a rollback would expire it).
+    db.expunge_all()
+    await db.rollback()
     result = await asyncio.to_thread(_measure, files, ready, choice)
     row.device_a, row.device_b = choice.a, choice.b
     row.at = choice.a1.captured_at

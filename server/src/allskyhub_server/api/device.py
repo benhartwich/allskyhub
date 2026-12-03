@@ -767,7 +767,9 @@ async def _on_frame(
 
     * full image: every frame while someone watches live, otherwise at most every
       ``latest_image_interval_s``;
-    * thumbnail (gallery): at most every ``thumb_interval_s`` and with every full image.
+    * thumbnail (gallery): at most every ``thumb_interval_s`` and with every full image;
+    * full image: the frames that two cameras take together for the cloud base
+      (roadmap N10, devices/cloud_pairs.py).
 
     A bad frame (SPEC §4.9, too dark or too bright) is fetched only for the live view and
     never as a thumbnail, so it stays out of the gallery, the loop and everything made from
@@ -793,7 +795,8 @@ async def _on_frame(
             dt.timedelta(seconds=settings.thumb_interval_s)
         )
         bad = frame.bad is not None
-        want_full = (full_due and not bad) or registry.is_live(conn.device_id)
+        wished = not bad and registry.take_wish(conn.device_id)
+        want_full = (full_due and not bad) or wished or registry.is_live(conn.device_id)
         want_thumb = (thumb_due or want_full) and not bad
         if want_thumb or want_full:
             await db.execute(

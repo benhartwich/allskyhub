@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
+{% block title %}{{ t('Wolkenhöhe', 'Cloud height') }} · Admin · allskyhub{% endblock %}
+{% macro km(v) %}{% if v is none %}–{% else %}{{ ('%.2f' | format(v)) if en else ('%.2f' | format(v) | replace('.', ',')) }} km{% endif %}{% endmacro %}
+{% macro status(s) %}{% if s == 'ok' %}<span class="badge ok">{{ t('Höhe', 'Height') }}</span>{% elif s == 'no_texture' %}<span class="badge">{{ t('keine Wolkenstruktur', 'no cloud structure') }}</span>{% elif s == 'no_match' %}<span class="badge warn">{{ t('nichts Gemeinsames', 'nothing in common') }}</span>{% elif s == 'too_far_apart_in_time' %}<span class="badge warn">{{ t('Bilder zu weit auseinander', 'frames too far apart') }}</span>{% else %}<span class="badge warn">{{ t('Bilder fehlen', 'frames missing') }}</span>{% endif %}{% endmacro %}
+{% macro dirs(list) %}{% for s in list %}{{ sector_names[s.index][1 if en else 0] }} {{ km(s.height_km) }} ({{ s.patches }}){% if not loop.last %} · {% endif %}{% else %}–{% endfor %}{% endmacro %}
+{% block content %}
+<div class="page-head"><h1>{{ t('Wolkenhöhe aus Kamerapaaren', 'Cloud height from camera pairs') }}</h1><p class="muted"><a href="/admin">Admin</a> › {{ t('Wolkenhöhe', 'Cloud height') }}</p></div>
+<section class="card stack">
+  <p class="muted small">{{ t('Versuch (Roadmap N10), nur für Admins: Zwei Kameras 2–30 km auseinander, beide verbunden, mit Plate-Solve und gestellter Uhr, die wie bei Meteoren zusammen rechnen dürfen (gleicher Besitzer oder beide im Kameranetz). Alle %d Minuten holt der Hub von beiden die nächsten zwei Bilder in voller Größe und sucht dieselben Wolken in beiden. Jeder Versuch steht hier, auch ohne Ergebnis.', 'Trial (roadmap N10), admins only: two cameras 2–30 km apart, both connected, with a plate solve and a set clock, whose data may meet as for meteors (same owner or both in the camera network). Every %d minutes the hub fetches the next two full frames of both and looks for the same clouds in both. Every try is listed, also without a result.') | format(every_min) }}</p>
+  <h2>{{ t('Paare jetzt', 'Pairs now') }}</h2>
+  <div class="table-scroll"><table class="stats users-list">
+    <tr><th>{{ t('Kamera', 'Camera') }}</th><th>{{ t('Kamera', 'Camera') }}</th><th>{{ t('Abstand', 'Distance') }}</th></tr>
+    {% for p in current %}
+    <tr><td>{{ names[p.a.id] }}</td><td>{{ names[p.b.id] }}</td><td>{{ km(p.distance_km) }}</td></tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">{{ t('Gerade kein Paar verbunden.', 'No pair connected right now.') }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+<section class="card stack">
+  <h2>{{ t('Letzte %d Tage', 'Last %d days') | format(days) }}</h2>
+  <div class="table-scroll"><table class="stats users-list">
+    <tr><th>{{ t('Paar', 'Pair') }}</th><th>{{ t('Abstand', 'Distance') }}</th><th>{{ t('Versuche', 'Tries') }}</th><th>{{ t('mit Höhe', 'with height') }}</th><th>{{ t('Median', 'Median') }}</th></tr>
+    {% for s in pairs %}
+    <tr><td>{{ names.get(s.a, s.a) }} – {{ names.get(s.b, s.b) }}</td><td>{{ km(s.baseline_km) }}</td><td>{{ s.tries }}</td><td>{{ s.found }} ({{ s.share }} %)</td><td>{{ km(s.median_km) }}</td></tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">{{ t('Noch keine Versuche.', 'No tries yet.') }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+<section class="card stack">
+  <h2>{{ t('Versuche', 'Tries') }}</h2>
+  <p class="muted small">{{ t('Höhe über dem mittleren Boden beider Kameras: die unterste Wolkenschicht, ± halbe Spanne der mittleren Hälfte. Richtungen von der jeweiligen Kamera aus, in Klammern die Zahl der Bildstücke. Kamera A lieferte zwei Bilder für die Wolkenbewegung.', 'Height above the mean ground of both cameras: the lowest cloud layer, ± half the range of the middle half. Directions from each camera, in brackets the number of patches. Camera A gave two frames for the clouds’ motion.') }}</p>
+  <div class="table-scroll"><table class="stats users-list">
+    <tr><th>{{ t('Zeit', 'Time') }}</th><th>A</th><th>B</th><th>{{ t('Ergebnis', 'Result') }}</th><th>{{ t('Höhe', 'Height') }}</th><th>{{ t('Schichten', 'Layers') }}</th><th>{{ t('Stücke', 'Patches') }}</th><th>Δt</th><th>{{ t('Sonne', 'Sun') }}</th><th>{{ t('Richtungen', 'Directions') }}</th></tr>
+    {% for r, sa, sb in rows %}
+    <tr>
+      <td>{{ r.at | localtime }}</td>
+      <td>{{ names.get(r.device_a, r.device_a) }}</td>
+      <td>{{ names.get(r.device_b, r.device_b) }}</td>
+      <td>{{ status(r.status) }}</td>
+      <td>{{ km(r.height_km) }}{% if r.spread_km is not none %} ± {{ km(r.spread_km) }}{% endif %}</td>
+      <td class="small">{% for l in r.result.get('layers', []) %}{{ km(l.height_km) }} ({{ l.patches }}){% if not loop.last %}, {% endif %}{% else %}–{% endfor %}</td>
+      <td>{{ r.result.get('patches', []) | length }} / {{ r.result.get('tried', 0) }}</td>
+      <td>{% if r.result.get('gap_s') is not none %}{{ r.result.gap_s }} s{% else %}–{% endif %}</td>
+      <td>{% if r.result.get('sun_deg') is not none %}{{ r.result.sun_deg }}°{% else %}–{% endif %}</td>
+      <td class="small">A: {{ dirs(sa) }}<br>B: {{ dirs(sb) }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10" class="muted">{{ t('Noch keine Versuche.', 'No tries yet.') }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endblock %}

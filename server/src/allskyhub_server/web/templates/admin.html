@@ -73,6 +73,7 @@
   <dl class="facts">
     <dt>{{ t('Konten', 'Accounts') }}</dt><dd><a href="/admin/users">{{ users }} {{ t('verwalten', 'manage') }}</a></dd>
     <dt>SharedSky</dt><dd><a href="/admin/stationen">{{ t('Stationen prüfen', 'Review stations') }}</a></dd>
+    <dt>{{ t('Wolkenhöhe', 'Cloud height') }}</dt><dd><a href="/admin/wolken">{{ t('Versuch mit Kamerapaaren', 'Trial with camera pairs') }}</a></dd>
     <dt>{{ t('Gekoppelte Kameras', 'Paired cameras') }}</dt><dd>{{ cameras }}</dd>
     <dt>{{ t('Speicher frei', 'Free space') }}</dt><dd class="{{ 'warn' if disk_free_pct < 15 }}">{{ '%.1f' | format(disk_free_gb) if en else '%.1f' | format(disk_free_gb) | replace('.', ',') }} GB ({{ disk_free_pct | round | int }} %)</dd>
     <dt>{{ t('E-Mail', 'Email') }}</dt><dd>{{ t('eingerichtet', 'set up') if mail_enabled else t('aus', 'off') }}</dd>

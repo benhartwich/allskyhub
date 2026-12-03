@@ -747,6 +747,27 @@ class MeteorPair(Base):
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
 
 
+class CloudHeight(Base):
+    """One try to measure the cloud base with two cameras (roadmap N10,
+    devices/cloud_pairs.py), kept also when it found nothing: how often a pair works is
+    what the trial is about. ``a`` is the camera whose two frames gave the clouds' motion."""
+
+    __tablename__ = "cloud_height"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    device_a: Mapped[str] = mapped_column(ForeignKey("device.id", ondelete="CASCADE"), index=True)
+    device_b: Mapped[str] = mapped_column(ForeignKey("device.id", ondelete="CASCADE"), index=True)
+    at: Mapped[dt.datetime] = mapped_column(_tz(), index=True)
+    status: Mapped[str] = mapped_column(String(24))
+    baseline_km: Mapped[float] = mapped_column(Float)
+    # The lowest layer (None without one) and half its middle half's range.
+    height_km: Mapped[float | None] = mapped_column(Float)
+    spread_km: Mapped[float | None] = mapped_column(Float)
+    # Layers, patches with their directions from both cameras, the frames and how many
+    # seconds lay between them.
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
 class LateFireball(Base):
     """A fireball its camera's owner sent later (SPEC §10.8): the frame waits here until the
     hub checked it against the stars; an accepted one becomes the meteor ``event_id``."""

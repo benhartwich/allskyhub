@@ -157,6 +157,7 @@ Benjamin, 2026-10-14: "Mach alles", Firebase last. What a single camera cannot d
 | N6 | App: home-screen widget, AR sky view | hub | done for Android: widget with a read-only key (#237), sky view "Himmel" from the phone's sensors (#238). Open: the iOS widget (WidgetKit extension, needs Xcode or Codemagic) |
 | N7 | Paid tier "Plus": 90 days of full images, a year of thumbnails and night products; Paddle, 4.99 €/month or 49 €/year, first month free | hub | in progress: Plus retention, admin gift, trial month, Paddle checkout and webhooks, terms (AGB) done; S3 archive next |
 | N8 | Go-live: "Zugang beantragen" instead of open sign-up, parts list with Daniel Nimmervoll's housing, first steps for new accounts | hub | Benjamin, 2026-10-15: requests like on portal.eu, admins invite or decline; `/zugang`, `/hardware`, `/start` |
+| N10 | Cloud height from camera pairs: two oriented network cameras a few km apart see the same cloud feature in different directions; triangulated like meteor pairs, a cloud base height per direction, on the camera page, public page and app | hub | Benjamin, 2026-12-03, after Allsky discussion #5733 (cloud height with a laser pointer). Needs matching cloud features in both frames taken at about the same time (`cloud_map` cells are too coarse; small image patches around bright cloud edges, compared after projecting both frames to the sky with their plate solves), cameras 2–30 km apart; check first on two real cameras how often there is a usable pair and how precise the height is |
 
 ## Security (review 2026-10-13)
 

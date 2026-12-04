@@ -1,4 +1,4 @@
-// Night products (SPEC §5.2): keogram, startrails and timelapse of one night.
+// Night products (SPEC §5.2): keogram, startrails, deep stack and timelapse of one night.
 
 import 'dart:async';
 
@@ -14,6 +14,7 @@ Map<String, String> get productTitles => {
   'timelapse': tr('Zeitraffer', 'Timelapse'),
   'day_timelapse': tr('Zeitraffer am Tag', 'Daytime timelapse'),
   'day_keogram': tr('Keogramm am Tag', 'Daytime keogram'),
+  'deepstack': tr('Milchstraße (Tiefenstapel)', 'Milky Way (deep stack)'),
 };
 
 String formatSize(int bytes) {

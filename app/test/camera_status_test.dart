@@ -96,6 +96,52 @@ void main() {
     );
   });
 
+  test('lens fitted over several nights (SPEC §4.8 refit)', () {
+    final rows = statusRows(
+      status: {
+        'orientation': {
+          'north_deg': 18.3,
+          'mirrored': true,
+          'stars': 900,
+          'rms_deg': 0.1,
+          'nights': 5,
+        },
+      },
+      frame: const {},
+      lastSeen: null,
+      now: now,
+    );
+    expect(
+      rows.firstWhere((r) => r.label == 'Ausrichtung').value,
+      'Norden bei 18° · 900 Sterne · ±0,1° · Linse über 5 Nächte angepasst',
+    );
+  });
+
+  test('the rain sensor (SPEC §7.13)', () {
+    List<StatusRow> rainRows(Map<String, dynamic> rain) => statusRows(
+      status: {'rain': rain},
+      frame: const {},
+      lastSeen: null,
+      now: now,
+    );
+    final wet = rainRows({
+      'wet': true,
+    }).firstWhere((r) => r.label == 'Regensensor');
+    expect(wet.value, 'Regen auf der Kuppel');
+    expect(wet.warning, isTrue);
+    final dry = rainRows({
+      'wet': false,
+    }).firstWhere((r) => r.label == 'Regensensor');
+    expect(dry.value, 'trocken');
+    expect(dry.warning, isFalse);
+    final broken = rainRows({
+      'wet': false,
+      'error': 'not_found',
+    }).firstWhere((r) => r.label == 'Regensensor');
+    expect(broken.value, 'nicht gefunden – Pin prüfen');
+    expect(broken.warning, isTrue);
+  });
+
   test('software update state', () {
     expect(updateLine({'state': 'up_to_date', 'version': '0.1.0'}), (
       'aktuell',

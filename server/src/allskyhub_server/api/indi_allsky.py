@@ -77,6 +77,7 @@ async def station_from(
         await ratelimit.hit(request.app.state.engine, f"connect:{device.id}", connect.PER_STATION)
     except ratelimit.RateLimitedError as exc:
         raise StationError(429, "too_often", retry_after=exc.retry_after) from None
+    await stations.lock(db, device)
     return device
 
 

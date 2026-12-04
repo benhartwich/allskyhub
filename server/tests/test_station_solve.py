@@ -241,3 +241,51 @@ async def test_two_stations_pair(app: FastAPI, client: httpx.AsyncClient) -> Non
     assert len(pairs) == 1
     assert pairs[0].high_km == pytest.approx(95.0, abs=2.0)
     assert pairs[0].low_km == pytest.approx(75.0, abs=2.0)
+
+
+async def test_a_put_during_a_solve_loses_nothing(app: FastAPI, client: httpx.AsyncClient) -> None:
+    """Roadmap N9: a PUT /station and the solve both read, change and write last_status;
+    under the station's row lock (stations.lock) neither change is lost."""
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    station_id, auth = await _station(app, client, NORDHEIM)
+
+    # The solve's write waits while a request holds the station.
+    async with maker() as db:
+        device = await db.get(Device, station_id)
+        assert device is not None
+        await stations.lock(db, device)
+        failed = asyncio.create_task(station_solve._failed_night(maker, station_id, AT))  # pyright: ignore[reportPrivateUsage]
+        await asyncio.sleep(0.3)
+        assert not failed.done()
+        status = dict(device.last_status or {})
+        status["settings"] = {**status["settings"], "elevation_m": 512}
+        device.last_status = status
+        await db.commit()
+    await failed
+    async with maker() as db:
+        device = await db.get(Device, station_id)
+        assert device is not None
+        assert device.last_status is not None
+        assert device.last_status["settings"]["elevation_m"] == 512  # the request's
+        assert device.last_status["solve"]["fails"]  # and the solve's
+
+    # And a PUT waits while the solve holds the station.
+    body = {"name": "S", "latitude": NORDHEIM[0], "longitude": NORDHEIM[1],
+            "elevation_m": 640, "width": W, "height": H}  # fmt: skip
+    async with maker() as db:
+        device = await db.get(Device, station_id, with_for_update=True)
+        assert device is not None
+        put = asyncio.create_task(client.put("/api/connect/v1/station", json=body, headers=auth))
+        await asyncio.sleep(0.3)
+        assert not put.done()
+        status = dict(device.last_status or {})
+        status["solve"] = {**status["solve"], "tries": 2}
+        device.last_status = status
+        await db.commit()
+    assert (await put).status_code == 200
+    async with maker() as db:
+        device = await db.get(Device, station_id)
+        assert device is not None
+        assert device.last_status is not None
+        assert device.last_status["settings"]["elevation_m"] == 640
+        assert device.last_status["solve"]["tries"] == 2

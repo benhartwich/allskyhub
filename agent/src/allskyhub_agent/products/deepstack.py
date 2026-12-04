@@ -42,6 +42,10 @@ MAX_SUN_DEG = -18.0
 MAX_CLOUD = 0.1
 MIN_FRAMES = 20
 MAX_WIDTH = 2048
+# A Zero 2 W has 512 MB: the stack's arrays (float32, 3 channels) take some 35 MB each at
+# 2048 px; below 1 GB of memory the width is smaller (allsky's review of #576).
+SMALL_MEMORY = 1024 * 1024 * 1024
+SMALL_WIDTH = 1440
 GRID = 4  # the lens is evaluated every GRID px, the maps are interpolated between
 CLIP_SIGMA = 2.5
 MIN_SIGMA = 2.0
@@ -166,6 +170,7 @@ def stack(
     folder: Path,
     place: Place,
     load: Callable[[Path, tuple[int, int]], F32 | None] = _load,
+    memory_total: int | None = None,
 ) -> U8 | None:
     """The stretched deep stack, None with fewer than MIN_FRAMES readable frames. Two
     passes over the files: keeping the turned frames would take hundreds of MB."""
@@ -176,7 +181,8 @@ def stack(
             fw, fh = im.size
     except OSError:
         return None
-    scale = min(1.0, MAX_WIDTH / fw)
+    width = SMALL_WIDTH if memory_total is not None and memory_total < SMALL_MEMORY else MAX_WIDTH
+    scale = min(1.0, width / fw)
     size = (round(fw * scale), round(fh * scale))
     ref = frames[len(frames) // 2].captured_at
     turn = _Turn(place.sol, place.lat, size, fw)
@@ -193,11 +199,20 @@ def stack(
         used += 1
     if used < MIN_FRAMES:
         return None
+    # Mean and spread in place of the sums: no further full-size arrays.
     n = np.maximum(count, 1.0)
-    mean = total / n
-    sigma = np.maximum(np.sqrt(np.maximum(squares / n - mean * mean, 0.0)), MIN_SIGMA)
+    del count
+    mean = total
+    mean /= n
+    sigma = squares
+    sigma /= n
+    sigma -= mean * mean
+    np.maximum(sigma, 0.0, out=sigma)
+    np.sqrt(sigma, out=sigma)
+    np.maximum(sigma, MIN_SIGMA, out=sigma)
+    del n
     # Pass 2: without what lies far from the mean (aircraft, satellites, meteors).
-    total[:] = 0.0
+    total = np.zeros((h, w, 3), np.float32)
     kept = np.zeros((h, w, 3), np.float32)
     for moved, valid in _warped(files, load, turn, ref):
         keep = valid * (np.abs(moved - mean) <= CLIP_SIGMA * sigma).astype(np.float32)

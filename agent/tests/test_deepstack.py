@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
+import pytest
 from PIL import Image
 
 from allskyhub_agent.products import deepstack as ds
@@ -101,3 +102,17 @@ def test_the_stars_stay_still_and_a_plane_drops_out(tmp_path: Path) -> None:
     assert float(np.median(row)) < float(np.median(near)) + 60
     # Below the horizon: black.
     assert int(out[0, 0].max()) == 0
+
+
+def test_less_memory_a_smaller_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """allsky's review of #576: below 1 GB of memory (a Zero 2 W) the stack is narrower."""
+    monkeypatch.setattr(ds, "SMALL_WIDTH", 300)
+    frames = [_frame(i) for i in range(20)]
+    for f in frames:
+        Image.fromarray(_render(f.captured_at)).save(tmp_path / f.name, quality=90)
+    small = ds.stack(frames, tmp_path, PLACE, memory_total=512 * 1024 * 1024)
+    big = ds.stack(frames, tmp_path, PLACE, memory_total=4 * 1024 * 1024 * 1024)
+    assert small is not None
+    assert big is not None
+    assert small.shape[1] == 300
+    assert big.shape[1] == W

@@ -170,7 +170,7 @@ class Product {
     pending: json['pending'] as bool,
   );
 
-  /// `keogram`, `startrails` or `timelapse`.
+  /// `keogram`, `startrails`, `timelapse`, `deepstack`, `panorama`, `starogram` …
   final String kind;
   final String name;
   final String contentType;
@@ -659,6 +659,23 @@ class HubClient {
     '/cameras/$cameraId/products/$nightId/$name',
     thumb ? {'variant': 'thumb'} : null,
   );
+
+  /// The full product's bytes, for sharing (roadmap R6/R7); the hub must have it already
+  /// (`ensureProduct`).
+  Future<Uint8List> productBytes(
+    String cameraId,
+    String nightId,
+    String name,
+  ) async {
+    final response = await _http.get(
+      productUrl(cameraId, nightId, name),
+      headers: authHeaders,
+    );
+    if (response.statusCode != 200) {
+      throw HubException(response.statusCode, response.reasonPhrase ?? 'error');
+    }
+    return response.bodyBytes;
+  }
 
   /// Make sure the hub has the full product: true when it is there, false while the hub
   /// fetches it from the camera (202). Never downloads the file itself.

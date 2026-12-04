@@ -71,6 +71,8 @@ _PRODUCT_SWITCHES = (
     "product_keogram",
     "product_startrails",
     "product_deepstack",
+    "product_panorama",
+    "product_starogram",
     "product_timelapse",
     "product_day_timelapse",
     "product_day_keogram",
@@ -218,6 +220,8 @@ class AgentSettings:
     product_startrails: bool = True
     product_timelapse: bool = True
     product_deepstack: bool = True  # SPEC §5.2 (roadmap R6)
+    product_panorama: bool = False  # SPEC §5.2 (roadmap R7)
+    product_starogram: bool = False  # SPEC §5.2 (roadmap R7)
     # Day products and the mini timelapse (roadmap L21, SPEC §5.2).
     product_day_timelapse: bool = True
     product_day_keogram: bool = False

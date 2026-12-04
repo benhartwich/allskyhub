@@ -21,6 +21,8 @@ from allskyhub_agent.core.sun import sun_elevation
 from allskyhub_agent.products.build import (
     DEEPSTACK,
     KEOGRAM,
+    PANORAMA,
+    STAROGRAM,
     STARTRAILS,
     TIMELAPSE,
     ProductConfig,
@@ -182,7 +184,10 @@ def test_full_night_products(tmp_path: Path) -> None:
 def test_missing_ffmpeg_skips_only_the_timelapse(tmp_path: Path) -> None:
     store, _ = _simulate_night(tmp_path)
     result = build_night(store, "20261006", ProductConfig(ffmpeg="no-such-ffmpeg"))
-    assert result.skipped == {TIMELAPSE: "ffmpeg not found", DEEPSTACK: "no orientation"}
+    assert result.skipped == {
+        TIMELAPSE: "ffmpeg not found", DEEPSTACK: "no orientation",
+        PANORAMA: "switched off", STAROGRAM: "switched off",
+    }  # fmt: skip
     assert set(result.built) == {KEOGRAM, STARTRAILS}
 
 
@@ -231,6 +236,7 @@ def test_products_switched_off(tmp_path: Path) -> None:
     assert result.built == [STARTRAILS]
     assert result.skipped == {
         KEOGRAM: "switched off", TIMELAPSE: "switched off", DEEPSTACK: "switched off",
+        PANORAMA: "switched off", STAROGRAM: "switched off",
     }  # fmt: skip
     assert not (tmp_path / "images" / "20261006" / KEOGRAM).exists()
 

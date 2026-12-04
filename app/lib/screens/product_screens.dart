@@ -1,8 +1,11 @@
-// Night products (SPEC §5.2): keogram, startrails, deep stack and timelapse of one night.
+// Night products (SPEC §5.2): keogram, startrails, deep stack, timelapse, panorama and
+// starogram of one night.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../api/hub_client.dart';
@@ -15,7 +18,33 @@ Map<String, String> get productTitles => {
   'day_timelapse': tr('Zeitraffer am Tag', 'Daytime timelapse'),
   'day_keogram': tr('Keogramm am Tag', 'Daytime keogram'),
   'deepstack': tr('Milchstraße (Tiefenstapel)', 'Milky Way (deep stack)'),
+  'panorama': tr('Panorama', 'Panorama'),
+  'starogram': tr('Sternspuren-Video', 'Star trails video'),
 };
+
+/// Hands a product to the phone's share sheet; replaced in tests.
+typedef ShareProduct =
+    Future<void> Function(
+      Uint8List bytes,
+      String filename,
+      String mimeType,
+      Rect? origin,
+    );
+
+Future<void> shareProduct(
+  Uint8List bytes,
+  String filename,
+  String mimeType,
+  Rect? origin,
+) async {
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [XFile.fromData(bytes, mimeType: mimeType, name: filename)],
+      fileNameOverrides: [filename],
+      sharePositionOrigin: origin,
+    ),
+  );
+}
 
 String formatSize(int bytes) {
   if (bytes >= 1024 * 1024) {
@@ -179,6 +208,58 @@ mixin _FetchesProduct<T extends StatefulWidget> on State<T> {
   ProductFetcher? _fetcher;
   bool ready = false;
   String? error;
+  bool sharing = false;
+
+  /// The share button for the app bar, once the hub has the file (roadmap R7).
+  Widget shareButton(
+    HubClient client,
+    String cameraId,
+    String nightId,
+    Product product,
+    ShareProduct share,
+  ) => Builder(
+    builder: (context) => IconButton(
+      key: const Key('share-product'),
+      tooltip: tr('Teilen', 'Share'),
+      icon: sharing
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.share),
+      onPressed: !ready || sharing
+          ? null
+          : () async {
+              final box = context.findRenderObject() as RenderBox?;
+              final origin = box == null
+                  ? null
+                  : box.localToGlobal(Offset.zero) & box.size;
+              final messenger = ScaffoldMessenger.of(context);
+              setState(() => sharing = true);
+              try {
+                final bytes = await client.productBytes(
+                  cameraId,
+                  nightId,
+                  product.name,
+                );
+                final name =
+                    '${product.kind}-$nightId.${product.name.split('.').last}';
+                await share(bytes, name, product.contentType, origin);
+              } on Exception {
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      tr('Teilen hat nicht geklappt.', 'Sharing did not work.'),
+                    ),
+                  ),
+                );
+              } finally {
+                if (mounted) setState(() => sharing = false);
+              }
+            },
+    ),
+  );
 
   Future<void> fetch(
     HubClient client,
@@ -261,12 +342,14 @@ class ProductImageScreen extends StatefulWidget {
     required this.cameraId,
     required this.nightId,
     required this.product,
+    this.share = shareProduct,
   });
 
   final HubClient client;
   final String cameraId;
   final String nightId;
   final Product product;
+  final ShareProduct share;
 
   @override
   State<ProductImageScreen> createState() => _ProductImageScreenState();
@@ -287,6 +370,15 @@ class _ProductImageScreenState extends State<ProductImageScreen>
       backgroundColor: Colors.black,
       foregroundColor: Colors.white,
       title: Text(productTitles[widget.product.kind] ?? widget.product.kind),
+      actions: [
+        shareButton(
+          widget.client,
+          widget.cameraId,
+          widget.nightId,
+          widget.product,
+          widget.share,
+        ),
+      ],
     ),
     body: !ready
         ? waiting(widget.product)
@@ -303,6 +395,13 @@ class _ProductImageScreenState extends State<ProductImageScreen>
                     .toString(),
                 headers: widget.client.authHeaders,
                 fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => Text(
+                  tr(
+                    'Das Bild konnte nicht geladen werden.',
+                    'The image could not be loaded.',
+                  ),
+                  style: const TextStyle(color: Colors.white70),
+                ),
               ),
             ),
           ),
@@ -316,12 +415,14 @@ class TimelapseScreen extends StatefulWidget {
     required this.cameraId,
     required this.nightId,
     required this.product,
+    this.share = shareProduct,
   });
 
   final HubClient client;
   final String cameraId;
   final String nightId;
   final Product product;
+  final ShareProduct share;
 
   @override
   State<TimelapseScreen> createState() => _TimelapseScreenState();
@@ -383,7 +484,16 @@ class _TimelapseScreenState extends State<TimelapseScreen>
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(tr('Zeitraffer', 'Timelapse')),
+        title: Text(productTitles[widget.product.kind] ?? widget.product.kind),
+        actions: [
+          shareButton(
+            widget.client,
+            widget.cameraId,
+            widget.nightId,
+            widget.product,
+            widget.share,
+          ),
+        ],
       ),
       body: !playing || error != null
           ? (error == null && ready

@@ -133,6 +133,51 @@ void main() {
     expect(nightSubtitle(productsOnly), '3 Produkte');
   });
 
+  testWidgets('a product the hub has can be shared (roadmap R7)', (
+    tester,
+  ) async {
+    final shared = <(int, String, String)>[];
+    final client = HubClient(
+      baseUrl: 'https://hub.example',
+      token: 'tok',
+      httpClient: MockClient((request) async {
+        expect(request.url.path, endsWith('/products/20261006/deepstack.jpg'));
+        return http.Response.bytes([1, 2, 3], 200);
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProductImageScreen(
+          client: client,
+          cameraId: 'cam',
+          nightId: '20261006',
+          product: Product(
+            kind: 'deepstack',
+            name: 'deepstack.jpg',
+            contentType: 'image/jpeg',
+            size: 3,
+            hasFull: true,
+            hasThumb: true,
+            pending: false,
+          ),
+          share: (bytes, name, mime, origin) async =>
+              shared.add((bytes.length, name, mime)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Milchstraße (Tiefenstapel)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('share-product')));
+    await tester.pump();
+    await tester.pump();
+    expect(shared, [(3, 'deepstack-20261006.jpg', 'image/jpeg')]);
+  });
+
+  test('the R7 videos have titles', () {
+    expect(productTitles['panorama'], 'Panorama');
+    expect(productTitles['starogram'], 'Sternspuren-Video');
+  });
+
   testWidgets(
     'night with only products shows the strip; video waits for the camera',
     (tester) async {

@@ -54,6 +54,7 @@ from allskyhub_agent.detect.labels import Labels
 from allskyhub_agent.detect.nlc import NlcDetector
 from allskyhub_agent.detect.sky import Mask, Points, Rgb, SkyConfig, SkyMeter
 from allskyhub_agent.detect.trail import label_for as trail_label
+from allskyhub_agent.detect.transparency import Photometry
 from allskyhub_agent.discovery import Announcer, host_name, local_ipv4
 from allskyhub_agent.hub.identity import DEFAULT_KEY_PATH, DeviceIdentity
 from allskyhub_agent.hub.pairing import PairingState
@@ -1263,6 +1264,23 @@ def main(argv: list[str] | None = None) -> int:
         return (cells, mode) if cells is not None else None
 
     sky_meter.set_brightness(map_brightness)
+    photometry = Photometry(
+        Path(args.data) / "calibration" / "photometry.json", f"{profile.id}/{profile.camera}"
+    )
+
+    def map_transparency(
+        frame: FrameInfo, gray: Rgb, sky: Mask, cloud: float | None
+    ) -> tuple[list[float | None], float | None] | None:
+        """SPEC §6.3 `transparency_map` (roadmap L26): as `cloud_map`, with an orientation
+        and a trusted clock, once the camera has a photometric reference."""
+        sol = orienter.solution
+        if sol is None or not trusted():
+            return None
+        return photometry.measure(sol, gray, sky, frame.captured_at, frame.night_id,
+                                  frame.exposure_us, frame.gain, frame.sun_elevation, cloud,
+                                  here.lat, here.lon)  # fmt: skip
+
+    sky_meter.set_transparency(map_transparency)
 
     def moon_pixel(at: datetime, width: int, height: int) -> tuple[float, float] | None:
         """SPEC §4.13: where the moon stands in a frame of this size, from the orientation

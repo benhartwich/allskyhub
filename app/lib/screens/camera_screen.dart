@@ -12,6 +12,7 @@ import '../platform/location.dart';
 import '../platform/sky_widget.dart';
 import 'camera_settings_screen.dart';
 import 'camera_status.dart';
+import 'home_assistant_screen.dart';
 import 'late_fireball_screens.dart';
 import 'manage_screens.dart';
 import 'measurements_screen.dart';
@@ -482,6 +483,17 @@ class _CameraScreenState extends State<CameraScreen> {
                     label: Text(tr('Als Widget', 'As widget')),
                     onPressed: _showAsWidget,
                   ),
+                OutlinedButton.icon(
+                  key: const Key('open-home-assistant'),
+                  icon: const Icon(Icons.home_outlined),
+                  label: const Text('Home Assistant'),
+                  onPressed: () => _open(
+                    () => HomeAssistantScreen(
+                      client: widget.client,
+                      camera: _camera,
+                    ),
+                  ),
+                ),
                 OutlinedButton.icon(
                   key: const Key('open-exports'),
                   icon: const Icon(Icons.download_outlined),

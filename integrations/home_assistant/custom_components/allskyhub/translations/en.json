@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "allskyhub",
+        "description": "Create the key in the allskyhub app: open the camera and choose “Home Assistant”.",
+        "data": {
+          "hub": "Hub",
+          "key": "Key"
+        },
+        "data_description": {
+          "hub": "The hub's address, usually https://allskyhub.org",
+          "key": "Read-only key from the app"
+        }
+      },
+      "reauth_confirm": {
+        "title": "allskyhub",
+        "description": "The key is no longer valid. Create a new one in the app and enter it here.",
+        "data": {
+          "key": "Key"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The hub does not know this key.",
+      "cannot_connect": "Cannot reach the hub."
+    },
+    "abort": {
+      "already_configured": "This camera is already set up.",
+      "reauth_successful": "The new key works.",
+      "wrong_camera": "The key belongs to another camera. Create the key for this camera in the app."
+    }
+  },
+  "entity": {
+    "camera": {
+      "live": {
+        "name": "Live image"
+      },
+      "keogram": {
+        "name": "Keogram"
+      },
+      "startrails": {
+        "name": "Star trails"
+      }
+    },
+    "sensor": {
+      "cloud_cover": {
+        "name": "Cloud cover"
+      },
+      "sqm_mag": {
+        "name": "Sky brightness"
+      },
+      "stars": {
+        "name": "Stars"
+      },
+      "transparency": {
+        "name": "Transparency (dimming)"
+      }
+    },
+    "binary_sensor": {
+      "online": {
+        "name": "Connected"
+      },
+      "rain": {
+        "name": "Rain on the dome"
+      },
+      "safe": {
+        "name": "Safety monitor"
+      }
+    }
+  }
+}

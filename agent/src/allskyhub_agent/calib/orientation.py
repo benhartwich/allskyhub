@@ -65,6 +65,13 @@ def read_orientation(path: Path) -> tuple[Solution, datetime] | None:
     return sol, at
 
 
+def deltas(new: Solution, kept: Solution) -> tuple[float, float, float]:
+    """How far one fit lies from another: turn and tilt in degrees, the centre in px."""
+    turn = abs((new.rot - kept.rot + 180.0) % 360.0 - 180.0)
+    tilt = max(abs(new.tilt_east - kept.tilt_east), abs(new.tilt_north - kept.tilt_north))
+    return turn, tilt, float(np.hypot(new.cx - kept.cx, new.cy - kept.cy))
+
+
 class Orienter:
     def __init__(
         self,
@@ -231,9 +238,7 @@ class Orienter:
         cfg = self._cfg
         if (new.width, new.height) != (kept.width, kept.height) or new.flip != kept.flip:
             return True
-        turn = abs((new.rot - kept.rot + 180.0) % 360.0 - 180.0)
-        tilt = max(abs(new.tilt_east - kept.tilt_east), abs(new.tilt_north - kept.tilt_north))
-        shift = float(np.hypot(new.cx - kept.cx, new.cy - kept.cy))
+        turn, tilt, shift = deltas(new, kept)
         return (
             turn > cfg.moved_deg
             or tilt > cfg.moved_deg
@@ -259,6 +264,13 @@ class Orienter:
             return
         tonight, pairs = found
         self._collected = night
+        turn, tilt, shift = deltas(tonight, kept)
+        # The scatter of one night's own fit against the kept one (allsky's review of #569):
+        # if a normal night trips `moved`, the thresholds or the test need to change.
+        log.info(
+            "lens refit night %s: %d stars, %.3f° rms, turn %.3f°, tilt %.3f°, centre %.1f px",
+            night, tonight.stars, tonight.rms_deg, turn, tilt, shift,
+        )  # fmt: skip
         if self.moved(tonight, kept):
             # Moved: tonight's own fit is the orientation, the refit starts from it.
             log.info("lens refit: the camera moved, starting again from night %s", night)

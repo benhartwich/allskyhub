@@ -19,7 +19,9 @@ from allskyhub_agent.web.server import SystemPage, WebServer
 def test_memory_load_model(tmp_path: Path) -> None:
     mem = tmp_path / "meminfo"
     mem.write_text("MemTotal:  8000000 kB\nMemFree:  100 kB\nMemAvailable:  6000000 kB\n")
-    assert system.memory(mem) == {"total": 8_192_000_000, "available": 6_144_000_000}
+    # Without swap lines (or no swap): 0.
+    assert system.memory(mem) == {"total": 8_192_000_000, "available": 6_144_000_000,
+                                  "swap_total": 0, "swap_used": 0}  # fmt: skip
     assert system.memory(tmp_path / "missing") is None
     load = tmp_path / "loadavg"
     load.write_text("0.97 1.06 1.01 2/312 591167\n")
@@ -141,3 +143,22 @@ def test_system_facts_read_hourly() -> None:
     now[0] = 3600.0
     assert facts.current()["kernel"] == "k2"
     assert len(reads) == 2
+
+
+def test_swap_and_when_it_slows_the_camera(tmp_path: Path) -> None:
+    """allsky-modules#445: a 2 GB Pi 4 swapped over the timelapse; capture slowed down."""
+    mem = tmp_path / "meminfo"
+    mem.write_text("MemTotal: 2000000 kB\nMemAvailable: 200000 kB\n"
+                   "SwapTotal: 512000 kB\nSwapFree: 312000 kB\n")  # fmt: skip
+    found = system.memory(mem)
+    assert found is not None
+    assert found == {"total": 2_048_000_000, "available": 204_800_000,
+                     "swap_total": 524_288_000, "swap_used": 204_800_000}  # fmt: skip
+    assert system.swapping(found)
+    # Much in swap, but memory free again (a burst long ago): no hint.
+    assert not system.swapping(found | {"available": 1_000_000_000})
+    # Little memory, little swap: no hint either.
+    assert not system.swapping(found | {"swap_used": 50 * 1024 * 1024})
+    assert not system.swapping(None)
+    # An older dict without the swap keys.
+    assert not system.swapping({"total": 1, "available": 0})

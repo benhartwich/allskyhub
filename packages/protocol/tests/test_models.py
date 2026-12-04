@@ -604,3 +604,20 @@ def test_status_system_is_optional_and_never_refused() -> None:
     assert "b" not in odd.system.packages
     assert len(odd.system.packages) == SYSTEM_PACKAGES_MAX
     assert "openssl" in SYSTEM_PACKAGES
+
+
+def test_status_memory_is_optional_and_never_refused() -> None:
+    """SPEC §6.3 `memory`: old agents send none; an odd value is dropped."""
+    base: dict[str, Any] = {
+        "mode": "night", "exposure_us": 1, "gain": 0.0, "mean": 0.1, "uptime_s": 1,
+        "time_trusted": True,
+    }  # fmt: skip
+    assert Status.model_validate(base).memory is None
+    status = Status.model_validate(
+        {**base, "memory": {"total": 2_000_000_000, "available": 300_000_000,
+                            "swap_total": 512_000_000, "swap_used": 100_000_000}}
+    )  # fmt: skip
+    assert status.memory is not None
+    assert status.memory.swap_used == 100_000_000
+    assert Status.model_validate({**base, "memory": {"total": -1}}).memory is None
+    assert Status.model_validate({**base, "memory": "x"}).memory is None

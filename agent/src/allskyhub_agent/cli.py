@@ -138,6 +138,7 @@ from allskyhub_protocol import (
     EventLabel,
     Flat,
     FrameInfo,
+    MemoryInfo,
     Mode,
     Observatory,
     SetSettingsArgs,
@@ -876,6 +877,7 @@ def main(argv: list[str] | None = None) -> int:
                 checks=status_checks(),
                 waiting=waiting,
                 system=SystemInfo.model_validate(status_system.current()),
+                memory=MemoryInfo.model_validate(mem) if (mem := system.memory()) else None,
             )
 
         def status_checks() -> list[CheckItem] | None:

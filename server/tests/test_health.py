@@ -249,3 +249,24 @@ def test_waiting_says_why_and_what_to_do() -> None:
     assert health.waiting(broken) == ("camera", "no camera found")
     assert health.waiting(_device()) is None
     assert health.waiting(_device(last_status={"waiting": {"reason": "other"}})) is None
+
+
+def test_a_camera_that_swaps() -> None:
+    """SPEC §6.3 `memory` (allsky-modules#445): much swapped out and little memory left."""
+    mb = 1024 * 1024
+
+    def memory(**values: int) -> list[str]:
+        status = {"time_trusted": True,
+                  "memory": {"total": 2048 * mb, "available": 200 * mb, "swap_total": 512 * mb,
+                             "swap_used": 300 * mb} | values}  # fmt: skip
+        return [p.key for p in health.check(_device(last_status=status), True, NOW)]
+
+    assert memory() == ["swapping"]
+    problems = health.check(_device(last_status={"time_trusted": True, "memory": {
+        "total": 2048 * mb, "available": 200 * mb, "swap_total": 512 * mb,
+        "swap_used": 300 * mb}}), True, NOW)  # fmt: skip
+    assert problems[0].text.startswith("Die Kamera lagert Speicher aus")
+    assert memory(available=1000 * mb) == []  # swap left over from a burst, memory free
+    assert memory(swap_used=50 * mb) == []
+    assert health.swapping(None) is False
+    assert health.swapping({"total": 1}) is False  # an older or broken value

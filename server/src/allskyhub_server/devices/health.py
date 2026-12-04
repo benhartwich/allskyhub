@@ -57,6 +57,24 @@ def _when(value: object) -> dt.datetime | None:
         return None
 
 
+# SPEC §6.3 `memory`: swapping noticeably, much in swap and little memory left (both: swap
+# a burst filled may stay used for days while memory is free again).
+SWAP_USED_MIN = 100 * 1024 * 1024
+AVAILABLE_LOW = 0.15
+
+
+def swapping(memory: object) -> bool:
+    if not isinstance(memory, dict):
+        return False
+    m = cast(dict[str, Any], memory)
+    total, available, used = m.get("total"), m.get("available"), m.get("swap_used")
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (total, available, used)):
+        return False
+    return cast(int, used) > SWAP_USED_MIN and cast(int, available) < AVAILABLE_LOW * cast(
+        int, total
+    )
+
+
 def reboot_required(device: Device) -> bool:
     """SPEC §6.3, §8 ``reboot_required``: system updates wait for the camera's reboot,
     which it does by day on its own."""
@@ -218,6 +236,18 @@ def check(device: Device, online: bool, now: dt.datetime) -> list[Problem]:
             )
         )
 
+    if swapping(status.get("memory")):
+        # SPEC §6.3 `memory` (allsky-modules#445): capture and saving slow down.
+        problems.append(
+            Problem(
+                "swapping",
+                "warn",
+                tr(
+                    "Die Kamera lagert Speicher aus – das bremst Aufnahme und Speichern.",
+                    "The camera is swapping memory, which slows down capture and saving.",
+                ),
+            )
+        )
     disk = status.get("disk_free_pct")
     if isinstance(disk, int | float) and disk < DISK_WARN:
         level = "error" if disk < DISK_ERROR else "warn"

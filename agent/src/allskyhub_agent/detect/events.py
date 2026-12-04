@@ -43,6 +43,8 @@ from allskyhub_agent.detect.meteor import (
 )
 from allskyhub_agent.detect.nlc import NlcDetector, NlcUpdate
 from allskyhub_agent.detect.sky import SkyMeter
+from allskyhub_agent.detect.transient import CROP_PX as TRANSIENT_CROP_PX
+from allskyhub_agent.detect.transient import TransientUpdate
 from allskyhub_agent.process.skymask import SkyMask
 from allskyhub_agent.store.images import THUMB_WIDTH, ImageStore
 from allskyhub_protocol import (
@@ -391,6 +393,63 @@ class EventStore:
         b = update.episode.best
         return self._save_episode(EventKind.NLC, update, {"blue": b.blue},
                                   b.direction_deg, b.x, b.y)  # fmt: skip
+
+    def save_transient(self, update: TransientUpdate, frames_dir: Path) -> Event:
+        """Store or update a new point of light (SPEC §6.4 Transients): same id while it
+        is seen, the picture a 300 px crop around its brightest sighting."""
+        t = update.track
+        frame, best = t.best
+        first = t.hits[0][0]
+        with self._lock:
+            if t.event_id is None:
+                t.event_id = self._new_id(EventKind.TRANSIENT, first)
+            eid = t.event_id
+            window: Window | None = None
+            if update.picture_changed or t.image_rev == 0:
+                window = self._save_point(
+                    frames_dir / frame.name, best.x, best.y, first.night_id, eid
+                )
+                if window is not None:
+                    t.image_rev += 1
+                    t.picture_frame = frame.name
+                    t.window = window
+            mags = sorted(c.mag for _, c in t.hits)
+            event = Event(
+                id=eid,
+                night_id=first.night_id,
+                kind=EventKind.TRANSIENT,
+                start=first.captured_at,
+                end=t.last,
+                confidence=round(min(1.0, 0.5 + len(t.hits) / 40.0), 2),
+                has_image=t.image_rev > 0,
+                data={
+                    "ra_deg": round(t.ra, 3),
+                    "dec_deg": round(t.dec, 3),
+                    "mag": mags[len(mags) // 2],
+                    "frames": len(t.hits),
+                    "ongoing": t.ongoing,
+                    "image_rev": t.image_rev,
+                    **self._position(frame, float(best.x), float(best.y)),
+                    **(original(t.picture_frame, t.window) if t.picture_frame else {}),
+                },
+            )
+            self._append(event)
+        return event
+
+    def _save_point(self, path: Path, x: int, y: int, night: str, eid: str) -> Window | None:
+        """A TRANSIENT_CROP_PX square around a point as the event's picture."""
+        try:
+            with PILImage.open(path) as im:
+                rgb = im.convert("RGB")
+        except OSError:
+            log.warning("%s: frame %s unreadable", eid, path)
+            return None
+        side = TRANSIENT_CROP_PX
+        left = int(min(max(0, x - side // 2), max(0, rgb.width - side)))
+        top = int(min(max(0, y - side // 2), max(0, rgb.height - side)))
+        right, bottom = min(rgb.width, left + side), min(rgb.height, top + side)
+        self._write_pictures(rgb.crop((left, top, right, bottom)), night, eid)
+        return left, top, right - left, bottom - top
 
     def _save_episode(
         self,

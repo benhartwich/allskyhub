@@ -51,4 +51,5 @@ def enabled(s: AgentSettings) -> dict[str, bool]:
         "aurora": s.detect_aurora != "off",
         "lightning": s.detect_lightning != "off",
         "nlc": s.detect_nlc != "off",
+        "transient": s.detect_transient != "off",
     }

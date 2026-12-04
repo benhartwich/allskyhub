@@ -528,6 +528,7 @@ class EventKind(StrEnum):
     LIGHTNING = "lightning"
     AURORA = "aurora"
     NLC = "nlc"
+    TRANSIENT = "transient"  # SPEC §6.4 Transients (roadmap L27)
     SATELLITE = "satellite"
     CLOUDS = "clouds"
     SKY_QUALITY = "sky_quality"

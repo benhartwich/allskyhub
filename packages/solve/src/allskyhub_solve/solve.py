@@ -42,6 +42,7 @@ DATA = Path(__file__).parent / "data"
 CATALOGUE = DATA / "bright_stars.json"
 STARS_MAG4 = DATA / "stars_mag4.json"
 STARS_MAG5 = DATA / "stars_mag5.json"
+STARS_MAG7 = DATA / "stars_mag7.json"  # SPEC §6.4 Transients: the veto
 MAX_TILT = 20.0  # degrees the camera's axis may lean
 
 

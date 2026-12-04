@@ -54,6 +54,8 @@ from allskyhub_agent.detect.labels import Labels
 from allskyhub_agent.detect.nlc import NlcDetector
 from allskyhub_agent.detect.sky import Mask, Points, Rgb, SkyConfig, SkyMeter
 from allskyhub_agent.detect.trail import label_for as trail_label
+from allskyhub_agent.detect.transient import MAX_SUN_DEG as TRANSIENT_MAX_SUN
+from allskyhub_agent.detect.transient import TransientDetector
 from allskyhub_agent.detect.transparency import Photometry
 from allskyhub_agent.discovery import Announcer, host_name, local_ipv4
 from allskyhub_agent.hub.identity import DEFAULT_KEY_PATH, DeviceIdentity
@@ -1478,6 +1480,30 @@ def main(argv: list[str] | None = None) -> int:
         )
         nina.start()
         observatory[0] = lambda: nina.latest
+    if tuned.detect_transient != "off":
+        transients = TransientDetector(tuned.detect_transient)
+
+        def check_transient(
+            frame: FrameInfo, gray: Rgb | None, sky: Mask, xs: Points | None, ys: Points | None
+        ) -> None:
+            """SPEC §6.4 Transients: with an orientation, the photometric reference of
+            `transparency_map`, a trusted clock and the sun at or below -15°."""
+            sol, ref = orienter.solution, photometry.reference
+            found = None
+            if (
+                gray is not None and xs is not None and ys is not None
+                and sol is not None and ref is not None and trusted()
+                and frame.sun_elevation <= TRANSIENT_MAX_SUN
+            ):  # fmt: skip
+                found = transients.candidates(frame, gray, sky, xs, ys, sol, ref,
+                                              here.lat, here.lon, photometry.srgb)  # fmt: skip
+            for update in transients.feed(frame, found):
+                event = event_store.save_transient(update, store.night_dir(frame.night_id))
+                log.info("transient %s: mag %s, %d frame(s)", event.id, event.data.get("mag"),
+                         len(update.track.hits))  # fmt: skip
+                event_out(event)
+
+        sky_meter.set_transient(check_transient)
     detect = DetectionWorker(
         store,
         on_event=event_out,

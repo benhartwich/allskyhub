@@ -42,7 +42,9 @@ def test_detector_levels_are_settings() -> None:
     assert check(schema, {"detect_meteor": "loud"}) == ["detect_meteor"]
     s = AgentSettings().with_values({"detect_meteor": "high", "detect_nlc": "off"})
     assert (s.detect_meteor, s.detect_nlc, s.detect_aurora) == ("high", "off", "normal")
-    assert tuning.enabled(s) == {"meteor": True, "aurora": True, "lightning": True, "nlc": False}
+    assert tuning.enabled(s) == {
+        "meteor": True, "aurora": True, "lightning": True, "nlc": False, "transient": True,
+    }  # fmt: skip
 
 
 def test_detector_settings_survive_a_restart(tmp_path: Path) -> None:

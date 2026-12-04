@@ -48,6 +48,11 @@ TransparencyMapper = Callable[
     [FrameInfo, npt.NDArray[np.uint8], Mask, float | None],
     tuple[list[float | None], float | None] | None,
 ]
+# (frame, gray image without any flat or None by day, sky mask, star xs, star ys) -> None:
+# the new points of light (SPEC §6.4 Transients) see every measured frame.
+TransientHook = Callable[
+    [FrameInfo, npt.NDArray[np.uint8] | None, Mask, Points | None, Points | None], None
+]
 BrightnessMapper = Callable[
     [FrameInfo, npt.NDArray[np.uint8], npt.NDArray[np.uint8], Mask, Points, Points, float],
     tuple[list[float | None], Literal["twilight", "geometry"]] | None,
@@ -147,6 +152,7 @@ class SkyMeter:
         self._day: DayClouds | None = None
         self._brightness: BrightnessMapper | None = None
         self._transparency: TransparencyMapper | None = None
+        self._transient: TransientHook | None = None
         # SPEC §4.10: the sky values are measured without the night flat.
         self.undo: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]] | None = None
         # ... and `sqm_mag` without any flat: its zero point was calibrated without one.
@@ -163,6 +169,10 @@ class SkyMeter:
     def set_transparency(self, transparency: TransparencyMapper) -> None:
         """Extinction per sky cell (SPEC §6.3 `transparency_map`, roadmap L26)."""
         self._transparency = transparency
+
+    def set_transient(self, transient: TransientHook) -> None:
+        """New points of light among the stars (SPEC §6.4 Transients, roadmap L27)."""
+        self._transient = transient
 
     def set_day_clouds(self, day: DayClouds) -> None:
         """Cloud cover by day (SPEC §6.3 `cloud_cover`, roadmap L22), needs an orientation."""
@@ -210,6 +220,7 @@ class SkyMeter:
         hfr: float | None = None
         brightness: tuple[list[float | None], Literal["twilight", "geometry"]] | None = None
         transparency: tuple[list[float | None], float | None] | None = None
+        night_stars: tuple[npt.NDArray[np.uint8], Points, Points] | None = None
         if sun <= cfg.night_sun_deg:
             xs, ys = star_points(gray, mask, cfg.star_threshold)
             stars = count_stars(xs, ys)
@@ -227,6 +238,7 @@ class SkyMeter:
                 if raw.ndim == 3
                 else raw
             )
+            night_stars = (plain, xs, ys)
             if cloud_map is not None and self._transparency is not None:
                 # SPEC §6.3: null whenever `cloud_map` is; photometry without any flat.
                 transparency = self._transparency(frame, plain, mask, cloud)
@@ -253,4 +265,9 @@ class SkyMeter:
         )
         with self._lock:
             self._latest = m
+        if self._transient is not None:
+            if night_stars is not None:
+                self._transient(frame, night_stars[0], mask, night_stars[1], night_stars[2])
+            else:
+                self._transient(frame, None, mask, None, None)
         return m

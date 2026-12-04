@@ -95,6 +95,41 @@ def _offsets(radius: float) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]]
     return xs[keep], ys[keep]
 
 
+class Aperture:
+    """Aperture photometry on one frame (SPEC §6.3 `transparency_map`): linear values, the
+    aperture scaled with the width, the background ring and the 4 px search."""
+
+    def __init__(self, gray: Gray, srgb: bool = False) -> None:
+        h, w = gray.shape
+        self.gray = gray
+        # Linear, in 8-bit units like the encoded values (a linear camera's stay as they are).
+        self.img = to_linear(gray, srgb).astype(np.float64) * 255.0
+        self.ap_x, self.ap_y = _offsets(APERTURE_PX * w / REFERENCE_WIDTH)
+        rx, ry = _offsets(RING_PX[1])
+        inner = rx * rx + ry * ry >= RING_PX[0] * RING_PX[0]
+        self.rx, self.ry = rx[inner], ry[inner]
+        self.margin = int(RING_PX[1]) + SEARCH_PX + 1
+        self.size = (w, h)
+
+    def inside(self, x: int, y: int) -> bool:
+        w, h = self.size
+        return self.margin <= x < w - self.margin and self.margin <= y < h - self.margin
+
+    def flux(self, x: int, y: int) -> float | None:
+        """The background-subtracted flux around the brightest pixel within 4 px of (x, y);
+        None near the edge or when clipped (it would read too faint)."""
+        if not self.inside(x, y):
+            return None
+        img = self.img
+        box = img[y - SEARCH_PX : y + SEARCH_PX + 1, x - SEARCH_PX : x + SEARCH_PX + 1]
+        dy, dx = divmod(int(np.argmax(box)), box.shape[1])
+        cx, cy = x - SEARCH_PX + dx, y - SEARCH_PX + dy
+        if int(self.gray[cy + self.ap_y, cx + self.ap_x].max()) >= SATURATED:
+            return None
+        background = float(np.median(img[cy + self.ry, cx + self.rx]))
+        return float((img[cy + self.ap_y, cx + self.ap_x] - background).sum())
+
+
 def measure_stars(
     sol: Solution,
     gray: Gray,
@@ -108,7 +143,7 @@ def measure_stars(
 ) -> list[Star]:
     """The catalogue stars to mag 5 inside the cells and the sky mask, measured on linear
     values (``srgb``: the frame is sRGB-encoded, libcamera)."""
-    h, w = gray.shape
+    w = gray.shape[1]
     scale = w / sol.width if sol.width else 1.0
     mid = at + timedelta(microseconds=exposure_us / 2)
     ra, dec, mag = _stars()
@@ -117,28 +152,18 @@ def measure_stars(
     alt, az, mag = alt[up], az[up], mag[up]
     px, py = sol.project(alt, az)
     px, py = px * scale, py * scale
-    ap_x, ap_y = _offsets(APERTURE_PX * w / REFERENCE_WIDTH)
-    rx, ry = _offsets(RING_PX[1])
-    inner = rx * rx + ry * ry >= RING_PX[0] * RING_PX[0]
-    rx, ry = rx[inner], ry[inner]
-    margin = int(RING_PX[1]) + SEARCH_PX + 1
-    # Linear, in 8-bit units like the encoded values (a linear camera's stay as they are).
-    img = to_linear(gray, srgb).astype(np.float64) * 255.0
+    ap = Aperture(gray, srgb)
     out: list[Star] = []
     for i in range(alt.size):
         x, y = round(float(px[i])), round(float(py[i]))
-        if not (margin <= x < w - margin and margin <= y < h - margin) or not sky[y, x]:
+        if not ap.inside(x, y) or not sky[y, x]:
             continue
         cell = cell_of(float(alt[i]), float(az[i]))
         if cell is None:
             continue
-        box = img[y - SEARCH_PX : y + SEARCH_PX + 1, x - SEARCH_PX : x + SEARCH_PX + 1]
-        dy, dx = divmod(int(np.argmax(box)), box.shape[1])
-        cx, cy = x - SEARCH_PX + dx, y - SEARCH_PX + dy
-        if int(gray[cy + ap_y, cx + ap_x].max()) >= SATURATED:
+        flux = ap.flux(x, y)
+        if flux is None:
             continue  # clipped: too faint on clear nights
-        background = float(np.median(img[cy + ry, cx + rx]))
-        flux = float((img[cy + ap_y, cx + ap_x] - background).sum())
         out.append(
             Star(cell, cell // SECTORS, float(mag[i]), instrumental(flux, exposure_us, gain))
         )
@@ -220,6 +245,10 @@ class Photometry:
     @property
     def reference(self) -> Fit | None:
         return self._ref
+
+    @property
+    def srgb(self) -> bool:
+        return self._srgb
 
     def _load(self) -> None:
         try:

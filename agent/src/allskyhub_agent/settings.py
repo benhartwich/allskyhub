@@ -234,6 +234,8 @@ class AgentSettings:
     safe_cloud_max: int = 30  # %
     safe_hold_min: int = 10
     nina_url: str = ""  # N.I.N.A.'s Advanced API, e.g. http://192.168.1.30:1888; "" = off
+    # An Alpaca telescope whose position the hub draws (SPEC §7.5, roadmap R5); "" = off.
+    telescope_alpaca_url: str = ""
     # The owner's ADS-B receiver's aircraft.json (SPEC §7.8, roadmap H3); "" = off.
     adsb_url: str = ""
     # MQTT for home automation (SPEC §7.7, roadmap L23); "" = off.
@@ -335,7 +337,7 @@ class AgentSettings:
         later.update({k: d[k] for k, ok in _CHOICES.items() if d.get(k) in ok})
         if "night_wb" not in later and ("wb_r" in later or "wb_b" in later):
             later["night_wb"] = "fixed"  # SPEC §4.11: the owner's own white balance stays
-        for k in ("nina_url", "adsb_url"):
+        for k in ("nina_url", "adsb_url", "telescope_alpaca_url"):
             if isinstance(d.get(k), str):
                 later[k] = d[k]
         names = d.get("local_hostnames")
@@ -399,7 +401,7 @@ class AgentSettings:
         if values.get("timelapse_quality") in TIMELAPSE_CRF:
             extra["timelapse_quality"] = values["timelapse_quality"]
         extra.update({k: values[k] for k, ok in _CHOICES.items() if values.get(k) in ok})
-        for k in ("nina_url", "adsb_url"):
+        for k in ("nina_url", "adsb_url", "telescope_alpaca_url"):
             if isinstance(values.get(k), str) and valid_http_url(values[k]):
                 extra[k] = values[k].strip()
         for k in _MQTT_STRINGS:

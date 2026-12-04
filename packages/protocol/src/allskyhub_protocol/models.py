@@ -309,6 +309,17 @@ class ObservatoryImage(BaseModel):
     stars: int | None = Field(default=None, ge=0)
 
 
+class ObservatoryMount(BaseModel):
+    """Where the telescope points (SPEC §6.3, roadmap R5): right ascension and declination
+    as the mount reports them (normally of date), `at` when the agent read them."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    ra_deg: float = Field(ge=0, lt=360)
+    dec_deg: float = Field(ge=-90, le=90)
+    at: AwareDatetime
+
+
 class Observatory(BaseModel):
     """What the telescope next to the camera does, relayed from N.I.N.A. (SPEC §6.3, C15).
     Metadata only, never images."""
@@ -322,6 +333,9 @@ class Observatory(BaseModel):
     sequence: ObservatorySequence | None = None
     last_image: ObservatoryImage | None = None
     safe: bool | None = None
+    mount: ObservatoryMount | None = (
+        None  # R5; null when unknown or parked, missing from old agents
+    )
 
 
 class AdsbStatus(BaseModel):

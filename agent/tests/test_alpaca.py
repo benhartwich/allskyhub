@@ -253,6 +253,103 @@ def test_nina_parsing() -> None:
     assert last_light("nonsense", UTC) == (None, None)
 
 
+MOUNT = {"Connected": True, "AtPark": False, "RightAscension": 0.7123, "Declination": 41.269}
+
+
+def test_mount_position() -> None:
+    from allskyhub_agent.alpaca.nina import mount_position
+
+    found = mount_position(MOUNT, T0)
+    assert found is not None
+    assert (found.ra_deg, found.dec_deg) == (10.6845, 41.269)
+    assert mount_position({**MOUNT, "AtPark": True}, T0) is None
+    assert mount_position({**MOUNT, "Connected": False}, T0) is None
+    assert mount_position({**MOUNT, "Declination": 95}, T0) is None
+    assert mount_position({**MOUNT, "RightAscension": float("nan")}, T0) is None
+    assert mount_position({**MOUNT, "RightAscension": "0.7"}, T0) is None
+    assert mount_position(None, T0) is None
+    wrapped = mount_position({**MOUNT, "RightAscension": 24.0}, T0)
+    assert wrapped is not None
+    assert wrapped.ra_deg == 0.0
+
+
+def test_nina_without_the_mount_endpoint() -> None:
+    """Older Advanced API versions: no mount, the rest as before."""
+    import httpx
+
+    from allskyhub_agent.alpaca.nina import NinaRelay
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/equipment/mount/info"):
+            return httpx.Response(404)
+        body = HISTORY if request.url.path.endswith("/image-history") else SEQUENCE
+        return httpx.Response(200, json={"Response": body, "Success": True, "StatusCode": 200})
+
+    transport = httpx.MockTransport(handle)
+    relay = NinaRelay(
+        "http://192.168.1.30:1888",
+        UTC,
+        safe=lambda: None,
+        client=lambda: httpx.Client(base_url="http://nina/v2/api", transport=transport),
+        now=lambda: T0,
+    )
+    relay.poll()
+    state = relay.latest
+    assert state is not None
+    assert (state.connected, state.target, state.mount) == (True, "M 31", None)
+
+
+def test_alpaca_telescope() -> None:
+    import httpx
+
+    from allskyhub_agent.alpaca.telescope import TelescopeReader, device_url
+
+    assert device_url("http://192.168.1.30:11111/") == (
+        "http://192.168.1.30:11111/api/v1/telescope/0"
+    )
+    assert device_url("http://s:11111/api/v1/telescope/2") == "http://s:11111/api/v1/telescope/2"
+    values: dict[str, object] = {
+        "connected": True, "atpark": False, "rightascension": 5.5881, "declination": -5.391,
+    }  # fmt: skip
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        name = request.url.path.rsplit("/", 1)[-1]
+        seen.append(request.url.path)
+        assert request.url.params["ClientTransactionID"].isdigit()
+        if name not in values:
+            return httpx.Response(200, json={"Value": None, "ErrorNumber": 1024})
+        return httpx.Response(200, json={"Value": values[name], "ErrorNumber": 0})
+
+    reader = TelescopeReader(
+        "http://192.168.1.30:11111",
+        client=lambda: httpx.Client(
+            base_url=device_url("http://192.168.1.30:11111") + "/",
+            transport=httpx.MockTransport(handle),
+        ),
+        now=lambda: T0,
+    )
+    assert reader.observatory(None) is None  # not read yet
+    reader.poll()
+    obs = reader.observatory(True)
+    assert obs is not None
+    assert (obs.source, obs.connected, obs.safe, obs.target) == ("alpaca", True, True, None)
+    assert obs.mount is not None
+    assert (obs.mount.ra_deg, obs.mount.dec_deg) == (83.8215, -5.391)
+    assert seen[0] == "/api/v1/telescope/0/connected"
+    values["atpark"] = True
+    reader.poll()
+    assert reader.mount is None
+    values["connected"] = False
+    reader.poll()
+    obs = reader.observatory(None)
+    assert obs is not None
+    assert (obs.connected, obs.mount) == (False, None)
+    del values["connected"]  # an Alpaca error: not answering properly
+    reader.poll()
+    assert reader.mount is None
+
+
 def test_nina_relay() -> None:
     import httpx
 
@@ -263,7 +360,10 @@ def test_nina_relay() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if not up[0]:
             raise httpx.ConnectError("down", request=request)
-        body = HISTORY if request.url.path.endswith("/image-history") else SEQUENCE
+        if request.url.path.endswith("/equipment/mount/info"):
+            body: object = MOUNT
+        else:
+            body = HISTORY if request.url.path.endswith("/image-history") else SEQUENCE
         return httpx.Response(200, json={"Response": body, "Success": True, "StatusCode": 200})
 
     relay = NinaRelay(
@@ -280,11 +380,14 @@ def test_nina_relay() -> None:
     state = relay.latest
     assert state is not None
     assert (state.connected, state.target, state.safe) == (True, "M 31", True)
+    assert state.mount is not None
+    assert (state.mount.ra_deg, state.mount.dec_deg, state.mount.at) == (10.6845, 41.269, T0)
     up[0] = False
     relay.poll()
     state = relay.latest
     assert state is not None
     assert (state.connected, state.target) == (False, "M 31")  # the last known state stays
+    assert state.mount is None  # where the mount points now is unknown
 
 
 def test_observatory_settings() -> None:
@@ -300,3 +403,9 @@ def test_observatory_settings() -> None:
     assert check(schema, {"alpaca_port": 80}) == ["alpaca_port"]
     s = AgentSettings().with_values({"alpaca_enabled": True, "nina_url": " http://n:1888 "})
     assert (s.alpaca_enabled, s.alpaca_port, s.nina_url) == (True, 11111, "http://n:1888")
+    assert check(schema, {"telescope_alpaca_url": "http://192.168.1.30:11111"}) == []
+    assert check(schema, {"telescope_alpaca_url": "file:///etc"}) == ["telescope_alpaca_url"]
+    s = AgentSettings().with_values({"telescope_alpaca_url": " http://s:11111 "})
+    assert s.telescope_alpaca_url == "http://s:11111"
+    entry = next(x for x in schema if x.key == "telescope_alpaca_url")
+    assert entry.help is not None

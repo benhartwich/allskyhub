@@ -12,10 +12,18 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from allskyhub_protocol import Orientation
+from allskyhub_protocol import Observatory, Orientation
 from allskyhub_server.devices.aircraft import CREDIT, TRAIL, Tracks
 from allskyhub_server.models import AircraftPass
-from allskyhub_sky import Overlay, constellations, overlay, project, usable
+from allskyhub_sky import (
+    Overlay,
+    alt_az,
+    constellations,
+    overlay,
+    project,
+    sidereal_deg,
+    usable,
+)
 
 
 def orientation(status: dict[str, Any] | None) -> Orientation | None:
@@ -165,3 +173,60 @@ def day_pass(status: dict[str, Any] | None, found: AircraftPass) -> DayPass | No
     points = [*great_circle(start, top), *great_circle(top, end)[1:]]
     path = "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in (pixel(*p) for p in points))
     return DayPass(lens.width, lens.height, path, pixel(*top))
+
+
+# Roadmap R5: a mount position older than this (against the image's time) is not drawn.
+MOUNT_FRESH = dt.timedelta(minutes=10)
+
+
+@dataclass(frozen=True)
+class Telescope:
+    """Roadmap R5 (SPEC §7.5): where the telescope points, in the image's pixels."""
+
+    width: int
+    height: int
+    x: float
+    y: float
+    text: str  # the target's name, else "Teleskop" / "Telescope"
+    target: str | None = None
+
+    @property
+    def size(self) -> float:
+        """Half the crosshair's arm length."""
+        return round(self.width / 40, 1)
+
+
+def telescope(
+    status: dict[str, Any] | None, at: dt.datetime, *, english: bool = False
+) -> Telescope | None:
+    """The mount's position (``status.observatory.mount``, SPEC §6.3) on an image taken
+    ``at``; None without a lens, a place or a recent position, or when the telescope
+    points below the horizon or outside the frame. The mount's coordinates are taken as of
+    date: a mount reporting J2000 is off by a few tenths of a degree, inside the cross.
+    Owner and members only: the caller checks that."""
+    raw = (status or {}).get("observatory")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        obs = Observatory.model_validate(raw)
+    except ValidationError:
+        return None
+    mount = obs.mount
+    if mount is None or abs(at - mount.at) > MOUNT_FRESH:
+        return None
+    found = orientation(status)
+    settings: dict[str, Any] = (status or {}).get("settings") or {}
+    lat, lon = settings.get("latitude"), settings.get("longitude")
+    if found is None or found.lens is None:
+        return None
+    if not isinstance(lat, int | float) or not isinstance(lon, int | float):
+        return None
+    alt, az = alt_az(mount.ra_deg, mount.dec_deg, sidereal_deg(at, float(lon)), float(lat))
+    if alt < 0:
+        return None
+    lens = found.lens
+    x, y = project(alt, az, lens, found.north_deg, found.mirrored)
+    if not (0 <= x <= lens.width and 0 <= y <= lens.height):
+        return None
+    text = obs.target or ("Telescope" if english else "Teleskop")
+    return Telescope(lens.width, lens.height, x, y, text, obs.target)

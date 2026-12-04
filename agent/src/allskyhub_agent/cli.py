@@ -39,6 +39,7 @@ from allskyhub_agent.adsb import AdsbReader
 from allskyhub_agent.alpaca.nina import NinaRelay
 from allskyhub_agent.alpaca.safety import SafetyConfig, SafetyMonitor
 from allskyhub_agent.alpaca.server import Alpaca, AlpacaServer, PortInUse
+from allskyhub_agent.alpaca.telescope import TelescopeReader
 from allskyhub_agent.calib.orientation import Orienter
 from allskyhub_agent.core.clock import Clock, SimClock, SystemClock
 from allskyhub_agent.core.exposure import AutoExposure
@@ -1506,14 +1507,30 @@ def main(argv: list[str] | None = None) -> int:
         else:
             alpaca_server.start()
             alpaca_error[0] = None
-    if tuned.nina_url:
-        nina = NinaRelay(
-            tuned.nina_url,
-            tz,
-            safe=lambda: safety.is_safe(datetime.now(UTC)) if tuned.alpaca_enabled else None,
-        )
+
+    def observatory_safe() -> bool | None:
+        return safety.is_safe(datetime.now(UTC)) if tuned.alpaca_enabled else None
+
+    nina = NinaRelay(tuned.nina_url, tz, safe=observatory_safe) if tuned.nina_url else None
+    # SPEC §7.5, roadmap R5: an Alpaca telescope's position replaces N.I.N.A.'s.
+    scope = TelescopeReader(tuned.telescope_alpaca_url) if tuned.telescope_alpaca_url else None
+    if nina is not None:
         nina.start()
+    if scope is not None:
+        scope.start()
+    if nina is not None and scope is not None:
+
+        def both() -> Observatory | None:
+            relayed = nina.latest
+            if relayed is None:
+                return scope.observatory(observatory_safe())
+            return relayed.model_copy(update={"mount": scope.mount})
+
+        observatory[0] = both
+    elif nina is not None:
         observatory[0] = lambda: nina.latest
+    elif scope is not None:
+        observatory[0] = lambda: scope.observatory(observatory_safe())
     if tuned.detect_transient != "off":
         transients = TransientDetector(tuned.detect_transient)
 

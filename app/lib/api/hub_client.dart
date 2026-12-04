@@ -2478,6 +2478,19 @@ class SkyMark {
   final List<(double, double)> trail;
 }
 
+/// Where the telescope next to the camera points, in frame pixels (roadmap R5,
+/// SPEC §7.5): the target's name from N.I.N.A., or null.
+class TelescopeMark {
+  TelescopeMark.fromJson(Map<String, dynamic> json)
+    : x = (json['x'] as num).toDouble(),
+      y = (json['y'] as num).toDouble(),
+      target = json['target'] as String?;
+
+  final double x;
+  final double y;
+  final String? target;
+}
+
 /// A cell of the night's sky brightness map over the picture (SPEC §6.3
 /// `brightness_map`, roadmap L37): its outline in frame pixels, the value in
 /// mag/arcsec², the hub's colour and a label ("SSW · 15–40°: 19,00").
@@ -2539,6 +2552,9 @@ class SkyOverlay {
       aircraftCredit = json['aircraft_credit'] as String?,
       balloons = _marks(json['balloons']),
       balloonsCredit = json['balloons_credit'] as String?,
+      telescope = json['telescope'] is Map<String, dynamic>
+          ? TelescopeMark.fromJson(json['telescope'] as Map<String, dynamic>)
+          : null,
       brightnessNight =
           (json['brightness'] as Map<String, dynamic>?)?['night_id'] as String?,
       brightness = [
@@ -2570,6 +2586,9 @@ class SkyOverlay {
   /// Weather balloons near the camera (draft B, app 1.5.0; older hubs: none).
   final List<SkyMark> balloons;
   final String? balloonsCredit;
+
+  /// Where the telescope points (roadmap R5; older hubs and cameras: null).
+  final TelescopeMark? telescope;
 
   /// The newest night's sky brightness per cell (L37; older hubs and cameras: none).
   final List<BrightnessCell> brightness;

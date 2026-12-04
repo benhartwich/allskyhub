@@ -1195,13 +1195,30 @@ async def choose_version(stores: Stores, app: OtherApp | None) -> str | None:
     finally:
         if stores.client is None:
             await client.aclose()
+    return remember_version(stores, app, main, found)
+
+
+def remember_version(
+    stores: Stores, app: OtherApp | None, main: str, found: list[dict[str, str]]
+) -> str | None:
+    """Keep the version ``pick_version`` chooses. Its time stays while the choice does:
+    an iOS build started before it was made is of an older version (apps.cards)."""
     chosen = pick_version(main, found)
     if chosen is not None:
-        stores.vault.write_json(
-            AUTO_VERSION.format(key=app.key if app else "allskyhub"),
-            {"version": chosen, "base": main, "at": _now()},
-        )
+        name = AUTO_VERSION.format(key=app.key if app else "allskyhub")
+        saved = stores.vault.read_json(name) or {}
+        if saved.get("version") != chosen or saved.get("base") != main:
+            stores.vault.write_json(name, {"version": chosen, "base": main, "at": _now()})
     return chosen
+
+
+def automatic_since(stores: Stores, app: OtherApp | None) -> str | None:
+    """When the automatic version still in force was chosen; None without one."""
+    if automatic(stores, app) is None:
+        return None
+    saved = stores.vault.read_json(AUTO_VERSION.format(key=app.key if app else "allskyhub"))
+    at = (saved or {}).get("at")
+    return at if isinstance(at, str) else None
 
 
 async def submit_report(stores: Stores, app: OtherApp | None = None) -> Report:

@@ -38,8 +38,9 @@ Admin page → App-Stores → "Android-Release bauen" leaves a request in
 
 - builds an App Bundle of `origin/main` (id `org.allskyhub.app`, build number = commit
   count of `main`) in the same container, after a test build that may be running;
-- version: the repository's, or the one iOS got automatically when Apple has closed it
-  (the request's line `version=x.y.z`, admin/appstore.py `automatic`; taken only above the
+- version: the repository's, or the hub's automatic one when Apple has closed it and main
+  has new app commits (chosen on the store check every ten minutes or at an iOS build;
+  the request's line `version=x.y.z`, admin/appstore.py `automatic`; taken only above the
   repository's), so both stores show the same. A new version without a new commit gets the
   last build number plus one; the same build again keeps its number;
 - signs it with the hub's upload key (`/var/lib/allskyhub-server/store/android_upload.secret`,
@@ -63,7 +64,9 @@ Further apps (admin/stores.py `OTHER_APPS`) come from the request's first line,
   fresh build was killed at 8 and 12 GB; `GRADLE_USER_HOME` set back to `/root/.gradle`,
   which the image moves): `npm ci` at the root, `expo prebuild` and `gradlew bundleRelease` in
   `apps/mobile`. Its config plugin signs from `VINVENTORY_UPLOAD_*` and takes the
-  version code from `VINVENTORY_VERSION_CODE` (the commit count).
+  version code from `VINVENTORY_VERSION_CODE` (the commit count) and, since 2026-12-04,
+  the version name from `VINVENTORY_VERSION_NAME` (the version above; older checkouts
+  ignore it and keep app.json's).
 - `app=currywursttest`: Flutter at the root of the private
   github.com/benhartwich/currywursttest-app, cloned with the token like Vinventory's
   (it needs read access to that repository too). Its Gradle file signs from

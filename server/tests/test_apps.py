@@ -830,3 +830,81 @@ async def test_main_version(tmp_path: Path) -> None:
         assert await apps.main_version(client, hub, stores.OTHER_APPS["bortle"]) == "0.7.0"
         assert await apps.main_version(client, hub, stores.OTHER_APPS["vinventory"]) == "0.2.1"
         assert await apps.main_version(client, hub, stores.OTHER_APPS["wichtl"]) is None
+
+
+async def test_a_released_version_with_new_commits_gets_the_next_one(tmp_path: Path) -> None:
+    """Benjamin, 2026-12-04: Vinventory 1.0.0 released at Apple, a new commit on main, and
+    the card stayed at 1.0.0 with nothing to build. The store check now chooses 1.0.1."""
+    vinventory = stores.OTHER_APPS["vinventory"]
+    new_commits: list[dict[str, Any]] = [{"sha": "c2", "commit": {
+        "message": "Expo SDK", "committer": {"date": "2026-11-30T13:25:42Z"}}}]  # fmt: skip
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/v1/apps":
+            return httpx.Response(200, json={"data": [{"id": "A1"}]})
+        if path == "/v1/apps/A1/appStoreVersions":
+            released = {"versionString": "1.0.0", "appVersionState": "READY_FOR_DISTRIBUTION"}
+            return httpx.Response(200, json={"data": [{"id": "V1", "attributes": released}]})
+        if path == "/repos/benhartwich/vinventory/commits":
+            return httpx.Response(200, json=new_commits)
+        if path.endswith("/commits"):
+            return httpx.Response(200, json=[])
+        if path == "/repos/benhartwich/vinventory/contents/apps/mobile/app.json":
+            return httpx.Response(200, text='{"expo": {"version": "1.0.0"}}')
+        return httpx.Response(404)
+
+    hub = stores.Stores(
+        tmp_path / "store",
+        "benhartwich/allskyhub",
+        httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+        release_out=tmp_path / "release",
+    )
+    hub.vault.put("asc", *stores.parse_asc(_p8(), "2X9R4HXF34", ISSUER), by="a")
+    hub.vault.put("codemagic", b"token", {"vinventory_app_id": "CM1"}, by="a")
+    hub.vault.put(vinventory.android_upload, b"key", {}, by="a")
+    done = tmp_path / "release-vinventory"
+    done.mkdir()
+    latest = {"build": 60, "version": "1.0.0", "commit": "69a7a5d",
+              "built_at": "2026-11-24T21:31:03Z", "file": "vinventory-60.aab"}  # fmt: skip
+    (done / "latest.json").write_text(json.dumps(latest))
+    hub.vault.add_build({"id": "B1", "platform": "ios", "app": "vinventory",
+                         "at": "2026-11-23T20:09:35+00:00"})  # fmt: skip
+
+    # No new commit yet: a release stays as it is.
+    saved = appstore.AUTO_VERSION.format(key="vinventory")
+    new_commits_kept = new_commits[:]
+    new_commits.clear()
+    await apps.refresh_live(hub)
+    assert hub.vault.read_json(saved) is None
+    card = (await apps.cards(hub, only="vinventory"))[0]
+    assert card.version != "1.0.1"
+
+    new_commits.extend(new_commits_kept)
+    await apps.refresh_live(hub)
+    chosen = hub.vault.read_json(saved)
+    assert chosen is not None
+    assert (chosen["version"], chosen["base"]) == ("1.0.1", "1.0.0")
+    card = (await apps.cards(hub, only="vinventory"))[0]
+    assert card.version == "1.0.1"
+    rows = {r.store: r for r in card.rows}
+    # The iOS build of 23 November was 1.0.0: 1.0.1 is still to build, on both.
+    assert rows["iOS"].action == "build-ios"
+    assert rows["Android"].action == "build-android"
+    # The time of the choice stays while it does (older iOS builds are of 1.0.0).
+    await apps.refresh_live(hub)
+    assert hub.vault.read_json(saved) == chosen
+    # Android's request carries it.
+    await hub.build("android", "a", app=vinventory)
+    request = tmp_path / "android-release" / "request"
+    assert request.read_text() == "app=vinventory\nversion=1.0.1\na\n"
+
+
+def test_the_android_build_names_an_expo_apps_version() -> None:
+    """Vinventory gets the automatic version too (store_version for every store build),
+    as VINVENTORY_VERSION_NAME for its config plugin."""
+    script = (
+        Path(__file__).resolve().parents[2] / "deploy/android/allskyhub-android-build.sh"
+    ).read_text()
+    assert "if [[ $force == --release && -z $VARIANT ]]; then\n        store_version" in script
+    assert '-e "VINVENTORY_VERSION_NAME=$version"' in script

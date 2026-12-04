@@ -257,11 +257,21 @@ async def refresh_live(stores: Stores) -> None:
                 found["commits"] = await main_commits(client, stores, app, _since(stores, app))
             except (StoreError, httpx.HTTPError, KeyError, ValueError) as exc:
                 log.info("main's commits of %s: %s", key, exc)
+            main: str | None = None
+            try:
+                main = await (
+                    main_version(client, stores, app)
+                    if app
+                    else appstore.main_version(client, stores, None)
+                )
+            except (
+                StoreError,
+                httpx.HTTPError,
+            ) as exc:  # the GitHub token, say: the rest still runs
+                log.info("main's version of %s: %s", key, exc)
             if app is not None:
-                try:
-                    found["main_version"] = await main_version(client, stores, app)
-                except httpx.HTTPError as exc:
-                    log.info("main's version of %s: %s", key, exc)
+                found["main_version"] = main
+            _choose_version(stores, app, found, main)
             stores.vault.write_json(live_file(key), found)
     finally:
         if client is not stores.client:
@@ -309,6 +319,27 @@ def _since(stores: Stores, app: OtherApp | None) -> str:
         else dt.datetime.now(dt.UTC) - dt.timedelta(days=COMMITS_DEFAULT_DAYS)
     )
     return start.isoformat(timespec="seconds")
+
+
+def _choose_version(
+    stores: Stores, app: OtherApp | None, found: dict[str, Any], main: str | None
+) -> None:
+    """Apple closed main's version and main has new app commits: the next patch version
+    now, not only when an iOS build starts (Vinventory, 2026-12-04: 1.0.0 released, a
+    new commit, and the card still at 1.0.0 with nothing to build). Without new commits
+    a release stays as it is."""
+    apple = cast(list[dict[str, str]] | None, found.get("apple"))
+    commits = cast(list[dict[str, str]] | None, found.get("commits"))
+    if not main or apple is None:
+        return
+    key = app.key if app else "allskyhub"
+    latest = stores.android_job(app).latest or {}
+    new = (
+        pending(commits, "", _ios_at(stores, key, found)),
+        pending(commits, str(latest.get("commit", "")), str(latest.get("built_at", ""))),
+    )
+    if any(n for n in new):
+        appstore.remember_version(stores, app, main, apple)
 
 
 async def main_version(client: httpx.AsyncClient, stores: Stores, app: OtherApp) -> str | None:
@@ -859,6 +890,9 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
              if b.get("platform") == "ios" and str(b.get("app") or "allskyhub") == key),
             None,
         )  # fmt: skip
+        since = appstore.automatic_since(stores, app)
+        if ios_build and since and str(ios_build.get("at", "")) < since:
+            ios_build = None  # a build of the version before: the new one is still to build
         pushed = appstore.state(stores, app)
         card.steps.append(
             ios_steps(

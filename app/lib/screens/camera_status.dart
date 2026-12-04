@@ -147,15 +147,18 @@ List<StatusRow> statusRows({
   }
   // SPEC §7.13: the rain sensor, while it is switched on.
   final rain = status['rain'];
-  if (rain is Map<String, dynamic> && rain['error'] == null) {
+  if (rain is Map<String, dynamic>) {
+    final broken = rain['error'] != null;
     final wet = rain['wet'] == true;
     rows.add(
       StatusRow(
         tr('Regensensor', 'Rain sensor'),
-        wet
+        broken
+            ? tr('nicht gefunden – Pin prüfen', 'not found – check the pin')
+            : wet
             ? tr('Regen auf der Kuppel', 'Rain on the dome')
             : tr('trocken', 'dry'),
-        warning: wet,
+        warning: broken || wet,
       ),
     );
   }

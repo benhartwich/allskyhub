@@ -134,13 +134,12 @@ void main() {
     }).firstWhere((r) => r.label == 'Regensensor');
     expect(dry.value, 'trocken');
     expect(dry.warning, isFalse);
-    expect(
-      rainRows({
-        'wet': false,
-        'error': 'not_found',
-      }).where((r) => r.label == 'Regensensor'),
-      isEmpty,
-    );
+    final broken = rainRows({
+      'wet': false,
+      'error': 'not_found',
+    }).firstWhere((r) => r.label == 'Regensensor');
+    expect(broken.value, 'nicht gefunden – Pin prüfen');
+    expect(broken.warning, isTrue);
   });
 
   test('software update state', () {

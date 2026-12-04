@@ -3,7 +3,9 @@
 The catalogue stars down to magnitude 5.0 are measured by aperture photometry where the
 plate-solved lens (SPEC §4.8) puts them: an aperture of 3.5 px on a 3840 px wide frame
 (scaled with the width) around the brightest pixel within 4 px of the predicted position,
-the background the median of a ring from 7 to 11 px. The instrumental magnitude
+the background the median of a ring from 7 to 11 px, on linear values (an sRGB frame
+of libcamera linearised as in SPEC §4.10; a star with a clipped pixel is left out, it
+would read too faint). The instrumental magnitude
 -2.5·log10(flux) is normalised by exposure and gain like `sqm_mag` (detect/sky.py).
 
 On clear, dark, moonless frames the agent fits per frame `inst = slope·catalogue +
@@ -33,6 +35,7 @@ import numpy.typing as npt
 
 from allskyhub_agent.detect.cloudmap import BANDS, CELLS, SECTORS, cell_of
 from allskyhub_agent.detect.cloudmap import _moon_cells as moon_cells  # pyright: ignore[reportPrivateUsage]
+from allskyhub_agent.process.flat import to_linear
 from allskyhub_sky.astro import moon_illumination, moon_radec
 from allskyhub_solve.solve import STARS_MAG5, Solution, alt_az, sidereal_deg
 
@@ -48,6 +51,7 @@ SEARCH_PX = 4
 RING_PX = (7.0, 11.0)
 MAX_DIMMED = 2.5
 MIN_STARS = 5
+SATURATED = 250  # an aperture pixel at or above this: clipped
 # The reference: clear, dark, moonless frames of the last 30 nights, 20 of them from 2.
 FIT_SUN_DEG = -18.0
 FIT_CLOUD = 0.05
@@ -100,8 +104,10 @@ def measure_stars(
     gain: float,
     lat: float,
     lon: float,
+    srgb: bool = False,
 ) -> list[Star]:
-    """The catalogue stars to mag 5 inside the cells and the sky mask, measured."""
+    """The catalogue stars to mag 5 inside the cells and the sky mask, measured on linear
+    values (``srgb``: the frame is sRGB-encoded, libcamera)."""
     h, w = gray.shape
     scale = w / sol.width if sol.width else 1.0
     mid = at + timedelta(microseconds=exposure_us / 2)
@@ -116,7 +122,8 @@ def measure_stars(
     inner = rx * rx + ry * ry >= RING_PX[0] * RING_PX[0]
     rx, ry = rx[inner], ry[inner]
     margin = int(RING_PX[1]) + SEARCH_PX + 1
-    img = gray.astype(np.float64)
+    # Linear, in 8-bit units like the encoded values (a linear camera's stay as they are).
+    img = to_linear(gray, srgb).astype(np.float64) * 255.0
     out: list[Star] = []
     for i in range(alt.size):
         x, y = round(float(px[i])), round(float(py[i]))
@@ -128,6 +135,8 @@ def measure_stars(
         box = img[y - SEARCH_PX : y + SEARCH_PX + 1, x - SEARCH_PX : x + SEARCH_PX + 1]
         dy, dx = divmod(int(np.argmax(box)), box.shape[1])
         cx, cy = x - SEARCH_PX + dx, y - SEARCH_PX + dy
+        if int(gray[cy + ap_y, cx + ap_x].max()) >= SATURATED:
+            continue  # clipped: too faint on clear nights
         background = float(np.median(img[cy + ry, cx + rx]))
         flux = float((img[cy + ap_y, cx + ap_x] - background).sum())
         out.append(
@@ -198,9 +207,10 @@ class Photometry:
     """The camera's photometric reference in `<data>/calibration/photometry.json` and the
     measurement of each frame against it."""
 
-    def __init__(self, path: Path, camera: str) -> None:
+    def __init__(self, path: Path, camera: str, srgb: bool = False) -> None:
         self._path = path
         self._camera = camera
+        self._srgb = srgb
         self._lock = threading.Lock()
         self._fits: list[dict[str, Any]] = []
         self._ref: Fit | None = None
@@ -277,7 +287,7 @@ class Photometry:
         """The map and the overall value of a frame, None without a reference; a clear,
         dark, moonless frame also goes into the reference."""
         h, w = gray.shape
-        stars = measure_stars(sol, gray, sky, at, exposure_us, gain, lat, lon)
+        stars = measure_stars(sol, gray, sky, at, exposure_us, gain, lat, lon, self._srgb)
         mid = at + timedelta(microseconds=exposure_us / 2)
         with self._lock:
             if self._size is not None and self._size != (w, h):

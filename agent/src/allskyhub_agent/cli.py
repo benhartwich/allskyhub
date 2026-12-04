@@ -1265,7 +1265,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sky_meter.set_brightness(map_brightness)
     photometry = Photometry(
-        Path(args.data) / "calibration" / "photometry.json", f"{profile.id}/{profile.camera}"
+        Path(args.data) / "calibration" / "photometry.json",
+        f"{profile.id}/{profile.camera}",
+        srgb=profile.camera == "libcamera",  # linearised as in SPEC §4.10
     )
 
     def map_transparency(

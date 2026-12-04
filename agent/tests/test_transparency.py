@@ -26,12 +26,17 @@ SKY = np.ones((H, W), dtype=np.bool_)
 
 
 def _frame(
-    at: datetime, dim: dict[int, float] | None = None, seed: int = 0
+    at: datetime,
+    dim: dict[int, float] | None = None,
+    seed: int = 0,
+    srgb: bool = False,
+    sky: float = 20.0,
 ) -> npt.NDArray[np.uint8]:
     """Stars of the mag 5 catalogue as small discs, brighter for brighter stars, on a dark
-    sky with noise; cells in ``dim`` lose that many magnitudes."""
+    sky with noise; cells in ``dim`` lose that many magnitudes. ``srgb``: encoded with the
+    sRGB curve, as libcamera's frames are."""
     rng = np.random.default_rng(seed)
-    img = rng.normal(20.0, 1.0, (H, W))
+    img = rng.normal(sky, 1.0, (H, W))
     ra, dec, mag = tr._stars()  # pyright: ignore[reportPrivateUsage]
     mid = at + timedelta(microseconds=EXPOSURE_US / 2)
     alt, az = alt_az(ra, dec, sidereal_deg(mid, LON), LAT)
@@ -47,7 +52,11 @@ def _frame(
         cx, cy = round(float(x)), round(float(y))
         if 10 <= cx < W - 10 and 10 <= cy < H - 10:
             img[cy - 3 : cy + 4, cx - 3 : cx + 4] += flux * disc
-    return np.minimum(np.maximum(img, 0), 255).astype(np.uint8)
+    img = np.minimum(np.maximum(img, 0), 255)
+    if srgb:
+        x = img / 255.0
+        img = np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055) * 255.0
+    return np.round(img).astype(np.uint8)
 
 
 def _measure(
@@ -156,3 +165,37 @@ def test_only_where_the_cloud_map_is() -> None:
     assert m.transparency_map == [0.5] * 24
     assert m.transparency == 0.5
     assert len(calls) == 1
+
+
+def test_srgb_frames_give_the_same_extinction(tmp_path: Path) -> None:
+    """allsky's review of #567: libcamera's frames are sRGB-encoded. On encoded values a
+    star's flux depends on the background it sits on; linearised as in SPEC §4.10, 1 mag
+    of haze over a brighter sky is 1 mag."""
+    p = tr.Photometry(tmp_path / "photometry.json", "imx477/libcamera", srgb=True)
+    for i in range(tr.MIN_FRAMES):
+        at = NEW_MOON + timedelta(days=i // 10, minutes=12 * (i % 10))
+        _measure(p, at, _frame(at, seed=i, srgb=True))
+    assert p.reference is not None
+    at = NEW_MOON + timedelta(days=2)
+    south = {SECTORS * band + s for band in range(3) for s in (3, 4, 5)}
+    # Haze also brightens the sky (light pollution, moonlight): on encoded values a star's
+    # step above a brighter background is smaller, so it would read dimmer still.
+    hazy = _frame(at, dict.fromkeys(south, 1.0), seed=99, srgb=True, sky=60.0)
+    result = _measure(p, at, hazy, 0.3)
+    assert result is not None
+    dimmed = [v for i, v in enumerate(result[0]) if i in south and v is not None]
+    assert len(dimmed) >= 3
+    assert float(np.median(dimmed)) == pytest.approx(1.0, abs=0.3)
+
+
+def test_clipped_stars_are_left_out() -> None:
+    """A star with a pixel at 250 or more reads too faint: not measured."""
+    at = NEW_MOON
+    frame = _frame(at)
+    stars = tr.measure_stars(SOL, frame, SKY, at, EXPOSURE_US, GAIN, LAT, LON)
+    ra, dec, mag = tr._stars()  # pyright: ignore[reportPrivateUsage]
+    mid = at + timedelta(microseconds=EXPOSURE_US / 2)
+    alt, _ = alt_az(ra, dec, sidereal_deg(mid, LON), LAT)
+    bright = int(((alt >= 15.0) & (mag < 0.5)).sum())
+    assert bright > 0  # the brightest clip in this frame
+    assert all(s.catalogue >= 0.5 for s in stars)

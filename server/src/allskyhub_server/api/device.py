@@ -63,6 +63,7 @@ from allskyhub_server.devices import (
     past_orientations,
     public,
     settings_form,
+    transients,
     youtube,
 )
 from allskyhub_server.devices.connections import Connection, ConnectionRegistry
@@ -982,6 +983,9 @@ async def _on_event(
     if body.kind == "aurora":
         # Roadmap N2: a sighting (new or growing) tells clear-sky cameras around it.
         _background(notifier.aurora_seen(conn.device_id, body.id))
+    if body.kind == "transient":
+        # Roadmap H7: the same new point of light at another camera confirms it.
+        _background(transients.confirm(maker, conn.device_id, body.id, notifier.transient))
     if body.kind == "meteor":
         # Roadmap C4: the same meteor at another camera (also when the event was updated).
         _background(meteor_pairs.pair_event(maker, conn.device_id, body.id, notifier.fireball))

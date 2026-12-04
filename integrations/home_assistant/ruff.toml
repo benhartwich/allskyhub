@@ -1,0 +1,3 @@
+# Home Assistant runs on Python 3.13 and newer (type statements and the like).
+extend = "../../pyproject.toml"
+target-version = "py313"

@@ -389,3 +389,11 @@ def forget(device: Device) -> None:
     device.station_secret_hash = None
     device.station_secret_enc = None
     device.public_slug = None
+
+
+async def lock(db: AsyncSession, device: Device) -> None:
+    """Hold the station's row until the request commits (``SELECT ... FOR UPDATE``), with
+    its current state: the solve in the background (station_solve.py) writes
+    ``last_status`` too, and a ``PUT /station`` during a solve lost one change of either
+    (roadmap N9). Both read, change and write ``last_status`` under this lock."""
+    await db.refresh(device, with_for_update=True)

@@ -555,7 +555,8 @@ def error_text(error: FetchError, lang: str) -> str:
 async def fetch_one(ctx: Context, device_id: str, now: dt.datetime) -> None:
     async with ctx.maker() as db:
         source = await db.get(StationSource, device_id)
-        device = await db.get(Device, device_id)
+        # Locked like a station's request (stations.lock): the solve writes last_status too.
+        device = await db.get(Device, device_id, with_for_update=True)
         if source is None or device is None or source.state != "approved":
             return
         if await _failed_orientation(ctx, db, device, source):

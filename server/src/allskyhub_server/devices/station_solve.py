@@ -236,7 +236,8 @@ async def solve(
             await _failed_night(maker, device_id, taken)
         return False
     async with maker() as db:
-        device = await db.get(Device, device_id)
+        # Under the station's lock (stations.lock): a PUT /station meanwhile is not lost.
+        device = await db.get(Device, device_id, with_for_update=True)
         if device is None:
             return False
         info = dict((device.last_status or {}).get("station") or {})
@@ -273,7 +274,7 @@ async def _failed_night(
 ) -> None:
     """Note the night the orientation failed on a clear frame (image_url.py reads it)."""
     async with maker() as db:
-        device = await db.get(Device, device_id)
+        device = await db.get(Device, device_id, with_for_update=True)  # stations.lock
         place = _place(device) if device else None
         if device is None:
             return

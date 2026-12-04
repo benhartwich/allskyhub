@@ -42,6 +42,12 @@ CloudMapper = Callable[
 DayClouds = Callable[[FrameInfo, Rgb, Mask], float | None]
 # (frame, image as given, image without any flat, sky mask, star xs, star ys, sqm_mag) ->
 # the brightness map and the correction used (SPEC §6.3 `brightness_map`) or None.
+# (frame, gray image without any flat, sky mask, cloud_cover) -> the transparency map and
+# its overall value (SPEC §6.3 `transparency_map`, `transparency`) or None.
+TransparencyMapper = Callable[
+    [FrameInfo, npt.NDArray[np.uint8], Mask, float | None],
+    tuple[list[float | None], float | None] | None,
+]
 BrightnessMapper = Callable[
     [FrameInfo, npt.NDArray[np.uint8], npt.NDArray[np.uint8], Mask, Points, Points, float],
     tuple[list[float | None], Literal["twilight", "geometry"]] | None,
@@ -140,6 +146,7 @@ class SkyMeter:
         self._mapper: CloudMapper | None = None
         self._day: DayClouds | None = None
         self._brightness: BrightnessMapper | None = None
+        self._transparency: TransparencyMapper | None = None
         # SPEC §4.10: the sky values are measured without the night flat.
         self.undo: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]] | None = None
         # ... and `sqm_mag` without any flat: its zero point was calibrated without one.
@@ -152,6 +159,10 @@ class SkyMeter:
     def set_brightness(self, brightness: BrightnessMapper) -> None:
         """Sky brightness per sky cell (SPEC §6.3 `brightness_map`, roadmap L37)."""
         self._brightness = brightness
+
+    def set_transparency(self, transparency: TransparencyMapper) -> None:
+        """Extinction per sky cell (SPEC §6.3 `transparency_map`, roadmap L26)."""
+        self._transparency = transparency
 
     def set_day_clouds(self, day: DayClouds) -> None:
         """Cloud cover by day (SPEC §6.3 `cloud_cover`, roadmap L22), needs an orientation."""
@@ -198,6 +209,7 @@ class SkyMeter:
         cloud_map: list[float | None] | None = None
         hfr: float | None = None
         brightness: tuple[list[float | None], Literal["twilight", "geometry"]] | None = None
+        transparency: tuple[list[float | None], float | None] | None = None
         if sun <= cfg.night_sun_deg:
             xs, ys = star_points(gray, mask, cfg.star_threshold)
             stars = count_stars(xs, ys)
@@ -210,13 +222,16 @@ class SkyMeter:
                 hfr = sizes.hfr if sizes is not None else None
             if self._mapper is not None:
                 cloud_map = self._mapper(frame, (h, w), mask, xs, ys)
+            plain = (
+                np.asarray(cv2.cvtColor(raw, cv2.COLOR_RGB2GRAY), dtype=np.uint8)
+                if raw.ndim == 3
+                else raw
+            )
+            if cloud_map is not None and self._transparency is not None:
+                # SPEC §6.3: null whenever `cloud_map` is; photometry without any flat.
+                transparency = self._transparency(frame, plain, mask, cloud)
             if sun <= cfg.sqm_sun_deg:
                 # The mean over the sky, as the offset was calibrated with.
-                plain = (
-                    np.asarray(cv2.cvtColor(raw, cv2.COLOR_RGB2GRAY), dtype=np.uint8)
-                    if raw.ndim == 3
-                    else raw
-                )
                 mean = float(plain[mask].mean())
                 mag = sqm(mean, frame.exposure_us, frame.gain, cfg.sqm_offset)
                 if mag is not None and self._brightness is not None:
@@ -233,6 +248,8 @@ class SkyMeter:
             cloud_map=cloud_map,
             brightness_map=brightness[0] if brightness is not None else None,
             brightness_map_flat=brightness[1] if brightness is not None else None,
+            transparency_map=transparency[0] if transparency is not None else None,
+            transparency=transparency[1] if transparency is not None else None,
         )
         with self._lock:
             self._latest = m

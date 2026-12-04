@@ -230,6 +230,13 @@ class SkyMetrics(BaseModel):
         default=None, min_length=48, max_length=48
     )
     brightness_map_flat: Literal["twilight", "geometry"] | None = None
+    # SPEC §6.3 (roadmap L26): how much the sky dims the stars per cell of `cloud_map`, in
+    # magnitudes against the camera's clearest nights (0..2.50), each or the whole map
+    # null; `transparency` the median of the cells above 40°.
+    transparency_map: list[Annotated[float, Field(ge=0, le=2.5)] | None] | None = Field(
+        default=None, min_length=24, max_length=24
+    )
+    transparency: float | None = Field(default=None, ge=0, le=2.5)
 
 
 class Lens(BaseModel):

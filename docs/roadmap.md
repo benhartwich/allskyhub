@@ -159,6 +159,25 @@ Benjamin, 2026-10-14: "Mach alles", Firebase last. What a single camera cannot d
 | N8 | Go-live: "Zugang beantragen" instead of open sign-up, parts list with Daniel Nimmervoll's housing, first steps for new accounts | hub | Benjamin, 2026-10-15: requests like on portal.eu, admins invite or decline; `/zugang`, `/hardware`, `/start` |
 | N10 | Cloud height from camera pairs: two oriented network cameras a few km apart see the same cloud feature in different directions; triangulated like meteor pairs, a cloud base height per direction, on the camera page, public page and app | hub | Benjamin, 2026-12-03, after Allsky discussion #5733 (cloud height with a laser pointer). Needs matching cloud features in both frames taken at about the same time (`cloud_map` cells are too coarse; small image patches around bright cloud edges, compared after projecting both frames to the sky with their plate solves), cameras 2–30 km apart; check first on two real cameras how often there is a usable pair and how precise the height is. Trial for admins (2026-12-03): `devices/cloud_height.py` (both frames projected onto one plane, patches searched along the baseline, wind from two frames of one camera, the lowest layer of matching heights), tries every 30 min with the next two full frames of both cameras, page `/admin/wolken`; camera page, public page and app after looking at the results with Benjamin |
 
+## From the research pass (2026-12-04)
+
+Benjamin, 2026-12-04, from a research pass over indi-allsky, Allsky, RMS and others in the
+last 3–6 months: "1, 2, 3, 5, 6 (sehr interessant!), 7, 8, 9 (sehr relevant)". Left out:
+the ESP32 display and OBS. Order: R9 first (it improves the network's results), then R1
+and R2 (safety, Alpaca), R6, R8, R3, R5, R7, interleaved with L27/H7. Each needs its SPEC
+text in its PR; the app part comes in the same or a follow-up PR.
+
+| # | Item | Owner | Notes |
+|---|---|---|---|
+| R9 | Lens refit over several nights: the stars of one clear frame a night matched from the orientation, the lens fitted to the pairs of the last 7 nights at once; a camera that moved starts again | agent + hub | after RMS #1154/#1158; keeps triangulation, fireball and fall-area accuracy as housings settle. App: a calibration-quality line ("Linse über N Nächte angepasst"); SPEC §4.8 lens refit, §6.3 `orientation.nights` |
+| R1 | Rain on the dome from the image, optional cheap rain sensor (FC-37 and the like) | agent + hub | AllskyTeam `allsky_raindetector`, indi-allsky #2800, Zenivo; closes the Alpaca SafetyMonitor's rain rule and ObservingConditions `rainrate`, and the dew heater's logic. App: rain status on the camera screen; the notice by e-mail through the Notifier (honouring `notify_by_mail`) until push (#6) is on |
+| R2 | Local weather station and sky temperature: Ecowitt local API, Tempest UDP, MLX90614 IR sky temperature (a cloud signal independent of the moon) | agent + hub | indi-allsky #3390/#3352, Lunatico; fills ObservingConditions wind, rainrate, skytemperature. App: weather values on the camera screen |
+| R6 | De-rotated deep stack: a Milky Way image per night or month, stacked with the stars aligned by the plate solve | agent + hub | BluffSky; Benjamin: "sehr interessant". App: gallery and sharing. Also a basis for L27 |
+| R8 | Night-image denoising for the Pi (wavelet, bilateral, median), off/low/high | agent | indi-allsky #2759/#2774. App: shows the setting |
+| R3 | Home Assistant without MQTT: a HACS custom integration with a camera entity (live image, keogram, startrails) and sensors through the hub API with a read-only key | hub | indi-allsky's HA core integration (#3239, #3043), Allsky D#5717. App: show or create the key for HA |
+| R5 | Telescope position on the live image, from Alpaca Telescope or the N.I.N.A. data already relayed (L16/C15), drawn with the lens | agent + hub | allsky-modules #425, allsky360, caelum. App: the marker in the live view |
+| R7 | Panorama mini-timelapse (unwrapped horizon, moving crop) and the "Starogram" (startrail video with an animated keogram) | agent + hub | indi-allsky #3065, Vigilis. App: play and share |
+
 ## Security (review 2026-10-13)
 
 Read-only reviews of hub and camera by the hub session; the camera points were checked

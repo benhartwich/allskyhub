@@ -372,11 +372,11 @@ has a cloud cover or sky brightness, for the local charts (§7).
 
 ### 5.2 Night products
 
-At dawn, when the mode switches from night to day, the agent builds three products from
+At dawn, when the mode switches from night to day, the agent builds the night's products from
 that night's frames (frames with mode `night` in the night id's index) in a background
 worker; capture never waits for it.
 Each can be switched off (`product_keogram`, `product_startrails`, `product_timelapse`,
-§6.9); the timelapse takes `timelapse_fps` (default 25) and `timelapse_quality`
+`product_deepstack`, §6.9); the timelapse takes `timelapse_fps` (default 25) and `timelapse_quality`
 (`small`, `normal`, `high`).
 
 - **Keogram** `keogram.jpg`: one column per frame, cut along the vertical line through
@@ -399,6 +399,19 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   is not marked bad (§4.9): it is only known one frame later.
 - **Timelapse** `timelapse.mp4`: H.264, 25 fps, width at most 1920 px, `yuv420p`, built
   with `ffmpeg` from the night frames in capture order.
+- **Deep stack** `deepstack.jpg` (roadmap R6, Benjamin 2026-12-04, after BluffSky;
+  `product_deepstack`, default on): a Milky Way image with the stars held still. It needs
+  an orientation (§4.8) and a trusted clock. The frames are the night's good ones (not bad,
+  §4.9) with the sun at or below −18°, the moon below the horizon and a `cloud_cover` of at
+  most 0.1 (`sky.jsonl`, §5.1); with fewer than 20 it is skipped. Every frame is turned
+  back to the sky of the middle one: a direction of that moment is followed through the
+  sky's turning (sidereal rate) to where the lens (§4.8) put it in that frame, and the frame
+  is resampled there; below the horizon stays black. The frames are averaged at most
+  2048 px wide, twice: the second time without the values more than 2.5 standard
+  deviations (at least 2 of 255) from the first mean, so aircraft, satellites and meteors
+  drop out. Each channel is then stretched from its 1st to its 99.9th percentile over the
+  sky. The products message lists it as `deepstack`; a hub that does not know it skips it
+  (§6.1).
 
 Each product gets a thumbnail in `thumbnails/` (same name, `.jpg`). A product that
 cannot be built (too few frames, no `ffmpeg`) is skipped and logged; the others are

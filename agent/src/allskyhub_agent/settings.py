@@ -70,6 +70,7 @@ _CHOICES = {
 _PRODUCT_SWITCHES = (
     "product_keogram",
     "product_startrails",
+    "product_deepstack",
     "product_timelapse",
     "product_day_timelapse",
     "product_day_keogram",
@@ -216,6 +217,7 @@ class AgentSettings:
     product_keogram: bool = True
     product_startrails: bool = True
     product_timelapse: bool = True
+    product_deepstack: bool = True  # SPEC §5.2 (roadmap R6)
     # Day products and the mini timelapse (roadmap L21, SPEC §5.2).
     product_day_timelapse: bool = True
     product_day_keogram: bool = False

@@ -22,6 +22,7 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image as PILImage
 
+from allskyhub_agent.products import deepstack
 from allskyhub_agent.store.images import THUMB_WIDTH, ImageStore
 from allskyhub_protocol import PRODUCT_NAMES, FrameInfo, Mode, ProductFile, ProductKind, Products
 
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 MANIFEST = "products.json"
 KEOGRAM = "keogram.jpg"
 STARTRAILS = "startrails.jpg"
+DEEPSTACK = "deepstack.jpg"
 TIMELAPSE = "timelapse.mp4"
 
 U8 = npt.NDArray[np.uint8]
@@ -59,6 +61,7 @@ class ProductConfig:
     # Which products to build (roadmap L9).
     keogram: bool = True
     startrails: bool = True
+    deepstack: bool = True  # SPEC §5.2 (roadmap R6), needs `place`
     timelapse: bool = True
     ffmpeg: str = "ffmpeg"
 
@@ -231,8 +234,14 @@ def timelapse(paths: list[Path], out: Path, cfg: ProductConfig) -> str | None:
     return None
 
 
-def build_night(store: ImageStore, night: str, cfg: ProductConfig | None = None) -> NightProducts:
-    """Build keogram, startrails and timelapse of a night's good night-mode frames (SPEC §5.2)."""
+def build_night(
+    store: ImageStore,
+    night: str,
+    cfg: ProductConfig | None = None,
+    place: deepstack.Place | None = None,
+) -> NightProducts:
+    """Build keogram, startrails, timelapse and, with an orientation (`place`), the deep
+    stack of a night's good night-mode frames (SPEC §5.2)."""
     cfg = cfg or ProductConfig()
     result = NightProducts(night)
     folder = store.night_dir(night)
@@ -285,6 +294,22 @@ def build_night(store: ImageStore, night: str, cfg: ProductConfig | None = None)
         save_jpeg(st, folder / STARTRAILS)
         thumbnail(st, thumbs / STARTRAILS)
         result.built.append(STARTRAILS)
+
+    if not cfg.deepstack:
+        result.skipped[DEEPSTACK] = "switched off"
+    elif place is None:
+        result.skipped[DEEPSTACK] = "no orientation"
+    else:
+        chosen = deepstack.pick(frames, store.read_sky(night), place.lat, place.lon)
+        deep = deepstack.stack(chosen, folder, place)
+        if deep is None:
+            result.skipped[DEEPSTACK] = (
+                f"fewer than {deepstack.MIN_FRAMES} clear, dark, moonless frames"
+            )
+        else:
+            save_jpeg(deep, folder / DEEPSTACK)
+            thumbnail(deep, thumbs / DEEPSTACK)
+            result.built.append(DEEPSTACK)
 
     reason = timelapse(paths, folder / TIMELAPSE, cfg) if cfg.timelapse else "switched off"
     if reason is not None:

@@ -70,6 +70,7 @@ def test_values_report_every_key_and_fit_device_settings() -> None:
         "product_keogram": True,
         "product_startrails": True,
         "product_timelapse": True,
+        "product_deepstack": True,
         "product_day_timelapse": True,
         "product_day_keogram": False,
         "product_mini_timelapse": False,

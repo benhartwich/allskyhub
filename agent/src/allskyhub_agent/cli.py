@@ -89,6 +89,7 @@ from allskyhub_agent.products.build import (
     night_products,
 )
 from allskyhub_agent.products.day import MINI, DayConfig, MiniTimelapse
+from allskyhub_agent.products.deepstack import Place
 from allskyhub_agent.products.worker import ProductWorker
 from allskyhub_agent.profiles import Profile, get_profile, with_night_limits
 from allskyhub_agent.rain import RainConfig, RainSensor
@@ -1624,6 +1625,7 @@ def main(argv: list[str] | None = None) -> int:
             timelapse_crf=TIMELAPSE_CRF[night_cfg.timelapse_quality],
             keogram=night_cfg.product_keogram,
             startrails=night_cfg.product_startrails,
+            deepstack=night_cfg.product_deepstack,
             timelapse=night_cfg.product_timelapse,
         ),
         on_done=products_done,
@@ -1634,6 +1636,12 @@ def main(argv: list[str] | None = None) -> int:
         else None,
         local_tz=tz,
         on_day_done=announce_products,
+        # SPEC §5.2 deep stack: with an orientation and a trusted clock.
+        place=lambda: (
+            Place(sol, here.lat, here.lon)
+            if (sol := orienter.solution) is not None and trusted()
+            else None
+        ),
     )
     products.start()
     # SPEC §5.2: the last hour as a small video for the live page, never archived.

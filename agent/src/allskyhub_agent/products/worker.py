@@ -17,6 +17,7 @@ from allskyhub_agent.products.build import (
     build_night,
 )
 from allskyhub_agent.products.day import DayConfig, DuskDetector, build_day
+from allskyhub_agent.products.deepstack import Place
 from allskyhub_agent.store.images import ImageStore
 from allskyhub_protocol import FrameInfo, Mode
 
@@ -49,6 +50,7 @@ class ProductWorker:
         day: DayConfig | None = None,
         local_tz: tzinfo = UTC,
         on_day_done: Callable[[str], None] | None = None,
+        place: Callable[[], Place | None] | None = None,
     ) -> None:
         self._store = store
         self._keep_days = keep_days
@@ -64,6 +66,7 @@ class ProductWorker:
         self._day = day
         self._tz = local_tz
         self._on_day_done = on_day_done
+        self._place = place or (lambda: None)  # SPEC §5.2 deep stack: orientation and site
         self._building = False
         self._thread = threading.Thread(target=self._run, name="products", daemon=True)
 
@@ -109,7 +112,7 @@ class ProductWorker:
             self._build_day(night)
             return
         try:
-            result = build_night(self._store, night, self._cfg)
+            result = build_night(self._store, night, self._cfg, self._place())
             log.info("night %s: built %s from %d frames", night, result.built, result.frames)
             if self._on_done is not None:
                 self._on_done(result)

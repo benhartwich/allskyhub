@@ -19,6 +19,7 @@ from allskyhub_agent.core.clock import SimClock
 from allskyhub_agent.core.exposure import AutoExposure
 from allskyhub_agent.core.sun import sun_elevation
 from allskyhub_agent.products.build import (
+    DEEPSTACK,
     KEOGRAM,
     STARTRAILS,
     TIMELAPSE,
@@ -181,7 +182,7 @@ def test_full_night_products(tmp_path: Path) -> None:
 def test_missing_ffmpeg_skips_only_the_timelapse(tmp_path: Path) -> None:
     store, _ = _simulate_night(tmp_path)
     result = build_night(store, "20261006", ProductConfig(ffmpeg="no-such-ffmpeg"))
-    assert result.skipped == {TIMELAPSE: "ffmpeg not found"}
+    assert result.skipped == {TIMELAPSE: "ffmpeg not found", DEEPSTACK: "no orientation"}
     assert set(result.built) == {KEOGRAM, STARTRAILS}
 
 
@@ -225,9 +226,12 @@ def test_unreadable_frames_are_skipped(tmp_path: Path, bad: bytes) -> None:
 def test_products_switched_off(tmp_path: Path) -> None:
     # Roadmap L9: only the products the owner wants.
     store, _ = _simulate_night(tmp_path)
-    result = build_night(store, "20261006", ProductConfig(keogram=False, timelapse=False))
+    cfg = ProductConfig(keogram=False, timelapse=False, deepstack=False)
+    result = build_night(store, "20261006", cfg)
     assert result.built == [STARTRAILS]
-    assert result.skipped == {KEOGRAM: "switched off", TIMELAPSE: "switched off"}
+    assert result.skipped == {
+        KEOGRAM: "switched off", TIMELAPSE: "switched off", DEEPSTACK: "switched off",
+    }  # fmt: skip
     assert not (tmp_path / "images" / "20261006" / KEOGRAM).exists()
 
 

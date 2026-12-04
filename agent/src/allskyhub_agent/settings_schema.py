@@ -245,6 +245,7 @@ def _product_entries() -> list[dict[str, Any]]:
             ("product_keogram", "Keogramm", "Keogram"),
             ("product_startrails", "Sternspuren", "Star trails"),
             ("product_timelapse", "Zeitraffer", "Timelapse"),
+            ("product_deepstack", "Milchstraße (Tiefenstapel)", "Milky Way (deep stack)"),
             ("product_day_timelapse", "Zeitraffer vom Tag", "Day timelapse"),
             ("product_day_keogram", "Keogramm vom Tag", "Day keogram"),
         )

@@ -609,6 +609,7 @@ class ProductKind(StrEnum):
     TIMELAPSE = "timelapse"
     DAY_TIMELAPSE = "day_timelapse"
     DAY_KEOGRAM = "day_keogram"
+    DEEPSTACK = "deepstack"  # SPEC §5.2 (roadmap R6)
 
 
 PRODUCT_NAMES: dict[ProductKind, tuple[str, str]] = {
@@ -617,6 +618,7 @@ PRODUCT_NAMES: dict[ProductKind, tuple[str, str]] = {
     ProductKind.TIMELAPSE: ("timelapse.mp4", "video/mp4"),
     ProductKind.DAY_TIMELAPSE: ("day-timelapse.mp4", "video/mp4"),
     ProductKind.DAY_KEOGRAM: ("day-keogram.jpg", "image/jpeg"),
+    ProductKind.DEEPSTACK: ("deepstack.jpg", "image/jpeg"),
 }
 
 

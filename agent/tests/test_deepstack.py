@@ -1,0 +1,103 @@
+"""Roadmap R6: the night's deep stack with the stars held still (SPEC §5.2)."""
+
+# pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import numpy.typing as npt
+from PIL import Image
+
+from allskyhub_agent.products import deepstack as ds
+from allskyhub_protocol import FrameInfo, Mode, SkyMetrics
+from allskyhub_solve.solve import STARS_MAG4, Solution, alt_az, sidereal_deg
+
+W = H = 400
+SOL = Solution(cx=200.0, cy=200.0, a1=190.0, a3=0.0, rot=20.0, flip=-1.0, tilt_east=0.0,
+               tilt_north=0.0, stars=30, rms_px=1.0, rms_deg=0.1, width=W, height=H)  # fmt: skip
+LAT, LON = 50.04, 10.39  # the allowed made-up place
+START = datetime(2026, 10, 10, 21, 0, tzinfo=UTC)  # new moon, dark
+PLACE = ds.Place(SOL, LAT, LON)
+VEGA = (279.2341, 38.783)
+
+
+def _frame(i: int, **kw: object) -> FrameInfo:
+    at = START + timedelta(minutes=6 * i)
+    values: dict[str, object] = {
+        "captured_at": at, "night_id": "20261010", "name": f"f{i:03d}.jpg",
+        "mode": Mode.NIGHT, "exposure_us": 30_000_000, "gain": 200.0, "mean": 0.1,
+        "sun_elevation": -30.0, "profile": "sim",
+    } | kw  # fmt: skip
+    return FrameInfo.model_validate(values)
+
+
+def _render(at: datetime, plane: bool = False) -> npt.NDArray[np.uint8]:
+    """Bright catalogue stars where the lens puts them at mid-exposure, noise, and a plane
+    trail through the middle when asked."""
+    import json
+
+    rows = json.loads(STARS_MAG4.read_text())["stars"]
+    ra = np.array([r[0] for r in rows])
+    dec = np.array([r[1] for r in rows])
+    mid = at + timedelta(seconds=15)
+    alt, az = alt_az(ra, dec, sidereal_deg(mid, LON), LAT)
+    up = alt > 5
+    x, y = SOL.project(alt[up], az[up])
+    rng = np.random.default_rng(int(at.timestamp()))
+    img = rng.normal(30.0, 3.0, (H, W, 3))
+    for xx, yy in zip(x.tolist(), y.tolist(), strict=True):
+        cx, cy = round(xx), round(yy)
+        if 2 <= cx < W - 2 and 2 <= cy < H - 2:
+            img[cy - 1 : cy + 2, cx - 1 : cx + 2] += 150.0
+    if plane:
+        img[195:198, 50:350] = 250.0
+    return np.minimum(np.maximum(img, 0), 255).astype(np.uint8)
+
+
+def _vega(at: datetime) -> tuple[int, int]:
+    alt, az = alt_az(np.array([VEGA[0]]), np.array([VEGA[1]]), sidereal_deg(at, LON), LAT)
+    x, y = SOL.project(alt, az)
+    return round(float(x[0])), round(float(y[0]))
+
+
+def test_pick_takes_only_clear_dark_moonless_good_frames() -> None:
+    frames = [_frame(0), _frame(1, sun_elevation=-12.0), _frame(2, bad="bright"), _frame(3),
+              _frame(4)]  # fmt: skip
+    sky = [SkyMetrics(at=f.captured_at, night_id="20261010", cloud_cover=c)
+           for f, c in zip(frames, [0.05, 0.0, 0.0, 0.5, 0.0], strict=True)]  # fmt: skip
+    assert [f.name for f in ds.pick(frames, sky, LAT, LON)] == ["f000.jpg", "f004.jpg"]
+    full_moon = _frame(0, captured_at=datetime(2026, 10, 26, 0, 0, tzinfo=UTC))
+    moon_sky = [SkyMetrics(at=full_moon.captured_at, night_id="20261025", cloud_cover=0.0)]
+    assert ds.pick([full_moon], moon_sky, LAT, LON) == []
+
+
+def test_the_stars_stay_still_and_a_plane_drops_out(tmp_path: Path) -> None:
+    frames = [_frame(i) for i in range(24)]  # over 2.3 hours the sky turns 35°
+    for i, f in enumerate(frames):
+        Image.fromarray(_render(f.captured_at, plane=i == 5)).save(tmp_path / f.name, quality=95)
+    assert ds.stack(frames[:10], tmp_path, PLACE) is None  # too few
+    out = ds.stack(frames, tmp_path, PLACE)
+    assert out is not None
+    assert out.shape == (H, W, 3)
+    # Vega where it stood at the middle frame: a sharp, bright point.
+    ref = frames[len(frames) // 2].captured_at + timedelta(seconds=15)
+    x, y = _vega(ref)
+    patch = out[y - 6 : y + 7, x - 6 : x + 7].astype(int).sum(axis=2)
+    assert patch.max() > 600
+    assert patch[6 - 2 : 6 + 3, 6 - 2 : 6 + 3].sum() > 0.5 * patch.sum()  # within 2 px
+    # Without turning the frames back the same place holds only a smear: the star's
+    # 3 x 150 above the sky is spread thin.
+    plain = np.mean([np.asarray(Image.open(tmp_path / f.name), dtype=np.float32) for f in frames],
+                    axis=0)  # fmt: skip
+    smear = plain[y - 6 : y + 7, x - 6 : x + 7].sum(axis=2)
+    assert float(smear.max() - np.median(smear)) < 0.4 * 450
+    assert float(patch.max() - np.median(patch)) > 400
+    # The plane in one frame is gone: the trail's row is as dark as the sky around it.
+    row = out[196, 120:280].astype(int).sum(axis=1)
+    near = out[205, 120:280].astype(int).sum(axis=1)
+    assert float(np.median(row)) < float(np.median(near)) + 60
+    # Below the horizon: black.
+    assert int(out[0, 0].max()) == 0

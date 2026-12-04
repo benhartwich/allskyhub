@@ -827,9 +827,10 @@ class DetectionWorker:
         if metrics is not None and self._on_sky is not None:
             self._on_sky(metrics)
         cloud = metrics.cloud_cover if metrics is not None else None
-        if self._orienter is not None:
-            self._orienter.consider(job.frame, job.path, metrics)
         gray = to_gray(rgb)
+        if self._orienter is not None:
+            # The frame as captured: the stored picture may be denoised (SPEC §4.14).
+            self._orienter.consider(job.frame, job.path, metrics, gray)
         if self._on["meteor"]:
             self._emit(self._meteor.feed(job.frame, gray, job.path))
         if self._on["lightning"]:

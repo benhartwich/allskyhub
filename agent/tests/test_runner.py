@@ -186,6 +186,48 @@ def test_moon_hdr_fuses_the_moon_into_the_stored_frame(tmp_path: Path) -> None:
     assert len(taken) == 2
 
 
+def test_night_denoise_only_the_stored_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC §4.14: the stored night picture is denoised, the analyzers get the frame as
+    captured; by day nothing is."""
+    from allskyhub_agent import runner as runner_mod
+
+    calls: list[str] = []
+
+    def marked(image: Image, level: str) -> Image:
+        calls.append(level)
+        out = image.copy()
+        out[0, 0] = (255, 0, 255)
+        return out
+
+    monkeypatch.setattr(runner_mod, "denoise", marked)
+    clock = SimClock(datetime(2026, 10, 10, 22, 0, tzinfo=UTC))  # night, no moon
+    profile = get_profile("sim")
+    seen: list[Image] = []
+    runner = Runner(
+        camera=SimCamera(lambda: 0.002, width=160, height=90, clock=clock),
+        auto_exposure=AutoExposure(profile.exposure),
+        store=ImageStore(tmp_path, ZoneInfo("Europe/Vienna")),
+        clock=clock, location=LOC, profile=profile.id,
+        analyzers=[lambda _info, image: seen.append(image)],
+        night_denoise="low",
+    )  # fmt: skip
+    info = runner.step()
+    assert info.mode is Mode.NIGHT
+    assert calls == ["low"]
+    assert tuple(seen[-1][0, 0]) != (255, 0, 255)  # the analyzers: as captured
+    day = SimClock(datetime(2026, 10, 10, 11, 0, tzinfo=UTC))
+    runner = Runner(
+        camera=SimCamera(lambda: 0.5, width=160, height=90, clock=day),
+        auto_exposure=AutoExposure(profile.exposure),
+        store=ImageStore(tmp_path / "day", ZoneInfo("Europe/Vienna")),
+        clock=day, location=LOC, profile=profile.id, night_denoise="high",
+    )  # fmt: skip
+    runner.step()
+    assert calls == ["low"]
+
+
 def test_turn() -> None:
     """SPEC §4.1: flip first, then rotate clockwise."""
     from allskyhub_agent.core.transform import turn

@@ -154,8 +154,16 @@ class Orienter:
         t = self._thread
         return t is not None and t.is_alive()
 
-    def consider(self, frame: FrameInfo, image_path: Path, sky: SkyMetrics | None) -> bool:
-        """Called for every stored frame; starts a solve when it is time. True if started."""
+    def consider(
+        self,
+        frame: FrameInfo,
+        image_path: Path,
+        sky: SkyMetrics | None,
+        gray: npt.NDArray[np.uint8] | None = None,
+    ) -> bool:
+        """Called for every stored frame; starts a solve when it is time. True if started.
+        ``gray``: the frame as captured, solved instead of the stored picture (which may be
+        denoised or moon-fused, SPEC §4.13, §4.14)."""
         cfg = self._cfg
         if frame.night_id != self._night:
             self._night, self._clear, self._tries, self._last_try = frame.night_id, [], 0, None
@@ -192,22 +200,29 @@ class Orienter:
         mid = at + timedelta(microseconds=frame.exposure_us // 2)
         if collect:
             self._thread = threading.Thread(
-                target=self._collect, args=(image_path, mid, loc, frame.night_id),
+                target=self._collect, args=(image_path, mid, loc, frame.night_id, gray),
                 name="lens-refit", daemon=True,
             )  # fmt: skip
         else:
             self._thread = threading.Thread(
-                target=self._solve, args=(image_path, earlier[0][1], mid, loc, frame.night_id),
+                target=self._solve,
+                args=(image_path, earlier[0][1], mid, loc, frame.night_id, gray),
                 name="solve", daemon=True,
             )  # fmt: skip
         self._thread.start()
         return True
 
     def _solve(
-        self, path: Path, static_path: Path, at: datetime, loc: tuple[float, float], night: str
+        self,
+        path: Path,
+        static_path: Path,
+        at: datetime,
+        loc: tuple[float, float],
+        night: str,
+        captured: npt.NDArray[np.uint8] | None = None,
     ) -> None:
         try:
-            gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            gray = captured if captured is not None else cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             static = cv2.imread(str(static_path), cv2.IMREAD_GRAYSCALE)
             if gray is None:
                 return
@@ -245,14 +260,21 @@ class Orienter:
             or shift > cfg.moved_px_frac * max(new.width, 1)
         )
 
-    def _collect(self, path: Path, at: datetime, loc: tuple[float, float], night: str) -> None:
+    def _collect(
+        self,
+        path: Path,
+        at: datetime,
+        loc: tuple[float, float],
+        night: str,
+        captured: npt.NDArray[np.uint8] | None = None,
+    ) -> None:
         """SPEC §4.8 lens refit: this night's stars from the kept orientation."""
         with self._lock:
             kept = self._solution
         if kept is None:
             return
         try:
-            gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            gray = captured if captured is not None else cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             if gray is None:
                 return
             found = match_stars(np.asarray(gray, dtype=np.uint8), at, loc[0], loc[1], kept)

@@ -347,6 +347,19 @@ moon at 9° to 68°, agent 0.1.13 test sets):
   linear values with a highlight roll-off (the halo became a flat grey disc, the disc a
   point) and logarithmic tone curves (visible steps in the halo).
 
+### 4.14 Night denoising (roadmap R8, Benjamin 2026-12-04)
+
+With `night_denoise` (§6.9: `off` default, `low`, `high`) the agent smooths the stored
+night picture (after hot pixels, flat and moon HDR, before it is saved), after indi-allsky
+#2759/#2774. The frame is turned into brightness and two chroma channels: the chroma
+channels get a median (3 × 3 `low`, 5 × 5 `high`) against colour noise, the brightness a
+bilateral filter (diameter 5, σ colour 12, σ space 3 for `low`; 7, 22, 5 for `high`), which
+keeps edges and stars. Day frames, focus mode and the frame the agent measures stay as
+captured: the auto exposure, bad frames (§4.9), sky values (§6.3), every detection and the
+plate solve (§4.8, solved on the captured frame, not on the stored picture) do not change
+with the setting. The stored frame, thumbnail, live image, the hub's latest image and the
+night products show the denoised picture.
+
 ## 5. Products (M4)
 
 ### 5.1 Frame index

@@ -20,6 +20,7 @@ from allskyhub_agent.core.transform import turn
 from allskyhub_agent.detect.hfr import focus_hfr
 from allskyhub_agent.live import LiveState
 from allskyhub_agent.process import moonhdr
+from allskyhub_agent.process.denoise import denoise
 from allskyhub_agent.process.flat import FlatField
 from allskyhub_agent.process.hotpixels import HotPixels
 from allskyhub_agent.process.livestack import LiveStack
@@ -89,6 +90,7 @@ class Runner:
         flat: FlatField | None = None,
         flat_min_gain: float = 0.0,
         moon_hdr: bool = False,
+        night_denoise: str = "off",
         moon_pixel: Callable[[datetime, int, int], moonhdr.Point | None] | None = None,
         waiting: WaitState | None = None,
     ) -> None:
@@ -127,6 +129,8 @@ class Runner:
         # SPEC §4.13: short exposures after the next night frame when this one burnt out
         # around the moon; `moon_pixel` predicts where it stands (orientation, §4.8).
         self._hdr = moon_hdr
+        # SPEC §4.14: only the stored night picture; measurements keep the captured frame.
+        self._denoise = night_denoise
         self._moon_pixel = moon_pixel or _unknown_moon
         self._hdr_next = False
         self._waiting = waiting  # SPEC §6.3: failures in a row, for `status.waiting`
@@ -198,6 +202,8 @@ class Runner:
             self._hdr_next = moonhdr.wanted(image, self._mask_for(*image.shape[:2]), at)
         else:
             self._hdr_next = False
+        if mode is Mode.NIGHT and not focus and self._denoise != "off":
+            shown = denoise(shown, self._denoise)
         keep = not (mode is Mode.DAY and self._day_capture == "live")
         if focus:
             nid, name = night_id(start, self._tz), FOCUS_FRAME_NAME

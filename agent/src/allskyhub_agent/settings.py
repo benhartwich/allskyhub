@@ -43,6 +43,7 @@ HEATER_GPIO_RANGE = (2, 27)  # BCM numbers of the 40-pin header
 DEW_MARGIN_RANGE = (0.5, 10.0)
 # Lightning sensor (SPEC §7.12, roadmap L31).
 LIGHTNING_SENSOR_CHOICES = ("off", "as3935")
+RAIN_SENSOR_CHOICES = ("off", "gpio")  # SPEC §7.13
 LIGHTNING_ADDRESS_CHOICES = ("0x01", "0x02", "0x03")
 # SPEC §6.4 Light source check (roadmap L35).
 LIGHT_SOURCE_CHOICES = ("label", "drop", "off")
@@ -60,6 +61,7 @@ _CHOICES = {
     "env_sensor_address": ENV_ADDRESS_CHOICES,
     "heater": HEATER_CHOICES,
     "lightning_sensor": LIGHTNING_SENSOR_CHOICES,
+    "rain_sensor": RAIN_SENSOR_CHOICES,
     "lightning_sensor_address": LIGHTNING_ADDRESS_CHOICES,
     "lightning_light_source": LIGHT_SOURCE_CHOICES,
 }
@@ -77,6 +79,7 @@ _PRODUCT_SWITCHES = (
     "https",
     "heater_active_low",
     "lightning_sensor_indoor",
+    "rain_active_low",
 )
 # MQTT (SPEC §7.7, roadmap L23): free text, checked by `valid_mqtt`.
 _MQTT_STRINGS = ("mqtt_host", "mqtt_user", "mqtt_prefix")
@@ -136,7 +139,7 @@ def valid_mqtt(key: str, value: str) -> bool:
     return len(v) <= 100
 
 
-_PIN_KEYS = ("heater_gpio", "lightning_sensor_irq_gpio")  # SPEC §7.11, §7.12
+_PIN_KEYS = ("heater_gpio", "lightning_sensor_irq_gpio", "rain_gpio")  # SPEC §7.11–§7.13
 
 
 def _heater_numbers(d: Mapping[str, object]) -> dict[str, Any]:
@@ -247,6 +250,10 @@ class AgentSettings:
     lightning_sensor_address: str = "0x03"
     lightning_sensor_irq_gpio: int | None = None
     lightning_sensor_indoor: bool = False
+    # Rain sensor (SPEC §7.13, roadmap R1): a rain board's digital output, low when wet.
+    rain_sensor: str = "off"
+    rain_gpio: int | None = None
+    rain_active_low: bool = True
 
     @property
     def has_location(self) -> bool:

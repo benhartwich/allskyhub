@@ -73,6 +73,7 @@ YEAR_REVIEW_HOUR = 10  # on year_review.REVEAL, local time (UI_ZONE)
 # Roadmap C2: at most one aurora alarm per camera in this time; the sky measurement must
 # be this fresh (status repeats the last one, SPEC §6.3).
 AURORA_QUIET = dt.timedelta(hours=6)
+RAIN_QUIET = dt.timedelta(hours=6)  # SPEC §7.13: one rain notice per camera in this time
 SKY_FRESH = dt.timedelta(minutes=20)
 CLEAR_BELOW = 0.3
 # Roadmap C3: the summary goes out this long after sunrise, and not after local noon.
@@ -380,6 +381,49 @@ class Notifier:
                             data={"camera": device.id},
                         ),
                     )
+
+    async def rain(self, device_id: str) -> None:
+        """SPEC §7.13 (roadmap R1): the camera's rain sensor turned wet; owners with
+        ``notify_rain`` hear of it at most every ``RAIN_QUIET`` per camera, by e-mail where
+        they want it (push once that is on)."""
+        if not self._active:
+            return
+        now = _now()
+        try:
+            async with self._maker() as db:
+                row = (
+                    await db.execute(
+                        select(Device, User)
+                        .join(User, User.id == Device.owner_id)
+                        .where(Device.id == device_id, User.notify_rain.is_(True))
+                    )
+                ).one_or_none()
+                if row is None:
+                    return
+                device, user = row
+                if device.rain_notified_at and now - device.rain_notified_at < RAIN_QUIET:
+                    return
+                device.rain_notified_at = now
+                await db.commit()
+                await self._deliver(
+                    db,
+                    user,
+                    Message(
+                        title=_both(user.lang, f"Regen auf der Kuppel von {device.name}",
+                                    f"Rain on the dome of {device.name}"),
+                        body=_both(
+                            user.lang,
+                            "Der Regensensor der Kamera ist nass. Alpaca meldet unsicher, und "
+                            "die Heizung trocknet die Kuppel, wenn sie auf Automatisch steht.",
+                            "The camera's rain sensor is wet. Alpaca reports unsafe, and the "
+                            "heater dries the dome when it is set to automatic.",
+                            "\n\n",
+                        ),
+                        data={"camera": device.id},
+                    ),
+                )  # fmt: skip
+        except Exception:
+            log.exception("push: rain notice failed")
 
     async def unsafe(self, device_id: str) -> None:
         """Roadmap C15: the camera's safety monitor turned unsafe while N.I.N.A. is

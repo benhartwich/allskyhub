@@ -95,6 +95,7 @@ class AccountSettings(BaseModel):
     notify_tonight: bool | None = None
     notify_fireball: bool | None = None
     notify_by_mail: bool | None = None
+    notify_rain: bool | None = None  # SPEC §7.13
     # Read only: the hub can send push notifications / e-mail at all.
     push_available: bool | None = None
     mail_available: bool | None = None
@@ -773,6 +774,7 @@ def _account_settings(request: Request, user: User) -> AccountSettings:
         notify_tonight=user.notify_tonight,
         notify_fireball=user.notify_fireball,
         notify_by_mail=user.notify_by_mail,
+        notify_rain=user.notify_rain,
         push_available=request.app.state.notifier.enabled,
         mail_available=request.app.state.mailer.enabled,
         kind=user.kind,
@@ -807,6 +809,8 @@ async def put_settings(
         user.notify_fireball = body.notify_fireball
     if body.notify_by_mail is not None:
         user.notify_by_mail = body.notify_by_mail
+    if body.notify_rain is not None:
+        user.notify_rain = body.notify_rain
     await db.commit()
     return _account_settings(request, user)
 

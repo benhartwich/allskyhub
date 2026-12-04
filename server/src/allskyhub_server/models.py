@@ -69,6 +69,8 @@ class User(Base):
     notify_fireball: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Roadmap #15: the notifications above (all but single detections) also by e-mail.
     notify_by_mail: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # SPEC §7.13 (roadmap R1): the camera's rain sensor turned wet; off until switched on.
+    notify_rain: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Roadmap N7: when this account started its one free Plus month.
     plus_trial_at: Mapped[dt.datetime | None] = mapped_column(_tz())
     # "owner" (cameras, the default) or "reporter": signed up on /melden/konto only to
@@ -239,6 +241,8 @@ class Device(Base):
     offline_notified_at: Mapped[dt.datetime | None] = mapped_column(_tz())
     # Roadmap C2/C3: last aurora alarm, and the night whose summary went out.
     aurora_notified_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+    # SPEC §7.13: when the owner last heard that its rain sensor turned wet.
+    rain_notified_at: Mapped[dt.datetime | None] = mapped_column(_tz())
     summary_night: Mapped[str | None] = mapped_column(String(8))
     # Roadmap C1: the night whose evening notice was decided (sent or not).
     tonight_night: Mapped[str | None] = mapped_column(String(8))

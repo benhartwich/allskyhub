@@ -38,6 +38,7 @@ from allskyhub_server.devices import (
     stats,
     target,
     tonight,
+    transients,
 )
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.event_text import event_rows, event_titles, meteor_summary
@@ -577,7 +578,7 @@ async def event_page(
             "device": device,
             "event": event,
             "state": await _event_state(request, device, event),
-            "rows": event_rows(event),
+            "rows": event_rows(event) + await _network_rows(db, event),
             "has_frame": events.has_frame(event),
             # SPEC §6.4 Overflights: named as what they are, and back to their list.
             "heading": (
@@ -1037,3 +1038,14 @@ async def target_page(
         },
         session=session,
     )
+
+
+async def _network_rows(db: AsyncSession, event: EventRecord) -> list[tuple[str, str]]:
+    """Roadmap H7: how many cameras saw a new point of light (without naming them)."""
+    if event.kind != "transient":
+        return []
+    n = await transients.seen_by(db, event)
+    if n < 2:
+        return [(tr("Netz", "Network"), tr("nur diese Kamera bisher", "only this camera so far"))]
+    seen = tr(f"bestätigt: {n} Kameras sehen ihn", f"confirmed: {n} cameras see it")
+    return [(tr("Netz", "Network"), seen)]

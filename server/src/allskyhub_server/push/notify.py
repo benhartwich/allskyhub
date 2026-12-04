@@ -29,6 +29,7 @@ from allskyhub_server.devices import (
     sightings,
     space_weather,
     tonight,
+    transients,
     year_review,
 )
 from allskyhub_server.devices.connections import ConnectionRegistry
@@ -44,6 +45,7 @@ from allskyhub_server.models import (
     Device,
     EventRecord,
     MeteorPair,
+    NetworkTransient,
     NightStat,
     PushToken,
     SecurityNotice,
@@ -500,6 +502,65 @@ class Notifier:
                     )
         except Exception:
             log.exception("push: fireball alarm failed")
+
+    async def transient(self, found_id: uuid.UUID) -> None:
+        """Roadmap H7: a new point of light that two cameras saw the same night
+        (devices/transients.py); once, to the owners of the cameras that saw it, each
+        only with ``notify_events`` (by e-mail where wanted, push once that is on)."""
+        if not self._active:
+            return
+        try:
+            async with self._maker() as db:
+                row = await db.get(NetworkTransient, found_id)
+                if row is None:
+                    return
+                seen = transients.cameras(row)
+                told: set[uuid.UUID] = set()
+                for device_id in seen:
+                    pair = (
+                        await db.execute(
+                            select(Device, User)
+                            .join(User, User.id == Device.owner_id)
+                            .where(Device.id == device_id, User.notify_events.is_(True))
+                        )
+                    ).one_or_none()
+                    if pair is None or pair[1].id in told:
+                        continue
+                    device, user = pair
+                    told.add(user.id)
+                    event_id = next(s[1] for s in row.sightings if s[0] == device_id)
+                    mag = f", {row.mag:.1f} mag" if row.mag is not None else ""
+                    where = f"RA {row.ra_deg:.2f}°, Dec {row.dec_deg:+.2f}°{mag}"
+                    await self._deliver(
+                        db,
+                        user,
+                        Message(
+                            title=_both(
+                                user.lang,
+                                f"Neuer Lichtpunkt am Himmel über {device.name}",
+                                f"New point of light in the sky over {device.name}",
+                            ),
+                            body=_both(
+                                user.lang,
+                                f"{len(seen)} Kameras sehen heute Nacht an derselben Stelle "
+                                f"einen Lichtpunkt, den kein Sternkatalog kennt ({where}). "
+                                "Vielleicht eine Nova oder ein heller Komet; noch nicht mit "
+                                "bekannten Objekten abgeglichen.",
+                                f"{len(seen)} cameras see a point of light tonight at the "
+                                f"same place that no star catalogue knows ({where}). Perhaps "
+                                "a nova or a bright comet; not checked against known objects "
+                                "yet.",
+                                "\n\n",
+                            ),
+                            data={
+                                "camera": device.id,
+                                "night": row.night_id,
+                                "event": event_id,
+                            },
+                        ),
+                    )
+        except Exception:
+            log.exception("push: transient notification failed")
 
     async def aurora(self, device_id: str, kp: space_weather.KpCache) -> None:
         """Roadmap C2, after a status with a sky measurement: Kp at or above the rule of

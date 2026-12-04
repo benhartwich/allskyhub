@@ -768,6 +768,23 @@ class CloudHeight(Base):
     result: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
 
 
+class NetworkTransient(Base):
+    """A new point of light (SPEC §6.4 Transients) and the cameras that saw it the same
+    night within 0.5° (roadmap H7, devices/transients.py). ``sightings`` holds
+    ``[device_id, event_id]`` pairs; ``notified_at`` is set once the owners heard of it."""
+
+    __tablename__ = "network_transient"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    night_id: Mapped[str] = mapped_column(String(8), index=True)
+    ra_deg: Mapped[float] = mapped_column(Float)
+    dec_deg: Mapped[float] = mapped_column(Float)
+    mag: Mapped[float | None] = mapped_column(Float)
+    sightings: Mapped[list[list[str]]] = mapped_column(JSONB, default=list, server_default="[]")
+    created_at: Mapped[dt.datetime] = mapped_column(_tz(), default=lambda: dt.datetime.now(dt.UTC))
+    notified_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+
+
 class LateFireball(Base):
     """A fireball its camera's owner sent later (SPEC §10.8): the frame waits here until the
     hub checked it against the stars; an accepted one becomes the meteor ``event_id``."""

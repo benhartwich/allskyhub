@@ -59,6 +59,7 @@ from allskyhub_server.devices import (
     station_detect,
     winds,
 )
+from allskyhub_server.devices.cloud_pairs import CloudPairs
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.discord import Discord, Poster
 from allskyhub_server.devices.domains import HostMap
@@ -88,6 +89,7 @@ from allskyhub_server.web import (
     routes_apps,
     routes_auth,
     routes_cameras,
+    routes_clouds,
     routes_fireballs,
     routes_gallery,
     routes_late,
@@ -323,6 +325,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             asyncio.create_task(app.state.youtube.run_forever()),
             asyncio.create_task(app.state.aircraft.run_forever()),
             asyncio.create_task(StallWatch().run_forever()),
+            asyncio.create_task(
+                CloudPairs(
+                    app.state.sessionmaker, app.state.images, app.state.connections
+                ).run_forever()
+            ),  # roadmap N10
         ]
         li_store = (
             lightning_li.DataStore(settings.eumetsat_key, settings.eumetsat_secret)
@@ -460,6 +467,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_showers.router)
     app.include_router(routes_local.router)
     app.include_router(routes_admin.router)
+    app.include_router(routes_clouds.router)  # roadmap N10
     app.include_router(routes_users.router)
     app.include_router(routes_stores.router)
     app.include_router(routes_apps.router)

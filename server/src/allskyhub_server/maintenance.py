@@ -16,6 +16,7 @@ from allskyhub_server.auth.accounts import DEFAULT_EVENT_KEEP_DAYS
 from allskyhub_server.auth.sessions import IDLE_TIMEOUT
 from allskyhub_server.devices import (
     camera_map,
+    cloud_pairs,
     late_fireballs,
     past_orientations,
     renders,
@@ -89,6 +90,7 @@ async def purge(
     await renders.purge(db, store, settings, now)
     await password_reset.purge(db, now)
     await handoff.purge(db, now)
+    await cloud_pairs.purge(db, now)
     await reporters.purge(db, now)
     # Reports by eye count on the map for a year (devices/camera_map.py), then go.
     await db.execute(

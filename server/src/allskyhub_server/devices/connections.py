@@ -75,6 +75,8 @@ class ConnectionRegistry:
         # accepts that upload. A camera that reconnects every minute (2026-11-20) must not be
         # asked for the same pictures again and again.
         self._requested: dict[str, dict[UploadKey, dt.datetime]] = {}
+        # Roadmap N10: the next frames fetched in full, (how many, until when).
+        self._wished: dict[str, tuple[int, dt.datetime]] = {}
         self._lock = asyncio.Lock()
 
     async def attach(self, conn: Connection) -> Connection | None:
@@ -111,6 +113,27 @@ class ConnectionRegistry:
     def is_live(self, device_id: str) -> bool:
         until = self._live_until.get(device_id)
         return until is not None and until > _now()
+
+    # --- frames wanted in full (roadmap N10) -------------------------------------------
+
+    def wish_frames(self, device_id: str, count: int, until: dt.datetime) -> None:
+        """Fetch the device's next ``count`` good frames in full, up to ``until``."""
+        self._wished[device_id] = (count, until)
+
+    def take_wish(self, device_id: str) -> bool:
+        """Whether this frame is one of them (and count it)."""
+        wish = self._wished.get(device_id)
+        if wish is None:
+            return False
+        count, until = wish
+        if until <= _now():
+            del self._wished[device_id]
+            return False
+        if count <= 1:
+            del self._wished[device_id]
+        else:
+            self._wished[device_id] = (count - 1, until)
+        return True
 
     # --- commands with a reply (SPEC §6.5) -------------------------------------------------
 

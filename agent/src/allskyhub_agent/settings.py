@@ -16,7 +16,7 @@ DEFAULT_PATH = Path("/var/lib/allskyhub-agent/settings.json")
 DEFAULT_HUB = "https://allskyhub.org"
 CAMERA_CHOICES = ("auto", "zwo-asi678mc", "rpi-hq", "sim")
 # Per detector (roadmap L8): off, or how readily it reports (detect/tuning.py).
-DETECTORS = ("meteor", "aurora", "lightning", "nlc")
+DETECTORS = ("meteor", "aurora", "lightning", "nlc", "transient")
 DETECT_CHOICES = ("off", "low", "normal", "high")
 # Night products (roadmap L9): x264 CRF per quality.
 TIMELAPSE_CRF = {"small": 28, "normal": 23, "high": 19}
@@ -202,6 +202,7 @@ class AgentSettings:
     detect_aurora: str = "normal"
     detect_lightning: str = "normal"
     detect_nlc: str = "normal"
+    detect_transient: str = "normal"  # SPEC §6.4 Transients (roadmap L27)
     lightning_light_source: str = "label"  # SPEC §6.4 Light source check
     # Night products and retention (roadmap L9, SPEC §4.5, §5.2).
     keep_days: int = DEFAULT_KEEP_DAYS

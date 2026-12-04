@@ -61,6 +61,12 @@ _DETECTOR_TEXT = {
         "Im Sommer in der Dämmerung; braucht die Ausrichtung.",
         "In summer twilight; needs the orientation.",
     ),
+    "transient": (
+        "Neue Sterne",
+        "New stars",
+        "Eine Nova oder ein heller Komet; braucht Ausrichtung und klare Referenznächte.",
+        "A nova or a bright comet; needs the orientation and clear reference nights.",
+    ),
 }
 
 

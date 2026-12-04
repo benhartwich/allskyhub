@@ -647,6 +647,13 @@ base64url-encoded without padding.
   grow, the hub ignores names it does not know). The agent reads them at start and then at
   most once an hour (unattended-upgrades change them, §8) and repeats the last value in
   every `status`. No other package list, no host names, no addresses.
+  `memory` (optional, null or missing for old agents; Benjamin, 2026-12-04, after
+  allsky-modules#445): `{total, available, swap_total, swap_used}` in bytes from
+  `/proc/meminfo` (`MemTotal`, `MemAvailable`, `SwapTotal`, `SwapTotal − SwapFree`; the
+  swap values 0 without swap), in every `status`. The hub and the local UI say "Die Kamera
+  lagert Speicher aus – das bremst Aufnahme und Speichern." / "The camera is swapping
+  memory, which slows down capture and saving." while more than 100 MB are swapped out
+  and less than 15 % of the memory is available.
   `waiting` (optional, null or missing while the camera captures): why it takes no frames
   yet, `{reason, since, message}`: `reason` `location` (setup has not given its place and
   time zone yet, §4.2) or `camera` (the camera failed to open or to capture 3 times in a

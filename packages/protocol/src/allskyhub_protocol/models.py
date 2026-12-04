@@ -13,7 +13,15 @@ from enum import StrEnum
 from typing import Annotated, Any, ClassVar, Literal, cast
 from uuid import uuid4
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 PROTOCOL_VERSION: Literal[1] = 1
 
@@ -449,6 +457,17 @@ class SystemInfo(BaseModel):
         return dict(pairs[:SYSTEM_PACKAGES_MAX])
 
 
+class MemoryInfo(BaseModel):
+    """Memory and swap in bytes (SPEC §6.3 `memory`): a camera that swaps captures and
+    saves slowly (allsky-modules#445)."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+    total: int = Field(ge=0)
+    available: int = Field(ge=0)
+    swap_total: int = Field(default=0, ge=0)
+    swap_used: int = Field(default=0, ge=0)
+
+
 class Status(_Body):
     """Periodic device status (SPEC §6.3)."""
 
@@ -490,6 +509,17 @@ class Status(_Body):
     waiting: Waiting | None = None
     # SPEC §6.3: OS, kernel and the versions of SYSTEM_PACKAGES; null on older agents.
     system: SystemInfo | None = None
+    # SPEC §6.3: memory and swap from /proc/meminfo; null on older agents. An odd value
+    # is dropped, never a refused status (deployed cameras keep working).
+    memory: MemoryInfo | None = None
+
+    @field_validator("memory", mode="before")
+    @classmethod
+    def _memory(cls, value: Any) -> Any:
+        try:
+            return MemoryInfo.model_validate(value) if value is not None else None
+        except ValidationError:
+            return None
 
 
 class HdrInfo(BaseModel):

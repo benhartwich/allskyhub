@@ -50,6 +50,11 @@ def test_orientation_levels() -> None:
     assert wrapped.north_deg == 0
     assert sky_now.orientation({"orientation": None}) is None
     assert sky_now.orientation({"orientation": {"north_deg": "x"}}) is None
+    # SPEC §4.8 lens refit: over how many nights; older agents send none.
+    assert o.nights is None
+    refit = sky_now.orientation({"orientation": {**ORIENTATION, "nights": 5}})
+    assert refit is not None
+    assert refit.nights == 5
     assert sky_now.orientation(None) is None
 
 
@@ -109,6 +114,7 @@ async def test_live_shows_tiles_and_orientation(app: FastAPI, client: httpx.Asyn
     assert "gut eingemessen" in live
     assert "Abweichung 0,08°" in live
     assert "Norden bei 78°" in live
+    assert "Nächte angepasst" not in live  # a single frame (or an older agent)
     assert "data-flat" not in live  # older agents send no flat
 
 

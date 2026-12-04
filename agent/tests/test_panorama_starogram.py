@@ -6,6 +6,8 @@ import json
 import re
 import shutil
 import subprocess
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -198,3 +200,32 @@ def test_starogram_needs_enough_dark_frames(tmp_path: Path) -> None:
     store = _store(tmp_path, n=5)
     result = build_night(store, NIGHT, ProductConfig(ffmpeg="no-such-ffmpeg", starogram=True))
     assert result.skipped[STAROGRAM].startswith("fewer than 10 frames")
+
+
+def _fake_ffmpeg(tmp_path: Path, body: str) -> str:
+    exe = tmp_path / "fake-ffmpeg"
+    exe.write_text("#!/bin/sh\n" + body + "\n")
+    exe.chmod(0o755)
+    return str(exe)
+
+
+def _frames(n: int) -> Iterator[npt.NDArray[np.uint8]]:
+    for _ in range(n):
+        yield np.zeros((400, 400, 3), dtype=np.uint8)
+
+
+def test_a_failing_ffmpeg_reports_its_error(tmp_path: Path) -> None:
+    """It exits before taking a frame: its message counts, not "fewer than 2 frames"."""
+    ffmpeg = _fake_ffmpeg(tmp_path, 'echo "Unknown encoder libx264" >&2; exit 1')
+    reason = video.encode(_frames(5), (400, 400), tmp_path / "v.mp4", 25, 23, ffmpeg)
+    assert reason == "ffmpeg failed (exit 1): Unknown encoder libx264"
+    assert not (tmp_path / "v.tmp.mp4").exists()
+
+
+def test_a_hung_ffmpeg_is_stopped(tmp_path: Path) -> None:
+    """It takes no input: the full pipe would block the worker for ever."""
+    ffmpeg = _fake_ffmpeg(tmp_path, "exec sleep 60")
+    started = time.monotonic()
+    reason = video.encode(_frames(5), (400, 400), tmp_path / "v.mp4", 25, 23, ffmpeg, stall_s=0.5)
+    assert reason == "ffmpeg hung (no frame taken for 0.5 s), stopped"
+    assert time.monotonic() - started < 10

@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -660,21 +661,30 @@ class HubClient {
     thumb ? {'variant': 'thumb'} : null,
   );
 
-  /// The full product's bytes, for sharing (roadmap R6/R7); the hub must have it already
-  /// (`ensureProduct`).
-  Future<Uint8List> productBytes(
+  /// The full product written to `dest` piece by piece, for sharing (roadmap R6/R7): a
+  /// night video can be hundreds of MB, so it never sits in memory whole. The hub must
+  /// have it already (`ensureProduct`).
+  Future<void> downloadProduct(
     String cameraId,
     String nightId,
     String name,
+    File dest,
   ) async {
-    final response = await _http.get(
-      productUrl(cameraId, nightId, name),
-      headers: authHeaders,
-    );
+    final request = http.Request('GET', productUrl(cameraId, nightId, name))
+      ..headers.addAll(authHeaders);
+    final response = await _http.send(request);
     if (response.statusCode != 200) {
+      unawaited(response.stream.listen(null).cancel());
       throw HubException(response.statusCode, response.reasonPhrase ?? 'error');
     }
-    return response.bodyBytes;
+    final sink = dest.openWrite();
+    try {
+      await response.stream.pipe(sink);
+    } on Object {
+      await sink.close();
+      if (dest.existsSync()) dest.deleteSync();
+      rethrow;
+    }
   }
 
   /// Make sure the hub has the full product: true when it is there, false while the hub

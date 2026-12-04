@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:allskyhub_app/api/hub_client.dart';
 import 'package:allskyhub_app/screens/gallery_screens.dart';
@@ -133,10 +134,10 @@ void main() {
     expect(nightSubtitle(productsOnly), '3 Produkte');
   });
 
-  testWidgets('a product the hub has can be shared (roadmap R7)', (
+  testWidgets('a product the hub has is shared from a file (roadmap R7)', (
     tester,
   ) async {
-    final shared = <(int, String, String)>[];
+    final shared = <(String, String, String)>[];
     final client = HubClient(
       baseUrl: 'https://hub.example',
       token: 'tok',
@@ -160,17 +161,62 @@ void main() {
             hasThumb: true,
             pending: false,
           ),
-          share: (bytes, name, mime, origin) async =>
-              shared.add((bytes.length, name, mime)),
+          share: (path, mime, origin) async => shared.add((
+            path.split(Platform.pathSeparator).last,
+            File(path).readAsBytesSync().join(','),
+            mime,
+          )),
         ),
       ),
     );
     await tester.pump();
     expect(find.text('Milchstraße (Tiefenstapel)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('share-product')));
-    await tester.pump();
-    await tester.pump();
-    expect(shared, [(3, 'deepstack-20261006.jpg', 'image/jpeg')]);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('share-product')));
+      for (var i = 0; i < 100 && shared.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    expect(shared, [('deepstack-20261006.jpg', '1,2,3', 'image/jpeg')]);
+  });
+
+  test('download streams to the file and fails cleanly', () async {
+    final temp = Directory.systemTemp.createTempSync('products-test-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final client = HubClient(
+      baseUrl: 'https://hub.example',
+      token: 'tok',
+      httpClient: MockClient(
+        (request) async => request.url.path.endsWith('/a.mp4')
+            ? http.Response.bytes(List.filled(100000, 7), 200)
+            : http.Response('', 404),
+      ),
+    );
+    final file = File('${temp.path}/a.mp4');
+    await client.downloadProduct('cam', '20261006', 'a.mp4', file);
+    expect(file.lengthSync(), 100000);
+    await expectLater(
+      client.downloadProduct(
+        'cam',
+        '20261006',
+        'b.mp4',
+        File('${temp.path}/b'),
+      ),
+      throwsA(isA<HubException>()),
+    );
+    expect(File('${temp.path}/b').existsSync(), isFalse);
+  });
+
+  test('each share gets a fresh folder, the earlier ones go', () async {
+    final temp = Directory.systemTemp.createTempSync('products-test-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final other = Directory('${temp.path}/keep')..createSync();
+    final first = await shareFolder(temp: temp);
+    File('${first.path}/x.mp4').writeAsStringSync('x');
+    final second = await shareFolder(temp: temp);
+    expect(first.existsSync(), isFalse);
+    expect(second.existsSync(), isTrue);
+    expect(other.existsSync(), isTrue);
   });
 
   test('the R7 videos have titles', () {

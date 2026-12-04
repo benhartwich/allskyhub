@@ -1675,7 +1675,8 @@ interrupt line stays silent while the antenna is tuned, or `bad_data`), null whi
 Roadmap R1 (Benjamin, 2026-12-04, from the research pass: AllskyTeam's
 `allsky_raindetector`, indi-allsky #2800, Zenivo). A cheap rain board (FC-37, YL-83 and the
 like) has a comparator with a digital output that changes level while drops bridge its
-comb.
+comb. The board's VCC goes to 3.3 V (pin 1 or 17), never to 5 V: its output then carries
+5 V and damages the GPIO. The settings help says so.
 
 **Sensor.** Setting `rain_sensor`: `off` (default) or `gpio`, the board's digital output on
 `rain_gpio` (BCM pin number, no default; never the heater's or the lightning sensor's pin,

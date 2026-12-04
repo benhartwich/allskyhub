@@ -264,7 +264,10 @@ async def refresh_live(stores: Stores) -> None:
                     if app
                     else appstore.main_version(client, stores, None)
                 )
-            except httpx.HTTPError as exc:
+            except (
+                StoreError,
+                httpx.HTTPError,
+            ) as exc:  # the GitHub token, say: the rest still runs
                 log.info("main's version of %s: %s", key, exc)
             if app is not None:
                 found["main_version"] = main

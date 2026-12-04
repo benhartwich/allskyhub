@@ -3,7 +3,8 @@
 N.I.N.A.'s Advanced API plugin (christian-photo/ninaAPI, v2, default port 1888) has no
 authentication; it is reachable on the local network only. Every 30 s the agent reads the
 image history (the newest light frame: target, filter, exposure, HFR, stars) and the
-sequence (how many instructions are done), and reports it as `status.observatory`. It only
+sequence (how many instructions are done) and where the mount points (roadmap R5), and
+reports it as `status.observatory`. It only
 reads; it never controls N.I.N.A. When N.I.N.A. does not answer, `connected` is false and
 the last known state stays.
 """
@@ -11,6 +12,7 @@ the last known state stays.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, tzinfo
@@ -19,7 +21,12 @@ from typing import Any, cast
 import httpx
 from pydantic import ValidationError
 
-from allskyhub_protocol import Observatory, ObservatoryImage, ObservatorySequence
+from allskyhub_protocol import (
+    Observatory,
+    ObservatoryImage,
+    ObservatoryMount,
+    ObservatorySequence,
+)
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +41,14 @@ def _response(r: httpx.Response) -> object:
     if not isinstance(data, dict):
         return None
     return cast("dict[str, Any]", data).get("Response")
+
+
+def _optional(http: httpx.Client, path: str) -> object:
+    """An endpoint older plugin versions may lack: its failure leaves the rest."""
+    try:
+        return _response(http.get(path))
+    except (httpx.HTTPError, ValueError):
+        return None
 
 
 def _when(raw: object, tz: tzinfo) -> datetime | None:
@@ -109,6 +124,29 @@ def sequence_progress(sequence: object) -> ObservatorySequence | None:
     return ObservatorySequence(name=name, progress=round(done / len(leaves), 3))
 
 
+def mount_position(info: object, at: datetime) -> ObservatoryMount | None:
+    """From `/equipment/mount/info`: RA (hours) and Dec of a connected, unparked mount."""
+    if not isinstance(info, dict):
+        return None
+    m = cast("dict[str, Any]", info)
+    if m.get("Connected") is not True or m.get("AtPark") is True:
+        return None
+    return mount_from(m.get("RightAscension"), m.get("Declination"), at)
+
+
+def mount_from(ra_hours: object, dec_deg: object, at: datetime) -> ObservatoryMount | None:
+    """SPEC §6.3 `observatory.mount` from the hours and degrees ASCOM reports."""
+    if isinstance(ra_hours, bool) or not isinstance(ra_hours, int | float):
+        return None
+    if isinstance(dec_deg, bool) or not isinstance(dec_deg, int | float):
+        return None
+    if not math.isfinite(ra_hours) or not -90 <= dec_deg <= 90:  # NaN fails both
+        return None
+    return ObservatoryMount(
+        ra_deg=round(float(ra_hours) * 15.0 % 360.0, 4), dec_deg=round(float(dec_deg), 4), at=at
+    )
+
+
 class NinaRelay:
     def __init__(
         self,
@@ -142,12 +180,13 @@ class NinaRelay:
             with self._client() as http:
                 history = _response(http.get("/image-history", params={"all": "true"}))
                 sequence = _response(http.get("/sequence/json"))
+                mount = _optional(http, "/equipment/mount/info")
         except (httpx.HTTPError, ValueError) as exc:
             log.debug("N.I.N.A. not reachable: %s", exc)
             with self._lock:
                 old = self._state
                 self._state = (
-                    old.model_copy(update={"connected": False, "at": now})
+                    old.model_copy(update={"connected": False, "at": now, "mount": None})
                     if old is not None
                     else Observatory(at=now, connected=False)
                 )
@@ -160,6 +199,7 @@ class NinaRelay:
                 target=target,
                 sequence=sequence_progress(sequence),
                 last_image=image,
+                mount=mount_position(mount, now),
             )
         except ValidationError as exc:
             log.warning("unexpected answer from N.I.N.A.: %d errors", exc.error_count())

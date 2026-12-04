@@ -123,6 +123,7 @@ class SkyOverlayPainter extends CustomPainter {
   static const _sat = Color(0xFF8CE6C8);
   static const _air = Color(0xFFFFC45C);
   static const _balloon = Color(0xFFFF9E7A);
+  static const _telescope = Color(0xFF78E6FF);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -260,6 +261,24 @@ class SkyOverlayPainter extends CustomPainter {
     if (shown.contains(SkyLayer.aircraft)) moving(overlay.aircraft, _air);
     if (shown.contains(SkyLayer.satellites)) moving(overlay.satellites, _sat);
     if (shown.contains(SkyLayer.balloons)) moving(overlay.balloons, _balloon);
+
+    // Roadmap R5: where the telescope points, always shown when the hub sends it.
+    if (overlay.telescope case final t?) {
+      final o = at(t.x, t.y);
+      final paint = stroke(_telescope, 2);
+      const arm = 14.0, gap = 5.0;
+      canvas
+        ..drawCircle(o, 7, paint)
+        ..drawLine(o.translate(-arm, 0), o.translate(-gap, 0), paint)
+        ..drawLine(o.translate(gap, 0), o.translate(arm, 0), paint)
+        ..drawLine(o.translate(0, -arm), o.translate(0, -gap), paint)
+        ..drawLine(o.translate(0, gap), o.translate(0, arm), paint);
+      text(
+        t.target ?? tr('Teleskop', 'Telescope'),
+        o + const Offset(arm + 4, -10),
+        _telescope,
+      );
+    }
   }
 
   @override

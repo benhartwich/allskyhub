@@ -656,7 +656,12 @@ base64url-encoded without padding.
   current target's name; `sequence` `{name, progress}` with `progress` 0..1, or null;
   `last_image` `{at, filter, exposure_s, hfr, stars}`, or null; `safe` is what the
   camera's own safety monitor (§7.5) says, or null while it is off. Only these metadata
-  are relayed, never N.I.N.A.'s images.
+  are relayed, never N.I.N.A.'s images. `mount` (optional, missing from older agents;
+  roadmap R5, Benjamin, 2026-12-04): `{ra_deg, dec_deg, at}`, where the telescope points,
+  right ascension 0..360 and declination -90..90 in degrees as the mount reports them
+  (normally of date), `at` when the agent read them; null while the mount is not
+  connected, parked or not answering. With `telescope_alpaca_url` and no `nina_url`,
+  `observatory` is `{source: "alpaca", at, connected, safe, mount}` and the rest null.
   `alpaca_error` (null, or `port_in_use` while `alpaca_enabled` is on but the Alpaca
   server could not start, §7.5).
   `capture_paused` (optional, default false): the owner paused capture (§4.1).
@@ -1423,6 +1428,20 @@ authentication, so there is no key setting (Benjamin, 2026-10-13). Target names 
 sequences can be private: the hub shows `observatory` to the owner and the camera's
 members, and on the public page only with the section `observatory` (§6.8, default
 false).
+
+**Telescope on the live image.** Roadmap R5 (Benjamin, 2026-12-04). The agent reports where
+the telescope points as `status.observatory.mount` (§6.3): from N.I.N.A.'s mount
+(`/equipment/mount/info`, read with the rest every 30 s), or, with the setting
+`telescope_alpaca_url` (for example `http://192.168.1.30:11111`, which means telescope 0,
+or a full `…/api/v1/telescope/<n>` device URL; empty = off), from an Alpaca Telescope:
+`connected`, `atpark`, `rightascension`, `declination` every 30 s. The Alpaca telescope
+wins over N.I.N.A. Both only read; the agent never moves the mount. `nina_url` and
+`telescope_alpaca_url` are changed by the owner only, never by a shared admin (roadmap
+C10). The hub turns the position into altitude and azimuth at the image's time and draws a
+crosshair with the target's name (or "Teleskop" / "Telescope") onto the live image with the
+lens of §4.8, when the position is at most 10 minutes older or newer than the image, above
+the horizon and inside the frame. The crosshair is for the owner and the camera's members
+only (camera page, and the app's sky overlay), never on public pages.
 
 ### 7.6 HTTPS
 

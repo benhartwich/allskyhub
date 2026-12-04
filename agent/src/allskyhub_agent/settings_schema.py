@@ -399,6 +399,21 @@ def _observatory_entries() -> list[dict[str, Any]]:
                 "reads target, sequence and last image and shows them on the hub. Empty: off.",
             },
         },
+        {
+            "key": "telescope_alpaca_url",
+            "type": "string",
+            "label": {"de": "Teleskop (Alpaca)", "en": "Telescope (Alpaca)"},
+            "group": group,
+            "max_length": 200,
+            "help": {
+                "de": "Adresse einer Montierung mit ASCOM Alpaca, z. B. http://192.168.1.30:11111. "
+                "Der Hub zeigt im Livebild, wohin das Teleskop zeigt. Ohne diese Angabe nimmt "
+                "die Kamera die Position aus N.I.N.A. Leer: aus.",
+                "en": "Address of a mount with ASCOM Alpaca, e.g. http://192.168.1.30:11111. "
+                "The hub shows on the live image where the telescope points. Without it the "
+                "camera takes the position from N.I.N.A. Empty: off.",
+            },
+        },
     ]
 
 
@@ -1025,7 +1040,7 @@ def check(schema: list[SettingSpec], changes: Mapping[str, Any]) -> list[str]:
     """Invalid keys of a partial update (SPEC §6.5): the schema, then the fixed checks
     (time zone name, location pair) of `SetSettingsArgs`."""
     bad = set(invalid_settings(schema, changes))
-    for k in ("nina_url", "adsb_url"):
+    for k in ("nina_url", "adsb_url", "telescope_alpaca_url"):
         url: object = changes.get(k)
         if isinstance(url, str) and not valid_http_url(url):
             bad.add(k)

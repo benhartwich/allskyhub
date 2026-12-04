@@ -71,6 +71,29 @@ void main() {
     expect(o.gridLabels.map((m) => m.text), ['30°', 'N']);
   });
 
+  testWidgets('the telescope cross (roadmap R5)', (tester) async {
+    final o = SkyOverlay.fromJson(
+      jsonDecode(jsonEncode(_overlayJson)) as Map<String, dynamic>,
+    );
+    expect(o.telescope, isNull); // older hubs send none
+    final scoped = SkyOverlay.fromJson({
+      ...jsonDecode(jsonEncode(_overlayJson)) as Map<String, dynamic>,
+      'telescope': {'x': 600, 'y': 600, 'target': null},
+    });
+    expect((scoped.telescope!.x, scoped.telescope!.y), (600.0, 600.0));
+    expect(scoped.telescope!.target, isNull);
+    await tester.pumpWidget(
+      _host(
+        SizedBox(
+          width: 300,
+          height: 300,
+          child: CustomPaint(painter: SkyOverlayPainter(scoped, const {})),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the layers paint and switch', (tester) async {
     final overlay = SkyOverlay.fromJson(
       jsonDecode(jsonEncode(_overlayJson)) as Map<String, dynamic>,

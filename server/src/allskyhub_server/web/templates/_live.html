@@ -10,6 +10,8 @@
   {% if ov %}{% include "_sky_overlay.html" %}{% endif %}
   {% if air %}{% include "_air_overlay.html" %}{% endif %}
   {% if lay %}{% include "_sky_layers.html" %}{% endif %}
+  {% set scope = telescope_marker(device) %}
+  {% if scope %}{% include "_telescope.html" %}{% endif %}
   </div>
   {% if ov or air or lay %}{% include "_layer_chips.html" %}{% endif %}
   <figcaption class="muted">{{ t('Bild', 'Image') }} {{ device.latest_image_at | age }}{% if online %} · live{% endif %}{% if air %}<span class="air-credit"> · {{ air.credit }}</span>{% endif %}{% if lay and lay.balloons %}<span class="balloon-credit"> · {{ balloon_credit }}</span>{% endif %}</figcaption>

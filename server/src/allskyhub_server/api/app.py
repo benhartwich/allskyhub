@@ -477,6 +477,14 @@ async def camera_sky_overlay(
     )  # fmt: skip
     drawn["aircraft_credit"] = aircraft.CREDIT if planes is not None else None
     drawn["balloons_credit"] = radiosondes.CREDIT if drawn["balloons"] else None
+    # R5: where the telescope points, for the camera's own viewers like the observatory;
+    # the app names it "Teleskop" / "Telescope" without a target.
+    scope = sky_overlay.telescope(device.last_status, at)
+    drawn["telescope"] = (
+        {"x": round(scope.x, 1), "y": round(scope.y, 1), "target": scope.target}
+        if scope is not None
+        else None
+    )
     return drawn
 
 

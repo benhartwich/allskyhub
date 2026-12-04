@@ -70,14 +70,39 @@ def load_avg(path: Path = _LOADAVG) -> list[float] | None:
 
 
 def memory(path: Path = _MEMINFO) -> dict[str, int] | None:
-    """Total and available memory in bytes."""
+    """Total and available memory in bytes, and the swap's size and use (0 without swap:
+    a camera that swaps captures and saves slowly, allsky-modules#445)."""
     try:
         rows = dict(line.split(":", 1) for line in path.read_text().splitlines() if ":" in line)
         total = int(rows["MemTotal"].split()[0]) * 1024
         available = int(rows["MemAvailable"].split()[0]) * 1024
     except (OSError, ValueError, KeyError, IndexError):
         return None
-    return {"total": total, "available": available}
+    try:
+        swap_total = int(rows["SwapTotal"].split()[0]) * 1024
+        swap_free = int(rows["SwapFree"].split()[0]) * 1024
+    except (ValueError, KeyError, IndexError):
+        swap_total = swap_free = 0
+    return {
+        "total": total,
+        "available": available,
+        "swap_total": swap_total,
+        "swap_used": max(0, swap_total - swap_free),
+    }
+
+
+# Swapping noticeably: much in swap and little memory left (both, as swap a burst filled
+# may stay used for days while memory is free again).
+SWAP_USED_MIN = 100 * 1024 * 1024
+AVAILABLE_LOW = 0.15
+
+
+def swapping(mem: dict[str, int] | None) -> bool:
+    if not mem or not mem.get("total"):
+        return False
+    return (
+        mem.get("swap_used", 0) > SWAP_USED_MIN and mem["available"] < AVAILABLE_LOW * mem["total"]
+    )
 
 
 def disk(path: Path) -> dict[str, int] | None:

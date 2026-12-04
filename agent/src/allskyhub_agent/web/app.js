@@ -321,6 +321,8 @@ const T = {
     "sys.load": "Last {l} ({n} Kerne)",
     "sys.memory": "Arbeitsspeicher",
     "sys.memoryOf": "{a} von {b}",
+    "sys.swap": "Auslagerung: {a}",
+    "sys.swapping": "Die Kamera lagert Speicher aus – das bremst Aufnahme und Speichern.",
     "sys.diskFree": "{a} frei von {b}",
     "sys.portBusy": "Port belegt",
     "sys.portBusyHelp": "Port {port} oder 32227 nutzt schon ein anderes Programm (z. B. ASCOM Remote).",
@@ -772,6 +774,8 @@ const T = {
     "sys.load": "load {l} ({n} cores)",
     "sys.memory": "Memory",
     "sys.memoryOf": "{a} of {b}",
+    "sys.swap": "Swap: {a}",
+    "sys.swapping": "The camera is swapping memory, which slows down capture and saving.",
     "sys.diskFree": "{a} free of {b}",
     "sys.portBusy": "Port in use",
     "sys.portBusyHelp": "Port {port} or 32227 is already used by another program (e.g. ASCOM Remote).",
@@ -2242,7 +2246,9 @@ async function viewSystem() {
       <dt>${t("sys.uptime")}</dt><dd>${fmtUptime(hw.uptime_s)}</dd>
       ${hw.cpu_temp_c != null ? `<dt>CPU</dt><dd>${fmtTemp(hw.cpu_temp_c)}${hw.load ? ` · ${t("sys.load", { l: hw.load[0].toFixed(2), n: hw.cpus || "?" })}` : ""}</dd>` : ""}
       ${hw.memory ? `<dt>${t("sys.memory")}</dt><dd>${t("sys.memoryOf", { a: fmtBytes(hw.memory.total - hw.memory.available), b: fmtBytes(hw.memory.total) })}
-          ${meter(hw.memory.total - hw.memory.available, hw.memory.total)}</dd>` : ""}
+          ${meter(hw.memory.total - hw.memory.available, hw.memory.total)}
+          ${hw.memory.swap_used ? `<p class="muted small">${t("sys.swap", { a: fmtBytes(hw.memory.swap_used) })}</p>` : ""}
+          ${hw.swapping ? `<p><span class="badge warn">${t("sys.swapping")}</span></p>` : ""}</dd>` : ""}
       ${hw.disk ? `<dt>${t("storage")}</dt><dd>${t("sys.diskFree", { a: fmtBytes(hw.disk.free), b: fmtBytes(hw.disk.total) })}
           ${meter(hw.disk.total - hw.disk.free, hw.disk.total)}</dd>` : ""}
       ${power}

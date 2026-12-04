@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -172,6 +173,28 @@ def startrails(frames: list[tuple[Path, float]], cfg: ProductConfig) -> U8 | Non
     return acc
 
 
+# Products are built while the camera captures: below capture in CPU and disk, and few
+# encoder threads, so x264's frames in flight fit a Zero 2 W's 512 MB (allsky-modules#445:
+# a 2 GB Pi 4 swapped for 35 minutes over a timelapse of 3096x2080 frames).
+BACKGROUND_NICE = 15
+ENCODER_THREADS_MAX = 2
+
+
+def background(cmd: list[str]) -> list[str]:
+    """``cmd`` behind ``nice`` (15 lower than the agent, at most 19) and ``ionice``'s idle
+    class, each only where it is installed."""
+    prefix: list[str] = []
+    if (ionice := shutil.which("ionice")) is not None:
+        prefix += [ionice, "-c", "3"]
+    if (nice := shutil.which("nice")) is not None:
+        prefix += [nice, "-n", str(BACKGROUND_NICE)]
+    return prefix + cmd
+
+
+def encoder_threads() -> int:
+    return max(1, min(ENCODER_THREADS_MAX, os.cpu_count() or 1))
+
+
 def timelapse(paths: list[Path], out: Path, cfg: ProductConfig) -> str | None:
     """Encode the frames with ffmpeg; returns None on success, else the reason."""
     exe = shutil.which(cfg.ffmpeg)
@@ -192,11 +215,13 @@ def timelapse(paths: list[Path], out: Path, cfg: ProductConfig) -> str | None:
         "-f", "concat", "-safe", "0", "-i", str(list_path),
         "-vf", scale, "-r", str(cfg.timelapse_fps),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", str(cfg.timelapse_crf),
-        "-pix_fmt", "yuv420p",
+        "-pix_fmt", "yuv420p", "-threads", str(encoder_threads()),
         "-movflags", "+faststart", str(tmp),
     ]  # fmt: skip
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=3600)  # noqa: S603
+        res = subprocess.run(  # noqa: S603
+            background(cmd), capture_output=True, text=True, check=False, timeout=3600
+        )
     finally:
         list_path.unlink(missing_ok=True)
     if res.returncode != 0 or not tmp.exists():

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import threading
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -320,3 +322,53 @@ def test_twilight_frames_stay_out_of_the_startrails(tmp_path: Path) -> None:
     build_night(store, night, ProductConfig(timelapse=False))
     with PILImage.open(store.night_dir(night) / STARTRAILS) as st:
         assert int(np.asarray(st).max()) < 60
+
+
+def test_ffmpeg_runs_below_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """allsky-modules#445: the timelapse must not slow down capture. ffmpeg behind
+    ionice's idle class and nice, with few encoder threads; the scaling stays."""
+    from allskyhub_agent.products import build
+
+    tools = {"ffmpeg": "/usr/bin/ffmpeg", "nice": "/usr/bin/nice", "ionice": "/usr/bin/ionice"}
+    monkeypatch.setattr(shutil, "which", lambda name: tools.get(name))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        ran.append(cmd)
+        Path(cmd[-1]).write_bytes(b"mp4")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    frames = [tmp_path / f"{i}.jpg" for i in range(3)]
+    assert build.timelapse(frames, tmp_path / "t.mp4", ProductConfig()) is None
+    cmd = ran[0]
+    assert cmd[:6] == ["/usr/bin/ionice", "-c", "3", "/usr/bin/nice", "-n", "15"]
+    assert cmd[6] == "/usr/bin/ffmpeg"
+    assert cmd[cmd.index("-threads") + 1] == "2"
+    assert "scale='min(1920,iw)':-2" in cmd
+    # Without nice and ionice (another system): ffmpeg as before.
+    del tools["nice"], tools["ionice"]
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
+    assert build.timelapse(frames, tmp_path / "t.mp4", ProductConfig()) is None
+    assert ran[1][0] == "/usr/bin/ffmpeg"
+    assert ran[1][ran[1].index("-threads") + 1] == "1"
+
+
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="needs setpriority")
+def test_the_products_thread_runs_below_capture() -> None:
+    from allskyhub_agent.products import build, worker
+
+    seen: list[int] = []
+
+    def body() -> None:
+        worker._lower_priority()  # pyright: ignore[reportPrivateUsage]
+        seen.append(os.getpriority(os.PRIO_PROCESS, threading.get_native_id()))
+
+    before = os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
+    t = threading.Thread(target=body)
+    t.start()
+    t.join()
+    assert seen == [max(before, build.BACKGROUND_NICE)]
+    # Only that thread: capture's stays.
+    assert os.getpriority(os.PRIO_PROCESS, threading.get_native_id()) == before

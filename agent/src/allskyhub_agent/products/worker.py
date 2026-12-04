@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import queue
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, tzinfo
 
-from allskyhub_agent.products.build import NightProducts, ProductConfig, build_night
+from allskyhub_agent.products.build import (
+    BACKGROUND_NICE,
+    NightProducts,
+    ProductConfig,
+    build_night,
+)
 from allskyhub_agent.products.day import DayConfig, DuskDetector, build_day
 from allskyhub_agent.store.images import ImageStore
 from allskyhub_protocol import FrameInfo, Mode
@@ -81,6 +88,7 @@ class ProductWorker:
         self._q.put(("night", night))
 
     def _run(self) -> None:
+        _lower_priority()
         while True:
             try:
                 item = self._q.get(timeout=self._free_check_s)
@@ -142,3 +150,11 @@ class ProductWorker:
     def stop(self, timeout: float = 5.0) -> None:
         self._q.put(None)
         self._thread.join(timeout)
+
+
+def _lower_priority() -> None:
+    """Keogram and startrails are built in this thread: below capture (Linux gives each
+    thread its own nice value; ffmpeg gets its own in build.background)."""
+    # Not Linux, or not allowed: build as before.
+    with contextlib.suppress(OSError, AttributeError):
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), BACKGROUND_NICE)

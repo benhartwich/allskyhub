@@ -201,6 +201,19 @@ The fitted lens maps a direction (alt, az) to a pixel (x, y) of the solved frame
 `cx`, `cy`, `a1`, `a3` are pixels of a `width` × `height` frame; for another size of the
 same frame (thumbnails, the latest image) they scale with the width.
 
+**Lens refit over several nights** (roadmap R9, Benjamin 2026-12-04, after RMS #1154/#1158).
+Between the solves, once a night on a clear frame chosen as above, the agent matches the
+stars from the kept orientation (the same refinement, on this frame alone) and keeps the
+pairs (alt, az, x, y), at most 400 a night, of the last 7 nights in
+`<data>/calibration/lens_pairs.json`. From 3 nights on it fits the lens (`cx`, `cy`,
+`a1`, `a3`, rotation and tilt) to all pairs at once and keeps it under the same rule
+(≥ 12 stars, ≤ 0.6° RMS) as the orientation, `solved_at` the frame's time and `nights`
+the nights fitted over. When one night's own fit lies more than 0.25° in rotation or tilt,
+or more than 0.3 % of the frame width in its centre, from the kept orientation, or after
+a solve that does, the camera moved: the pairs start again, and that fit is the
+orientation (`nights` 1). Another frame size starts them again too. A kept refit counts as
+a solve for the 7 days.
+
 **Local fit for bright meteors** (fireball package B, Benjamin 2026-11-05). For a meteor
 with `peak` ≥ 0.9 or a track of at least 15° in the sky, the agent fits the stars of the
 event's own frame within 15° of the track (magnitude ≤ 4, Hipparcos, at the mid-exposure
@@ -595,7 +608,8 @@ base64url-encoded without padding.
   card on the camera page while `frames`, `mask` or `orientation` is not `ok`, and any
   other `fail` as a warning there.
   `orientation` (null until solved, §4.8): `{north_deg, mirrored, solved_at, stars,
-  rms_deg}`. `north_deg` (0..360) is the image direction of north at the horizon, 0 = up,
+  rms_deg}`, and optionally `nights` (int ≥ 1, missing from older agents): the nights the
+  lens was fitted over (§4.8 lens refit; 1 for a single frame). `north_deg` (0..360) is the image direction of north at the horizon, 0 = up,
   clockwise, like `direction_deg` in events; `mirrored` true means east is
   counter-clockwise from north (the usual view of a camera looking up). The azimuth of
   an image direction d is (north_deg − d) mod 360 when mirrored, else

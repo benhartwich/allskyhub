@@ -135,3 +135,73 @@ def test_meteor_event_gets_its_sky_position(tmp_path: Path) -> None:
 def _num(value: EventValue) -> float:
     assert isinstance(value, int | float)
     return float(value)
+
+
+def test_lens_refit_over_nights_and_a_moved_camera(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC §4.8 lens refit: once a night the stars from the kept orientation; from three
+    nights the lens fitted to all; a night far off (camera turned) starts again."""
+    kept = replace(SOL, width=W, height=H, cx=960.0, cy=540.0)
+    tonight = {"sol": kept}
+    seen: list[int] = []
+
+    def fake_match(gray: np.ndarray, at: datetime, lat: float, lon: float,
+                   sol: Solution) -> tuple[Solution, np.ndarray]:  # fmt: skip
+        return tonight["sol"], np.full((50, 4), float(at.day))
+
+    def fake_pooled(pairs: np.ndarray, sol: Solution) -> Solution:
+        seen.append(len(pairs))
+        return replace(sol, a3=-130.0, stars=len(pairs))
+
+    monkeypatch.setattr(orientation_mod, "match_stars", fake_match)
+    monkeypatch.setattr(orientation_mod, "fit_pooled", fake_pooled)
+    img = tmp_path / "f.jpg"
+    cv2.imwrite(str(img), np.zeros((10, 10), np.uint8))
+    path = tmp_path / "cal" / "orientation.json"
+    o = Orienter(path, location=lambda: (LAT, LON))
+    o.store(kept, AT)
+
+    def night(n: int) -> None:
+        def at(i: int) -> FrameInfo:
+            f = frame(i)
+            day = f.captured_at + timedelta(days=n)
+            return f.model_copy(update={"captured_at": day, "night_id": day.strftime("%Y%m%d")})
+
+        assert not o.consider(at(0), img, sky(0.0))
+        assert o.consider(at(2), img, sky(0.0))
+        o.join(5)
+        assert not o.consider(at(3), img, sky(0.0))  # once a night
+
+    night(1)
+    night(2)
+    assert seen == []  # two nights: not yet
+    latest = o.latest
+    assert latest is not None
+    assert latest.nights == 1
+    night(3)
+    assert seen == [150]
+    latest = o.latest
+    assert latest is not None
+    assert latest.nights == 3
+    assert latest.stars == 150
+    assert o.solution is not None
+    assert o.solution.a3 == -130.0
+    assert (tmp_path / "cal" / "lens_pairs.json").exists()
+    # After a restart: the pairs and the nights stay.
+    again = Orienter(path, location=lambda: (LAT, LON))
+    assert again.latest is not None
+    assert again.latest.nights == 3
+
+    # The camera was turned by a degree: tonight's own fit becomes the orientation and
+    # the pairs start again from it.
+    tonight["sol"] = replace(kept, rot=kept.rot + 1.0)
+    night(4)
+    latest = o.latest
+    assert latest is not None
+    assert latest.nights == 1
+    assert latest.north_deg == pytest.approx((kept.rot + 1.0) % 360, abs=0.05)
+    assert seen == [150]
+    night(5)
+    night(6)
+    assert seen == [150, 150]  # three nights since the turn

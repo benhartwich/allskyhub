@@ -268,6 +268,9 @@ class Orientation(BaseModel):
     stars: int = Field(ge=0)
     rms_deg: float = Field(ge=0)
     lens: Lens | None = None  # optional, for drawing the sky onto the image
+    # SPEC §4.8 lens refit: the nights the lens was fitted over (1: a single frame); null
+    # on older agents.
+    nights: int | None = Field(default=None, ge=1)
 
 
 class Flat(BaseModel):

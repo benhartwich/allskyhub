@@ -551,12 +551,54 @@ def solve_verdict(
     verdict = accept(n, rms_deg, rivals[0][0] if rivals else 0)
     if not verdict:
         return None, verdict
+    return _solution(p, flip, n, rms_px, rms_deg, w, h), verdict
+
+
+def _solution(
+    p: list[float], flip: float, n: int, rms_px: float, rms_deg: float, w: int, h: int
+) -> Solution:
     return Solution(
         cx=round(p[0], 2), cy=round(p[1], 2), a1=round(p[2], 3), a3=round(p[3], 3),
         rot=round(p[4] % 360.0, 3), flip=flip, tilt_east=round(p[5], 3),
         tilt_north=round(p[6], 3), stars=n, rms_px=round(rms_px, 2), rms_deg=round(rms_deg, 3),
         width=w, height=h,
-    ), verdict  # fmt: skip
+    )  # fmt: skip
+
+
+# --- lens refit over several nights (SPEC §4.8) -----------------------------------------
+
+
+def match_stars(
+    gray: Gray, utc: datetime, lat: float, lon: float, sol: Solution
+) -> tuple[Solution, F] | None:
+    """A clear frame's stars matched from a known orientation: the orientation refined on
+    this frame alone and its pairs (alt, az, x, y); None on another frame size or without
+    an accepted fit (SPEC §4.8)."""
+    h, w = gray.shape
+    if sol.width and (w, h) != (sol.width, sol.height):
+        return None
+    cat = catalogue(utc, lat, lon)
+    stars = star_map(gray)
+    sky = sky_region(gray)
+    p, pairs = _refine(cat, stars, sky, _noise_threshold(stars, sky), sol.params, sol.flip, w)
+    if p is None:
+        return None
+    rms_px, rms_deg = residuals(pairs, p, sol.flip)
+    if not accept(len(pairs), rms_deg):
+        return None
+    return _solution(p, sol.flip, len(pairs), rms_px, rms_deg, w, h), pairs
+
+
+def fit_pooled(pairs: F, sol: Solution) -> Solution | None:
+    """The lens fitted to the star pairs of several nights at once (all free: centre,
+    scale, distortion, rotation, tilt), from ``sol``; None unless accepted (SPEC §4.8)."""
+    if len(pairs) < MIN_STARS:
+        return None
+    p = _fit(pairs, sol.params, sol.flip, free_a3=True, free_tilt=True)
+    rms_px, rms_deg = residuals(pairs, p, sol.flip)
+    if not accept(len(pairs), rms_deg):
+        return None
+    return _solution(p, sol.flip, len(pairs), rms_px, rms_deg, sol.width, sol.height)
 
 
 def sky_band(

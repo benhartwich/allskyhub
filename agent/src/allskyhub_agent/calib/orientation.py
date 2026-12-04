@@ -4,6 +4,14 @@ The solve takes about 20 s on a Pi 4, so it runs in its own thread on a stored f
 a clear frame at astronomical night (sky meter: little cloud, many stars) with a second
 clear frame 20-40 min before it, at most a few tries per night, and again after a week
 to notice a camera that was bumped or turned. The result is kept on disk.
+
+Lens refit (SPEC §4.8, RMS PR #1154/#1158): once a night, on a clear frame, the stars are
+matched from the kept orientation and their pairs (alt, az, x, y) kept per night for the
+last `refit_keep_nights` nights (`calibration/lens_pairs.json`). From `refit_min_nights`
+nights on, the lens is fitted to all of them at once: many more stars across the whole
+sky than one frame has, so the distortion and the tilt stay right as the housing settles.
+A night whose own fit lies away from the kept orientation (turned or shifted) means the
+camera moved: the pairs start again from that night, and its fit becomes the orientation.
 """
 
 from __future__ import annotations
@@ -18,9 +26,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import numpy.typing as npt
 
 from allskyhub_protocol import FrameInfo, Lens, Orientation, SkyMetrics
-from allskyhub_solve.solve import Solution, solve
+from allskyhub_solve.solve import Solution, fit_pooled, match_stars, solve
+
+PAIRS_FILE = "lens_pairs.json"
 
 log = logging.getLogger(__name__)
 
@@ -35,13 +46,19 @@ class OrientationConfig:
     retry_s: float = 1800.0  # between tries in one night
     max_tries: int = 3  # per night
     resolve_after: timedelta = timedelta(days=7)
+    refit_min_nights: int = 3
+    refit_keep_nights: int = 7
+    refit_pairs_per_night: int = 400
+    # A night's own fit this far from the kept one: the camera moved.
+    moved_deg: float = 0.25
+    moved_px_frac: float = 0.003  # of the frame width, for the centre
 
 
 def read_orientation(path: Path) -> tuple[Solution, datetime] | None:
     """The kept solution and when it was solved, None if there is none (yet)."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        sol = Solution(**{k: v for k, v in raw.items() if k != "solved_at"})
+        sol = Solution(**{k: v for k, v in raw.items() if k not in ("solved_at", "nights")})
         at = datetime.fromisoformat(raw["solved_at"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
@@ -68,12 +85,28 @@ class Orienter:
         self._tries = 0
         self._last_try: datetime | None = None
         self._thread: threading.Thread | None = None
+        self._nights = 0  # nights the kept lens was fitted over (1: a single frame)
+        self._pairs_path = path.with_name(PAIRS_FILE)
+        self._pairs: dict[str, list[list[float]]] = {}
+        self._collected: str | None = None  # the night whose pairs are kept
         self._load()
 
     def _load(self) -> None:
         kept = read_orientation(self._path)
         if kept is not None:
             self._solution, self._solved_at = kept
+            try:
+                nights = json.loads(self._path.read_text(encoding="utf-8")).get("nights")
+            except (OSError, ValueError, AttributeError):
+                nights = None
+            self._nights = nights if isinstance(nights, int) else 1
+        try:
+            raw = json.loads(self._pairs_path.read_text(encoding="utf-8"))
+            sol = self._solution
+            if sol is not None and (raw.get("width"), raw.get("height")) == (sol.width, sol.height):
+                self._pairs = {str(k): v for k, v in raw.get("nights", {}).items()}
+        except (OSError, ValueError, AttributeError):
+            self._pairs = {}
 
     @property
     def solution(self) -> Solution | None:
@@ -93,6 +126,7 @@ class Orienter:
             solved_at=at,
             stars=sol.stars,
             rms_deg=sol.rms_deg,
+            nights=self._nights,
             # The fitted lens for drawing the sky onto the image (SPEC §4.8); unknown
             # without the frame size (files from before it was kept).
             lens=Lens(
@@ -131,8 +165,11 @@ class Orienter:
         self._clear.append((at, image_path))
         self._clear = [c for c in self._clear if (at - c[0]).total_seconds() <= cfg.pair_max_s]
         with self._lock:
-            solved_at = self._solved_at
-        if solved_at is not None and at - solved_at < cfg.resolve_after:
+            solved_at, sol = self._solved_at, self._solution
+        due = solved_at is None or at - solved_at >= cfg.resolve_after
+        # Once a night the stars for the lens refit, from the kept orientation.
+        collect = not due and sol is not None and self._collected != frame.night_id
+        if not due and not collect:
             return False
         if self._tries >= cfg.max_tries or self.busy():
             return False
@@ -146,14 +183,22 @@ class Orienter:
         self._last_try = at
         # Stars at mid-exposure: they move up to 0.4° during a 90 s exposure.
         mid = at + timedelta(microseconds=frame.exposure_us // 2)
-        self._thread = threading.Thread(
-            target=self._solve, args=(image_path, earlier[0][1], mid, loc), name="solve",
-            daemon=True,
-        )  # fmt: skip
+        if collect:
+            self._thread = threading.Thread(
+                target=self._collect, args=(image_path, mid, loc, frame.night_id),
+                name="lens-refit", daemon=True,
+            )  # fmt: skip
+        else:
+            self._thread = threading.Thread(
+                target=self._solve, args=(image_path, earlier[0][1], mid, loc, frame.night_id),
+                name="solve", daemon=True,
+            )  # fmt: skip
         self._thread.start()
         return True
 
-    def _solve(self, path: Path, static_path: Path, at: datetime, loc: tuple[float, float]) -> None:
+    def _solve(
+        self, path: Path, static_path: Path, at: datetime, loc: tuple[float, float], night: str
+    ) -> None:
         try:
             gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             static = cv2.imread(str(static_path), cv2.IMREAD_GRAYSCALE)
@@ -172,16 +217,93 @@ class Orienter:
         if sol is None:
             log.info("plate solve: no clear solution for %s", path.name)
             return
+        with self._lock:
+            before = self._solution
+        if before is None or self.moved(sol, before):
+            self._reset_pairs()  # a new camera position: the refit starts again
+        self._collected = night  # this night's try is spent on the solve
         self.store(sol, at)
         log.info("plate solve: north at %.1f°, %d stars, %.2f°", sol.rot, sol.stars, sol.rms_deg)
 
-    def store(self, sol: Solution, at: datetime) -> None:
+    def moved(self, new: Solution, kept: Solution) -> bool:
+        """The camera was turned, tilted or shifted: another frame size, or a fit of one
+        night this far from the kept orientation."""
+        cfg = self._cfg
+        if (new.width, new.height) != (kept.width, kept.height) or new.flip != kept.flip:
+            return True
+        turn = abs((new.rot - kept.rot + 180.0) % 360.0 - 180.0)
+        tilt = max(abs(new.tilt_east - kept.tilt_east), abs(new.tilt_north - kept.tilt_north))
+        shift = float(np.hypot(new.cx - kept.cx, new.cy - kept.cy))
+        return (
+            turn > cfg.moved_deg
+            or tilt > cfg.moved_deg
+            or shift > cfg.moved_px_frac * max(new.width, 1)
+        )
+
+    def _collect(self, path: Path, at: datetime, loc: tuple[float, float], night: str) -> None:
+        """SPEC §4.8 lens refit: this night's stars from the kept orientation."""
+        with self._lock:
+            kept = self._solution
+        if kept is None:
+            return
+        try:
+            gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            if gray is None:
+                return
+            found = match_stars(np.asarray(gray, dtype=np.uint8), at, loc[0], loc[1], kept)
+        except Exception:  # a broken frame must not stop the agent
+            log.exception("lens refit: matching failed for %s", path.name)
+            return
+        if found is None:
+            log.info("lens refit: no clear match for %s", path.name)
+            return
+        tonight, pairs = found
+        self._collected = night
+        if self.moved(tonight, kept):
+            # Moved: tonight's own fit is the orientation, the refit starts from it.
+            log.info("lens refit: the camera moved, starting again from night %s", night)
+            self._reset_pairs()
+            self._keep_pairs(night, pairs, tonight)
+            self.store(tonight, at, nights=1)
+            return
+        self._keep_pairs(night, pairs, kept)
+        if len(self._pairs) < self._cfg.refit_min_nights:
+            return
+        pooled = fit_pooled(np.array([p for n in self._pairs.values() for p in n]), kept)
+        if pooled is None:
+            log.info("lens refit over %d nights not accepted", len(self._pairs))
+            return
+        self.store(pooled, at, nights=len(self._pairs))
+        log.info("lens refit over %d nights: %d stars, %.3f°, a3 %.2f", len(self._pairs),
+                 pooled.stars, pooled.rms_deg, pooled.a3)  # fmt: skip
+
+    def _keep_pairs(self, night: str, pairs: npt.NDArray[np.float64], sol: Solution) -> None:
+        cfg = self._cfg
+        rows = [[round(float(v), 3) for v in row] for row in pairs[: cfg.refit_pairs_per_night]]
+        self._pairs[night] = rows
+        for old in sorted(self._pairs)[: -cfg.refit_keep_nights]:
+            del self._pairs[old]
+        body = {"width": sol.width, "height": sol.height, "nights": self._pairs}
+        try:
+            self._pairs_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._pairs_path.with_name(self._pairs_path.stem + ".tmp.json")
+            tmp.write_text(json.dumps(body, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(self._pairs_path)
+        except OSError:
+            log.exception("lens refit: pairs not kept")
+
+    def _reset_pairs(self) -> None:
+        self._pairs = {}
+        self._pairs_path.unlink(missing_ok=True)
+
+    def store(self, sol: Solution, at: datetime, nights: int = 1) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_name(self._path.stem + ".tmp.json")
-        tmp.write_text(json.dumps({**asdict(sol), "solved_at": at.isoformat()}), encoding="utf-8")
+        body = {**asdict(sol), "solved_at": at.isoformat(), "nights": nights}
+        tmp.write_text(json.dumps(body), encoding="utf-8")
         tmp.replace(self._path)
         with self._lock:
-            self._solution, self._solved_at = sol, at
+            self._solution, self._solved_at, self._nights = sol, at, nights
 
     def join(self, timeout: float | None = None) -> None:
         t = self._thread

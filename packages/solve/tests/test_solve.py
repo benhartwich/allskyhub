@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import cv2
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from allskyhub_solve import MAX_RMS_DEG, MIN_STARS, Solution, accept, solve, solve_verdict
@@ -94,3 +95,34 @@ def test_position_of_a_pixel() -> None:
     az, alt = sol.position(TRUE[0], TRUE[1] - 300, W, H) or (0.0, 0.0)
     assert alt > 30
     assert az == pytest.approx(TRUE[4], abs=1)  # up in the image: (north_deg - 0) mirrored
+
+
+def test_lens_refit_over_several_nights() -> None:
+    """SPEC §4.8 lens refit (roadmap R9, after RMS #1154/#1158): stars matched from a kept
+    orientation on frames of several nights, fitted at once, bring the distortion back
+    where one frame's fit left it off."""
+    from allskyhub_solve.solve import fit_pooled, match_stars
+
+    # The kept orientation: right place and rotation, but the distortion a3 off by 60 px.
+    kept = Solution(cx=986.0, cy=531.0, a1=1000.0, a3=-70.0, rot=18.0, flip=FLIP,
+                    tilt_east=0.0, tilt_north=0.0, stars=40, rms_px=1.5, rms_deg=0.2,
+                    width=W, height=H)  # fmt: skip
+    pairs: list[npt.NDArray[np.float64]] = []
+    for night in range(3):
+        at = AT + timedelta(days=night, hours=2 * night)  # other stars across the sky
+        found = match_stars(render(at, seed=night + 3), at, LAT, LON, kept)
+        assert found is not None
+        tonight, matched = found
+        assert tonight.width == W
+        assert matched.shape[1] == 4
+        pairs.append(matched)
+    pooled_pairs = np.empty((sum(len(p) for p in pairs), 4))
+    pooled_pairs[:] = np.vstack(pairs)  # pyright: ignore[reportUnknownMemberType]
+    pooled = fit_pooled(pooled_pairs, kept)
+    assert pooled is not None
+    assert pooled.stars == sum(len(p) for p in pairs)
+    assert pooled.a3 == pytest.approx(TRUE[3], abs=20)
+    assert abs(pooled.a3 - TRUE[3]) < abs(kept.a3 - TRUE[3])
+    assert pooled.rms_deg < MAX_RMS_DEG
+    # Another frame size: nothing to match.
+    assert match_stars(render(AT)[:, :1000], AT, LAT, LON, kept) is None

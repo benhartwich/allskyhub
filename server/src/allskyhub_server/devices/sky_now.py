@@ -40,6 +40,7 @@ class Orientation:
     rms_deg: float | None
     north_deg: int
     solved_at: dt.datetime | None
+    nights: int | None = None  # SPEC §4.8 lens refit: fitted over this many nights
 
     @property
     def text(self) -> str:
@@ -67,7 +68,9 @@ def orientation(status: dict[str, Any] | None) -> Orientation | None:
         level = "usable"
     else:
         level = "rough"
-    return Orientation(level, stars, rms, round(north) % 360, _time(o.get("solved_at")))
+    nights = o.get("nights")
+    nights = nights if isinstance(nights, int) and not isinstance(nights, bool) else None
+    return Orientation(level, stars, rms, round(north) % 360, _time(o.get("solved_at")), nights)
 
 
 @dataclass(frozen=True)

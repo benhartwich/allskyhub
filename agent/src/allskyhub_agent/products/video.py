@@ -13,6 +13,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -25,6 +27,9 @@ U8 = npt.NDArray[np.uint8]
 
 BACKGROUND_NICE = 15
 ENCODER_THREADS_MAX = 2
+# ffmpeg that takes no frame for this long is taken as hung and stopped: a write into its
+# full pipe would otherwise block the product worker for ever.
+STALL_S = 300.0
 # Below this much memory the drawn videos (panorama, starogram) are 1280 px wide, not 1920.
 SMALL_MEMORY = 1024 * 1024 * 1024
 
@@ -49,10 +54,17 @@ def small_memory(memory_total: int | None) -> bool:
 
 
 def encode(
-    frames: Iterable[U8], size: tuple[int, int], out: Path, fps: int, crf: int, ffmpeg: str
+    frames: Iterable[U8],
+    size: tuple[int, int],
+    out: Path,
+    fps: int,
+    crf: int,
+    ffmpeg: str,
+    stall_s: float = STALL_S,
 ) -> str | None:
     """H.264 from RGB frames of ``size`` (even width and height) piped into ffmpeg, so no
-    frame touches the disk. Returns None on success, else the reason."""
+    frame touches the disk. Returns None on success, else the reason. A watchdog stops
+    ffmpeg when no frame got through for ``stall_s`` seconds."""
     exe = shutil.which(ffmpeg)
     if exe is None:
         return "ffmpeg not found"
@@ -75,19 +87,36 @@ def encode(
             proc.kill()
             proc.wait()
             return "ffmpeg without input"
+        progress = [time.monotonic()]
+        done = threading.Event()
+        stalled = threading.Event()
+
+        def watchdog() -> None:
+            while not done.wait(min(10.0, stall_s / 4)):
+                if time.monotonic() - progress[0] > stall_s:
+                    stalled.set()
+                    proc.kill()
+                    return
+
+        threading.Thread(target=watchdog, name="ffmpeg-watchdog", daemon=True).start()
         try:
             for frame in frames:
                 if frame.shape != (h, w, 3):
                     continue
+                progress[0] = time.monotonic()
                 stdin.write(np.ascontiguousarray(frame).tobytes())
                 written += 1
+                progress[0] = time.monotonic()
         except BrokenPipeError:
             pass
         except BaseException:
+            done.set()
             proc.kill()
             proc.wait()
             tmp.unlink(missing_ok=True)
             raise
+        finally:
+            done.set()
         with contextlib.suppress(BrokenPipeError):
             stdin.close()
         try:
@@ -98,11 +127,15 @@ def encode(
             code = -1
         err.seek(0)
         stderr = err.read().decode(errors="replace").strip()
+    if stalled.is_set() or code != 0 or written < 2 or not tmp.exists():
+        tmp.unlink(missing_ok=True)
+    if stalled.is_set():
+        return f"ffmpeg hung (no frame taken for {stall_s:g} s), stopped"
+    if code != 0:
+        return f"ffmpeg failed (exit {code}): {stderr[-300:]}"
     if written < 2:
-        tmp.unlink(missing_ok=True)
         return "fewer than 2 frames"
-    if code != 0 or not tmp.exists():
-        tmp.unlink(missing_ok=True)
-        return f"ffmpeg failed: {stderr[-300:]}"
+    if not tmp.exists():
+        return f"ffmpeg wrote nothing: {stderr[-300:]}"
     tmp.replace(out)
     return None

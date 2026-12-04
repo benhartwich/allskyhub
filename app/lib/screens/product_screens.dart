@@ -2,7 +2,7 @@
 // starogram of one night.
 
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,28 +22,40 @@ Map<String, String> get productTitles => {
   'starogram': tr('Sternspuren-Video', 'Star trails video'),
 };
 
-/// Hands a product to the phone's share sheet; replaced in tests.
+/// Hands a downloaded product file to the phone's share sheet; replaced in tests.
 typedef ShareProduct =
-    Future<void> Function(
-      Uint8List bytes,
-      String filename,
-      String mimeType,
-      Rect? origin,
-    );
+    Future<void> Function(String path, String mimeType, Rect? origin);
 
-Future<void> shareProduct(
-  Uint8List bytes,
-  String filename,
-  String mimeType,
-  Rect? origin,
-) async {
+Future<void> shareProduct(String path, String mimeType, Rect? origin) async {
   await SharePlus.instance.share(
     ShareParams(
-      files: [XFile.fromData(bytes, mimeType: mimeType, name: filename)],
-      fileNameOverrides: [filename],
+      files: [XFile(path, mimeType: mimeType)],
       sharePositionOrigin: origin,
     ),
   );
+}
+
+const _sharePrefix = 'allskyhub-share-';
+
+/// A fresh folder in the app's temp directory for one shared file. The receiving app
+/// may read the file after the share sheet closed, so it stays until the next share,
+/// which removes the earlier folders.
+Future<Directory> shareFolder({Directory? temp}) async {
+  final base = temp ?? Directory.systemTemp;
+  await for (final entry in base.list()) {
+    if (entry is Directory &&
+        entry.path
+            .split(Platform.pathSeparator)
+            .last
+            .startsWith(_sharePrefix)) {
+      try {
+        await entry.delete(recursive: true);
+      } on FileSystemException {
+        // still in use or already gone: the next share tries again
+      }
+    }
+  }
+  return base.createTemp(_sharePrefix);
 }
 
 String formatSize(int bytes) {
@@ -238,14 +250,18 @@ mixin _FetchesProduct<T extends StatefulWidget> on State<T> {
               final messenger = ScaffoldMessenger.of(context);
               setState(() => sharing = true);
               try {
-                final bytes = await client.productBytes(
+                final name =
+                    '${product.kind}-$nightId.${product.name.split('.').last}';
+                final file = File(
+                  '${(await shareFolder()).path}${Platform.pathSeparator}$name',
+                );
+                await client.downloadProduct(
                   cameraId,
                   nightId,
                   product.name,
+                  file,
                 );
-                final name =
-                    '${product.kind}-$nightId.${product.name.split('.').last}';
-                await share(bytes, name, product.contentType, origin);
+                await share(file.path, product.contentType, origin);
               } on Exception {
                 messenger.showSnackBar(
                   SnackBar(

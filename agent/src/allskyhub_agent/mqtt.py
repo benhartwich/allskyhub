@@ -125,6 +125,7 @@ def discovery(
     weather: bool = False,
     heater: bool = False,
     lightning: bool = False,
+    rain: bool = False,
 ) -> list[tuple[str, bytes]]:
     """Home Assistant discovery configs (retained), one per value (SPEC §7.7)."""
     base = f"{prefix}/{device_id}"
@@ -170,6 +171,16 @@ def discovery(
         }
         out.append((f"homeassistant/binary_sensor/{device_id}/heater/config",
                     json.dumps(cfg).encode()))  # fmt: skip
+    if rain:  # SPEC §7.13
+        cfg = {
+            "name": "Regen auf der Kuppel",
+            "unique_id": f"allskyhub_{device_id}_rain",
+            "device_class": "moisture",
+            "value_template": "{{ 'ON' if value_json.rain_wet else 'OFF' }}",
+            **common,
+        }
+        out.append((f"homeassistant/binary_sensor/{device_id}/rain/config",
+                    json.dumps(cfg).encode()))  # fmt: skip
     return out
 
 
@@ -198,12 +209,13 @@ class MqttPublisher:
         weather: bool = False,
         heater: bool = False,
         lightning: bool = False,
+        rain: bool = False,
     ) -> None:
         self._cfg = cfg
         self._id = device_id
         self._base = f"{cfg.prefix}/{device_id}"
         self._discovery = discovery(
-            cfg.prefix, device_id, name, model, version, weather, heater, lightning
+            cfg.prefix, device_id, name, model, version, weather, heater, lightning, rain
         )
         self._connect = connect or _open
         self._monotonic = monotonic

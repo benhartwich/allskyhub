@@ -219,10 +219,12 @@ def sky_layers(context: Context, device: Any, satellites: bool = True) -> Any:
 HEATER_REASONS = {
     "off": "aus", "on": "an (dauernd)", "dew": "an: Taugefahr", "humidity": "an: hohe Luftfeuchte",
     "night": "an: Nacht (ohne Sensor)", "too_warm": "aus: zu warm",
+    "rain": "an: Regen (trocknet die Kuppel)",
 }  # fmt: skip
 HEATER_REASONS_EN = {
     "off": "off", "on": "on (always)", "dew": "on: risk of dew", "humidity": "on: high humidity",
     "night": "on: night (no sensor)", "too_warm": "off: too warm",
+    "rain": "on: rain (drying the dome)",
 }  # fmt: skip
 
 

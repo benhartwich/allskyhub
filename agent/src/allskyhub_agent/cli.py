@@ -91,6 +91,7 @@ from allskyhub_agent.products.build import (
 from allskyhub_agent.products.day import MINI, DayConfig, MiniTimelapse
 from allskyhub_agent.products.worker import ProductWorker
 from allskyhub_agent.profiles import Profile, get_profile, with_night_limits
+from allskyhub_agent.rain import RainConfig, RainSensor
 from allskyhub_agent.runner import Location, LoopConfig, Runner
 from allskyhub_agent.services import HubManager, run_announcer
 from allskyhub_agent.settings import DEFAULT_PATH as SETTINGS_PATH
@@ -651,7 +652,9 @@ def overlay_values(
 
 
 def weather_state(
-    weather: WeatherStation, lightning: LightningSensor | None = None
+    weather: WeatherStation,
+    lightning: LightningSensor | None = None,
+    rain: RainSensor | None = None,
 ) -> dict[str, Any]:
     """The weather sensor's, the heater's and the lightning sensor's values for MQTT (SPEC
     §7.7, §7.11, §7.12)."""
@@ -670,6 +673,9 @@ def weather_state(
     heater = weather.heater_status
     if heater is not None:
         out["heater_on"] = heater.on
+    rs = rain.status if rain is not None else None
+    if rs is not None:  # SPEC §7.13
+        out["rain_wet"] = rs.wet
     return out
 
 
@@ -741,8 +747,10 @@ def main(argv: list[str] | None = None) -> int:
     adsb_status: list[Callable[[], AdsbStatus | None]] = [lambda: None]  # receiver, §7.8
     weather_box: list[WeatherStation | None] = [None]  # sensor and heater, §7.11
     lightning_box: list[LightningSensor | None] = [None]  # AS3935, §7.12
+    rain_box: list[RainSensor | None] = [None]  # rain board, §7.13
     check_box: list[CheckFacts | None] = [None]  # camera check, §7; set once all parts exist
     strike_hooks: list[Callable[[Strike], None]] = []  # safety monitor, once it exists
+    rain_hooks: list[Callable[[bool, datetime], None]] = []  # the same for rain (§7.13)
     reboot_required: list[Callable[[], bool]] = [lambda: False]  # system updates, §8
     # Learned at night, edited in the local UI (roadmap L8) before the camera is open.
     calibration_dir = Path(args.data) / "calibration"
@@ -873,6 +881,7 @@ def main(argv: list[str] | None = None) -> int:
                 env=weather_box[0].env_status if weather_box[0] is not None else None,
                 heater=weather_box[0].heater_status if weather_box[0] is not None else None,
                 lightning_sensor=lightning_box[0].status if lightning_box[0] is not None else None,
+                rain=rain_box[0].status if rain_box[0] is not None else None,
                 checks=status_checks(),
                 waiting=waiting,
                 system=SystemInfo.model_validate(status_system.current()),
@@ -950,6 +959,21 @@ def main(argv: list[str] | None = None) -> int:
 
     # SPEC §7.11: weather sensor and dew heater (roadmap L30); off and pinless by default.
     wcfg = load_settings()
+
+    def rain_changed(wet: bool, at: datetime) -> None:
+        for hook in rain_hooks:
+            hook(wet, at)
+
+    # SPEC §7.13: the rain sensor (roadmap R1); never on another sensor's pin.
+    rain_pin = wcfg.rain_gpio
+    if rain_pin is not None and rain_pin in (wcfg.heater_gpio, wcfg.lightning_sensor_irq_gpio):
+        rain_pin = None
+    rain = RainSensor(
+        RainConfig(sensor=wcfg.rain_sensor, gpio=rain_pin, active_low=wcfg.rain_active_low),
+        on_change=rain_changed,
+    )
+    rain.start()
+    rain_box[0] = rain
     weather = WeatherStation(
         WeatherConfig(
             sensor=wcfg.env_sensor,
@@ -960,6 +984,7 @@ def main(argv: list[str] | None = None) -> int:
             dew_margin_c=wcfg.heater_dew_margin_c,
         ),
         night=lambda: (lf := live.last_frame()) is not None and lf.mode is Mode.NIGHT,
+        rain=lambda: rain.wet,
     )
     weather.start()
     weather_box[0] = weather
@@ -996,6 +1021,7 @@ def main(argv: list[str] | None = None) -> int:
         env=lambda: weather.env_status,
         heater=lambda: (wcfg.heater, wcfg.heater_gpio, weather.heater_status),
         lightning=lambda: lightning_sensor.status,
+        rain=lambda: rain.status,
     )
     check_box[0] = check_facts
 
@@ -1115,6 +1141,7 @@ def main(argv: list[str] | None = None) -> int:
         stop_bg.set()
         weather.stop()  # the heater off and its pin released
         lightning_sensor.stop()
+        rain.stop()
         if web is not None:
             web.stop()
         if hub is not None:
@@ -1318,6 +1345,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     # SPEC §7.12: a strike the sensor hears makes it unsafe for 30 minutes, as a flash does.
     strike_hooks.append(lambda s: safety.lightning(s.at))
+    rain_hooks.append(safety.rain)
+    if rain.wet:  # wet already before the monitor existed
+        safety.rain(True, datetime.now(UTC))
 
     # SPEC §7.7: MQTT for home automation (roadmap L23), only publishing.
     mqtt: MqttPublisher | None = None
@@ -1333,6 +1363,7 @@ def main(argv: list[str] | None = None) -> int:
             weather=weather.sensor_on,
             heater=weather.heater_on,
             lightning=lightning_sensor.on,
+            rain=rain.on,
         )  # fmt: skip
         mqtt.start()
 
@@ -1354,7 +1385,7 @@ def main(argv: list[str] | None = None) -> int:
                 "sqm_mag": sky.sqm_mag if sky is not None else None,
                 "stars": sky.stars if sky is not None else None,
                 "safe": safety.is_safe(datetime.now(UTC)) if tuned.alpaca_enabled else None,
-                **weather_state(weather, lightning_sensor),
+                **weather_state(weather, lightning_sensor, rain),
             }
         )
 

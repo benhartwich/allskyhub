@@ -249,6 +249,7 @@ def heater_wants(
     night: bool,
     is_on: bool,
     margin_c: float,
+    rain: bool = False,
 ) -> tuple[bool, str]:
     """(on, reason) the heater should have now (SPEC §7.11), before the once-a-minute limit."""
     if reading is not None and reading.temperature_c > TOO_WARM_C:
@@ -257,6 +258,8 @@ def heater_wants(
         return True, "on"
     if mode != "auto":
         return False, "off"
+    if rain:  # SPEC §7.13: the rain sensor is wet: dry the dome
+        return True, "rain"
     if reading is None:
         return (True, "night") if night else (False, "off")
     spread = reading.temperature_c - dewpoint_c if dewpoint_c is not None else math.inf
@@ -290,9 +293,11 @@ class WeatherStation:
         open_pin: Callable[[], HeaterPin] | None = None,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        rain: Callable[[], bool] = lambda: False,
     ) -> None:
         self._cfg = cfg
         self._night = night
+        self._rain = rain
         self._open_sensor = open_sensor or (lambda: open_bme280(cfg.address))
         self._open_pin = open_pin or (
             lambda: GpiodPin(cast_pin(cfg.heater_gpio), cfg.heater_active_low)
@@ -377,7 +382,7 @@ class WeatherStation:
             dp = self._env.dewpoint_c if self._env is not None and r is not None else None
             is_on = self._on
         want, reason = heater_wants(
-            self._cfg.heater, r, dp, self._night(), is_on, self._cfg.dew_margin_c
+            self._cfg.heater, r, dp, self._night(), is_on, self._cfg.dew_margin_c, self._rain()
         )
         if want != is_on and reason != "too_warm" and t - self._switched < SWITCH_MIN_S:
             return  # at most once a minute (the cut-off above 45 °C acts at once)

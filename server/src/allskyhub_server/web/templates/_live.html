@@ -40,6 +40,8 @@
     {% if st.heater is defined and st.heater %}<dt>{{ t('Kuppelheizung', 'Dome heater') }}</dt><dd>{{ heater_text(st.heater) }}</dd>{% endif %}
     {% set ls = st.lightning_sensor if st.lightning_sensor is defined and st.lightning_sensor else none %}
     {% if ls and not ls.error %}<dt>{{ t('Blitzsensor', 'Lightning sensor') }}</dt><dd>{% if en %}{% if ls.strikes_30min %}{{ ls.strikes_30min }} strike{{ 's' if ls.strikes_30min != 1 }} in 30 min{% if ls.nearest_km is not none %}, nearest {{ ls.nearest_km | round | int }} km{% endif %}{% else %}no strikes in 30 min{% endif %}{% else %}{% if ls.strikes_30min %}{{ ls.strikes_30min }} Blitz{{ 'e' if ls.strikes_30min != 1 }} in 30 Min.{% if ls.nearest_km is not none %}, nächster {{ ls.nearest_km | round | int }} km{% endif %}{% else %}keine Blitze in 30 Min.{% endif %}{% endif %}</dd>{% endif %}
+    {% set rain = st.rain if st.rain is defined and st.rain else none %}
+    {% if rain and not rain.error %}<dt>{{ t('Regensensor', 'Rain sensor') }}</dt><dd>{% if rain.wet %}<span class="badge warn">{{ t('Regen auf der Kuppel', 'Rain on the dome') }}</span>{% else %}{{ t('trocken', 'dry') }}{% endif %}</dd>{% endif %}
     {% if st.disk_free_pct is defined and st.disk_free_pct is not none %}<dt>{{ t('Speicher frei', 'Free storage') }}</dt><dd>{{ st.disk_free_pct | round | int }} %</dd>{% endif %}
     {% if st.time_trusted is defined and not st.time_trusted %}<dt>{{ t('Uhrzeit', 'Clock') }}</dt><dd class="warn">{{ t('nicht synchronisiert', 'not synchronised') }}</dd>{% endif %}
     {% endif %}

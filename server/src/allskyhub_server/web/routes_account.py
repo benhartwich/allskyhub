@@ -162,6 +162,7 @@ async def notifications(
     notify_tonight: Annotated[bool, Form()] = False,
     notify_fireball: Annotated[bool, Form()] = False,
     notify_by_mail: Annotated[bool, Form()] = False,
+    notify_rain: Annotated[bool, Form()] = False,
 ) -> Response:
     """Notifications (roadmap #6, #15, C1–C3), each off until switched on. Without push
     the form has no event box, so ``notify_events`` keeps its value then."""
@@ -174,5 +175,6 @@ async def notifications(
     user.notify_tonight = notify_tonight
     user.notify_fireball = notify_fireball
     user.notify_by_mail = notify_by_mail
+    user.notify_rain = notify_rain
     await db.commit()
     return _page(request, session, notice=tr("Gespeichert.", "Saved."))

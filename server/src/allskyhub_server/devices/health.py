@@ -281,6 +281,7 @@ def check(device: Device, online: bool, now: dt.datetime) -> list[Problem]:
     for key, name in (
         ("env", tr("Klimasensor", "Weather sensor")),
         ("lightning_sensor", tr("Blitzsensor", "Lightning sensor")),
+        ("rain", tr("Regensensor", "Rain sensor")),
     ):
         part = status.get(key)  # SPEC §7.11, §7.12
         error = cast(dict[str, Any], part).get("error") if isinstance(part, dict) else None

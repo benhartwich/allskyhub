@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from allskyhub_protocol import EnvStatus, FrameInfo, HeaterStatus, LightningSensorStatus
+from allskyhub_protocol import EnvStatus, FrameInfo, HeaterStatus, LightningSensorStatus, RainStatus
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,8 @@ class CheckFacts:
     heater: Callable[[], tuple[str, int | None, HeaterStatus | None]] | None = None
     # SPEC §7.12: the lightning sensor, None while off.
     lightning: Callable[[], LightningSensorStatus | None] | None = None
+    # SPEC §7.13: the rain sensor, None while off.
+    rain: Callable[[], RainStatus | None] | None = None
 
 
 _HEATER_REASONS = {
@@ -80,7 +82,22 @@ def weather_checks(f: CheckFacts) -> list[dict[str, str]]:
     ls = f.lightning() if f.lightning is not None else None
     if ls is not None:
         out.append(_lightning_item(ls))
+    rs = f.rain() if f.rain is not None else None
+    if rs is not None:
+        out.append(_rain_item(rs))
     return out
+
+
+def _rain_item(rs: RainStatus) -> dict[str, str]:
+    """SPEC §7.13: the rain board answers, and whether it is wet."""
+    if rs.error is not None:
+        return _item("rain_sensor", "fail", "Regensensor antwortet nicht: Pin und Verkabelung "
+                     "prüfen (oder derselbe Pin wie Heizung oder Blitzsensor).")  # fmt: skip
+    if rs.at is None:
+        return _item("rain_sensor", "warn", "Regensensor startet.")
+    if rs.wet:
+        return _item("rain_sensor", "ok", "Regen auf der Kuppel.")
+    return _item("rain_sensor", "ok", "Trocken.")
 
 
 _LIGHTNING_ERRORS = {

@@ -12,7 +12,7 @@ import re
 import tempfile
 import time
 from collections.abc import Coroutine
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, WebSocket
 from fastapi.responses import Response
@@ -723,6 +723,11 @@ async def _handle(
         # Roadmap C15: tell the owner when the sky turns unsafe for the telescope.
         if before is True and body.observatory is not None and body.observatory.safe is False:
             _background(notifier.unsafe(conn.device_id))
+        # SPEC §7.13: the rain sensor turned wet.
+        old_rain = (last or {}).get("rain")
+        was_wet = isinstance(old_rain, dict) and cast(dict[str, Any], old_rain).get("wet") is True
+        if body.rain is not None and body.rain.wet and not was_wet:
+            _background(notifier.rain(conn.device_id))
         if body.sky is not None:
             await _store_sky(maker, conn.device_id, body.sky)
             # Roadmap N4: the last minutes of clouds for the nowcast.

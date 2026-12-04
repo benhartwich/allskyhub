@@ -16,6 +16,7 @@ from allskyhub_protocol import SkyMetrics
 
 STALE = timedelta(minutes=10)
 LIGHTNING_HOLD = timedelta(minutes=30)
+RAIN_HOLD = timedelta(minutes=30)  # SPEC §7.13: unsafe while wet and this long after
 MARGIN = 0.10  # cloud cover must fall this far below the limit to count as clearing
 
 
@@ -34,6 +35,8 @@ class SafetyMonitor:
         self._over = 0  # frames in a row at or above the limit
         self._clear_since: datetime | None = None
         self._lightning: datetime | None = None
+        self._wet = False
+        self._dry_at: datetime | None = None
 
     def observe(self, m: SkyMetrics) -> None:
         """Every measured frame, in order."""
@@ -64,6 +67,12 @@ class SafetyMonitor:
             if self._lightning is None or at > self._lightning:
                 self._lightning = at
 
+    def rain(self, wet: bool, at: datetime) -> None:
+        """The rain sensor turned wet or dry (SPEC §7.13)."""
+        with self._lock:
+            self._wet = wet
+            self._dry_at = None if wet else at
+
     def latest(self) -> SkyMetrics | None:
         with self._lock:
             return self._latest
@@ -74,5 +83,7 @@ class SafetyMonitor:
             if m is None or m.cloud_cover is None or now - m.at > STALE:
                 return False
             if self._lightning is not None and now - self._lightning < LIGHTNING_HOLD:
+                return False
+            if self._wet or (self._dry_at is not None and now - self._dry_at < RAIN_HOLD):
                 return False
             return not self._cloudy

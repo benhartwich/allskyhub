@@ -349,6 +349,17 @@ class HeaterStatus(BaseModel):
     reason: str = Field(default="off", max_length=20)
 
 
+class RainStatus(BaseModel):
+    """The rain sensor (SPEC §6.3, §7.13): wet since when, or the sensor's error."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    at: AwareDatetime | None = None  # the last reading
+    wet: bool = False
+    since: AwareDatetime | None = None  # when it turned wet or dry
+    error: str | None = Field(default=None, max_length=20)  # not_found
+
+
 class LightningSensorStatus(BaseModel):
     """The lightning sensor (SPEC §6.3, §7.12)."""
 
@@ -484,6 +495,8 @@ class Status(_Body):
     heater: HeaterStatus | None = None
     # SPEC §7.12: the lightning sensor, null unless switched on.
     lightning_sensor: LightningSensorStatus | None = None
+    # SPEC §7.13: the rain sensor, null unless switched on.
+    rain: RainStatus | None = None
     # SPEC §6.3: the camera check (§7) without the hub's own light; null on older agents.
     checks: list[CheckItem] | None = Field(default=None, max_length=30)
     # SPEC §6.3: why no frames come yet (no place from setup, or the camera fails).

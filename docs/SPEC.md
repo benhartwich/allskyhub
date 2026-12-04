@@ -604,7 +604,7 @@ base64url-encoded without padding.
   (`allskyhub_protocol.CheckItem`, at most 30) without the light `hub`, with `state` `ok`,
   `warn` or `fail` and `detail` the German text of what to do. Ids are stable (`power`,
   `clock`, `disk`, `frames`, `mask`, `orientation`, `weather`, `heater`,
-  `lightning_sensor`); a reader shows an unknown id by its `detail`. The hub shows a setup
+  `lightning_sensor`, `rain_sensor`); a reader shows an unknown id by its `detail`. The hub shows a setup
   card on the camera page while `frames`, `mask` or `orientation` is not `ok`, and any
   other `fail` as a warning there.
   `orientation` (null until solved, §4.8): `{north_deg, mirrored, solved_at, stars,
@@ -1363,8 +1363,8 @@ Alpaca specifies. Reading a property other than
 - `cloud_cover` is below `safe_cloud_max` (setting, default 30 %). To turn unsafe it has
   to be at or above that on two frames in a row; to turn safe again it has to be at least
   10 percentage points below for `safe_hold_min` minutes (setting, default 10).
-- No `lightning` event in the last 30 minutes (§6.4). Rain counts the same way once a
-  rain detector reports it.
+- No `lightning` event in the last 30 minutes (§6.4), and no rain: the rain sensor (§7.13)
+  is not wet and has not been wet in the last 30 minutes.
 
 Stale or missing data is unsafe; `issafe` never fails with an error once connected.
 
@@ -1605,7 +1605,7 @@ and below 85 % (hysteresis). Without a working sensor `auto` heats whenever the 
 night mode. The heater is always off above 45 °C measured temperature, switches at most
 once a minute, is off while the agent stops (the pin is set to off and released), and
 `status.heater` is `{on, reason}` with `reason` one of `off`, `on`, `dew`, `humidity`,
-`night`, `too_warm`. The owner wires the stage so that a released (floating) pin means off.
+`night`, `too_warm`, `rain` (the rain sensor is wet, §7.13: `auto` dries the dome). The owner wires the stage so that a released (floating) pin means off.
 
 The image enables I²C (`dtparam=i2c_arm=on`) and puts the agent's user in the groups `i2c`
 and `gpio`; the agent uses `smbus2` and `gpiod` (libgpiod), which work on the Pi 4 and
@@ -1636,6 +1636,37 @@ interrupt line stays silent while the antenna is tuned, or `bad_data`), null whi
   they are counted in `status.lightning_sensor` and make Alpaca's SafetyMonitor (§7.5)
   unsafe for 30 minutes after the last one, as a `lightning` event does.
 - MQTT (§7.7) publishes `strikes_30min` and `nearest_km`.
+
+### 7.13 Rain sensor
+
+Roadmap R1 (Benjamin, 2026-12-04, from the research pass: AllskyTeam's
+`allsky_raindetector`, indi-allsky #2800, Zenivo). A cheap rain board (FC-37, YL-83 and the
+like) has a comparator with a digital output that changes level while drops bridge its
+comb.
+
+**Sensor.** Setting `rain_sensor`: `off` (default) or `gpio`, the board's digital output on
+`rain_gpio` (BCM pin number, no default; never the heater's or the lightning sensor's pin,
+the settings refuse it and the agent leaves the sensor off) with `rain_active_low` (default
+true: most boards pull the output low when wet). The agent reads it every 10 s with the
+pin's pull-up: wet after 3 wet readings in a row, dry again only after 10 minutes of dry
+readings without a break. `status.rain` is `{at, wet, since, error}` (`at` the last
+reading, `since` when it turned wet or dry, `error` null or `not_found` when the pin cannot
+be opened, retried every minute), null while `rain_sensor` is off. The camera check (§7)
+reports it as `rain_sensor`.
+
+**Effects.** While wet and for 30 minutes after it turned dry the Alpaca SafetyMonitor is
+unsafe (§7.5). The heater in `auto` is on while wet, `reason` `rain` (§7.11), within its
+limits (always off above 45 °C, at most one switch a minute). MQTT publishes `rain_wet` in
+the state and a binary sensor "Regen auf der Kuppel" (§7.7). ObservingConditions
+`rainrate` stays `0x400`: the board measures no amount.
+
+**Hub.** The camera page shows "Regen auf der Kuppel" / "Rain on the dome" while wet. When
+`status.rain.wet` turns true, owners with the account setting `notify_rain` (default off)
+hear of it, at most once every 6 hours per camera: by e-mail with `notify_by_mail`, by push
+once push is on.
+
+Recognising drops on the dome in the image itself follows once there are frames of a wet
+dome to tune it on; until then only the sensor counts.
 
 ## 8. Updates
 

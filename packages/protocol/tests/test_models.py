@@ -621,3 +621,23 @@ def test_status_memory_is_optional_and_never_refused() -> None:
     assert status.memory.swap_used == 100_000_000
     assert Status.model_validate({**base, "memory": {"total": -1}}).memory is None
     assert Status.model_validate({**base, "memory": "x"}).memory is None
+
+
+def test_observatory_mount_is_optional() -> None:
+    """SPEC §6.3 `observatory.mount` (roadmap R5): older agents send none, and a hub
+    without it ignores the field."""
+    from allskyhub_protocol import Observatory, ObservatoryMount
+
+    at = "2026-12-04T21:00:00+00:00"
+    old = Observatory.model_validate({"at": at, "connected": True})
+    assert old.mount is None
+    new = Observatory.model_validate(
+        {"source": "alpaca", "at": at, "connected": True,
+         "mount": {"ra_deg": 83.82, "dec_deg": -5.39, "at": at}}
+    )  # fmt: skip
+    assert new.mount == ObservatoryMount.model_validate(
+        {"ra_deg": 83.82, "dec_deg": -5.39, "at": at}
+    )
+    for bad in ({"ra_deg": 360, "dec_deg": 0}, {"ra_deg": 0, "dec_deg": -91}):
+        with pytest.raises(ValidationError):
+            ObservatoryMount.model_validate({**bad, "at": at})

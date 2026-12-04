@@ -168,6 +168,16 @@ def sky_overlay(context: Context, device: Any) -> Any:
     return overlay.in_english(found) if found is not None and context.get("en") else found
 
 
+@pass_context
+def telescope_marker(context: Context, device: Any) -> Any:
+    """Roadmap R5: where the telescope points on the latest image, None without one. Only
+    on the camera page (owner and members), never on public pages."""
+    if device.latest_image_at is None:
+        return None
+    at = overlay.image_time(device.last_frame, device.latest_image_at)
+    return overlay.telescope(device.last_status, at, english=bool(context.get("en")))
+
+
 def air_overlay(device: Any) -> Any:
     """Roadmap H3: aircraft over the device's latest image, None without a lens."""
     from allskyhub_server.devices import aircraft
@@ -259,6 +269,23 @@ def coords(context: Context, lat: float, lon: float, digits: int = 1) -> str:
     return f"{part(lat, 'N', 'S')}, {part(lon, 'E' if en else 'O', 'W')}"
 
 
+MINUS, PRIME = "\u2212", "\u2032"
+
+
+def ra_hms(deg: float) -> str:
+    """Roadmap R5: right ascension as "05h 35m 17s"."""
+    total = round(deg % 360.0 / 15.0 * 3600) % 86400
+    return f"{total // 3600:02d}h {total // 60 % 60:02d}m {total % 60:02d}s"
+
+
+def dec_dms(deg: float) -> str:
+    """Roadmap R5: declination as "-05° 23'" (to the arc minute, with a real minus sign
+    and prime)."""
+    minutes = round(abs(deg) * 60)
+    sign = MINUS if deg < 0 and minutes else "+"
+    return f"{sign}{minutes // 60:02d}° {minutes % 60:02d}{PRIME}"
+
+
 cast(dict[str, Any], templates.env.globals)["t"] = t
 cast(dict[str, Any], templates.env.globals)["coords"] = coords
 cast(dict[str, Any], templates.env.globals)["asset"] = asset
@@ -271,6 +298,7 @@ cast(dict[str, Any], templates.env.globals)["app_store_url"] = APP_STORE_URL
 cast(dict[str, Any], templates.env.globals)["app_store_id"] = APP_STORE_ID
 cast(dict[str, Any], templates.env.globals)["heater_text"] = heater_text
 cast(dict[str, Any], templates.env.globals)["air_overlay"] = air_overlay
+cast(dict[str, Any], templates.env.globals)["telescope_marker"] = telescope_marker
 cast(dict[str, Any], templates.env.globals)["sky_overlay"] = sky_overlay
 cast(dict[str, Any], templates.env.globals)["sky_layers"] = sky_layers
 cast(dict[str, Any], templates.env.globals)["balloon_credit"] = radiosondes_module.CREDIT
@@ -300,5 +328,7 @@ _filters["when"] = _by_page_language(when)
 _filters["stamp"] = _by_page_language(stamp)
 _filters["compass"] = _by_page_language(compass)
 _filters["mmss"] = mmss
+_filters["ra_hms"] = ra_hms
+_filters["dec_dms"] = dec_dms
 _filters["filesize"] = _by_page_language(filesize)
 _filters["localtime"] = _by_page_language(localtime)

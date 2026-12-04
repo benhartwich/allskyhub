@@ -83,6 +83,7 @@ def test_values_report_every_key_and_fit_device_settings() -> None:
         "safe_cloud_max": 30,
         "safe_hold_min": 10,
         "nina_url": "",
+        "telescope_alpaca_url": "",
         "adsb_url": "",
         "env_sensor": "off",
         "env_sensor_address": "0x76",

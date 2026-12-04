@@ -59,8 +59,8 @@ def describe_fields(message: str, labels: dict[str, str] | None = None) -> str:
 # Settings that make the camera talk to other machines in the owner's network (or send
 # credentials there): only the owner changes them, never a shared admin (roadmap C10).
 OWNER_ONLY = frozenset({
-    "nina_url", "adsb_url", "mqtt_host", "mqtt_port", "mqtt_tls", "mqtt_user",
-    "mqtt_password", "mqtt_prefix",
+    "nina_url", "telescope_alpaca_url", "adsb_url", "mqtt_host", "mqtt_port", "mqtt_tls",
+    "mqtt_user", "mqtt_password", "mqtt_prefix",
 })  # fmt: skip
 
 

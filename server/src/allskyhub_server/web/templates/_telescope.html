@@ -1,0 +1,7 @@
+{# Roadmap R5: where the telescope points (devices/sky_overlay.py telescope); needs `scope`. #}
+<svg class="telescope-overlay" viewBox="0 0 {{ scope.width }} {{ scope.height }}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="{{ t('Teleskop zeigt auf', 'Telescope points at') }} {{ scope.text }}">
+  {%- set s = scope.size -%}
+  <circle class="scope-ring" cx="{{ '%.0f' | format(scope.x) }}" cy="{{ '%.0f' | format(scope.y) }}" r="{{ s * 0.5 }}"/>
+  <path class="scope-cross" d="M{{ '%.0f' | format(scope.x - s) }} {{ '%.0f' | format(scope.y) }}H{{ '%.0f' | format(scope.x - s * 0.3) }}M{{ '%.0f' | format(scope.x + s * 0.3) }} {{ '%.0f' | format(scope.y) }}H{{ '%.0f' | format(scope.x + s) }}M{{ '%.0f' | format(scope.x) }} {{ '%.0f' | format(scope.y - s) }}V{{ '%.0f' | format(scope.y - s * 0.3) }}M{{ '%.0f' | format(scope.x) }} {{ '%.0f' | format(scope.y + s * 0.3) }}V{{ '%.0f' | format(scope.y + s) }}"/>
+  <text class="scope-name" x="{{ '%.0f' | format(scope.x + s * 1.2) }}" y="{{ '%.0f' | format(scope.y - s * 0.6) }}" font-size="{{ s * 0.8 }}">{{ scope.text }}</text>
+</svg>

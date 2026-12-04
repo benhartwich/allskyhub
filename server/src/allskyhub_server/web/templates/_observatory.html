@@ -4,13 +4,14 @@
   <div class="cam-meta"><h2>{{ t('Teleskop', 'Telescope') }}</h2>
     {% if o.safe is not none %}<span class="badge{{ ' ok' if o.safe }}">{{ t('sicher', 'safe') if o.safe else t('unsicher', 'unsafe') }}</span>{% endif %}
   </div>
-  {% if not o.connected %}<p class="warn">{{ t('N.I.N.A. antwortet gerade nicht', 'N.I.N.A. is not answering right now') }}{% if o.at %} ({{ t('Stand', 'as of') }} {{ o.at | localtime }}){% endif %}.</p>{% endif %}
+  {% if not o.connected %}<p class="warn">{% if o.source == 'alpaca' %}{{ t('Das Teleskop antwortet gerade nicht', 'The telescope is not answering right now') }}{% else %}{{ t('N.I.N.A. antwortet gerade nicht', 'N.I.N.A. is not answering right now') }}{% endif %}{% if o.at %} ({{ t('Stand', 'as of') }} {{ o.at | localtime }}){% endif %}.</p>{% endif %}
   <dl class="facts">
     {% if o.target %}<dt>{{ t('Ziel', 'Target') }}</dt><dd>{{ o.target }}</dd>{% endif %}
     {% if o.sequence %}<dt>{{ t('Sequenz', 'Sequence') }}</dt><dd>{{ o.sequence.name or t('läuft', 'running') }} · {{ (o.sequence.progress * 100) | round | int }} %</dd>{% endif %}
+    {% if o.mount %}<dt>{{ t('Position', 'Position') }}</dt><dd>{{ o.mount.ra_deg | ra_hms }} · {{ o.mount.dec_deg | dec_dms }}</dd>{% endif %}
     {% set img = o.last_image %}
     {% if img %}<dt>{{ t('Letztes Bild', 'Last image') }}</dt><dd>{% if img.at %}{{ img.at | localtime }}{% endif %}{% if img.filter %} · Filter {{ img.filter }}{% endif %}{% if img.exposure_s is not none %} · {{ img.exposure_s | round(1) }} s{% endif %}{% if img.hfr is not none %} · HFR {{ '%.2f' | format(img.hfr) if en else '%.2f' | format(img.hfr) | replace('.', ',') }}{% endif %}{% if img.stars is not none %} · {{ img.stars }} {{ t('Sterne', 'stars') }}{% endif %}</dd>{% endif %}
   </dl>
   {% if o.sequence %}<div class="progress" role="progressbar" aria-valuenow="{{ (o.sequence.progress * 100) | round | int }}" aria-valuemin="0" aria-valuemax="100"><span class="p{{ ((o.sequence.progress * 20) | round | int) * 5 }}"></span></div>{% endif %}
-  <p class="muted small">{{ t('Von N.I.N.A. über die Kamera; nur Angaben, keine Bilder.', 'From N.I.N.A. through the camera; details only, no images.') }}</p>
+  <p class="muted small">{% if o.source == 'alpaca' %}{{ t('Von der Montierung über die Kamera; das Kreuz im Livebild zeigt, wohin sie zeigt.', 'From the mount through the camera; the cross on the live image shows where it points.') }}{% else %}{{ t('Von N.I.N.A. über die Kamera; nur Angaben, keine Bilder.', 'From N.I.N.A. through the camera; details only, no images.') }}{% endif %}</p>
 </div>

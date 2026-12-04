@@ -1499,7 +1499,9 @@ def main(argv: list[str] | None = None) -> int:
                                               here.lat, here.lon, photometry.srgb)  # fmt: skip
             for update in transients.feed(frame, found):
                 event = event_store.save_transient(update, store.night_dir(frame.night_id))
-                log.info("transient %s: mag %s, %d frame(s)", event.id, event.data.get("mag"),
+                clipped = any(c.clipped for _, c in update.track.hits)
+                log.info("transient %s: mag %s%s, %d frame(s)", event.id,
+                         "≤ " if clipped else "", event.data.get("mag"),
                          len(update.track.hits))  # fmt: skip
                 event_out(event)
 

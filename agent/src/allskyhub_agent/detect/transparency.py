@@ -118,16 +118,21 @@ class Aperture:
     def flux(self, x: int, y: int) -> float | None:
         """The background-subtracted flux around the brightest pixel within 4 px of (x, y);
         None near the edge or when clipped (it would read too faint)."""
+        found = self.measure(x, y)
+        return None if found is None or found[1] else found[0]
+
+    def measure(self, x: int, y: int) -> tuple[float, bool] | None:
+        """(flux, clipped) as `flux`, also for a clipped point, whose flux is then a lower
+        bound (SPEC §6.4 Transients: a saturated new light is bright); None near the edge."""
         if not self.inside(x, y):
             return None
         img = self.img
         box = img[y - SEARCH_PX : y + SEARCH_PX + 1, x - SEARCH_PX : x + SEARCH_PX + 1]
         dy, dx = divmod(int(np.argmax(box)), box.shape[1])
         cx, cy = x - SEARCH_PX + dx, y - SEARCH_PX + dy
-        if int(self.gray[cy + self.ap_y, cx + self.ap_x].max()) >= SATURATED:
-            return None
+        clipped = int(self.gray[cy + self.ap_y, cx + self.ap_x].max()) >= SATURATED
         background = float(np.median(img[cy + self.ry, cx + self.rx]))
-        return float((img[cy + self.ap_y, cx + self.ap_x] - background).sum())
+        return float((img[cy + self.ap_y, cx + self.ap_x] - background).sum()), clipped
 
 
 def measure_stars(

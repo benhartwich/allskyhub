@@ -173,3 +173,46 @@ def test_at_most_three_a_night() -> None:
             sent.add(round(u.track.ra))
     assert len(sent) == 3
     assert math.isclose(min(sent), NOVA[0], abs_tol=1)
+
+
+def test_a_saturated_nova_still_counts() -> None:
+    """allsky's review of #571: the brightest new lights clip; their flux reads too faint,
+    but a clipped point is bright, so it stays a candidate (its magnitude a bound)."""
+    det = tr.TransientDetector("normal")
+    f = _frame(0)
+    x, y, _ = _pixel(*NOVA, f.captured_at)
+    dim = _image([(x, y, 3.0)])
+    ref = _ref_for(dim, x, y, 3.0)
+    bright = _image([(x, y, -3.0)])
+    assert int(bright[round(y), round(x)]) == 255
+    xs, ys = _points([(x, y, -3.0)])
+    found = det.candidates(f, bright, SKY, xs, ys, SOL, ref, LAT, LON)
+    assert len(found) == 1
+    assert found[0].clipped
+
+
+def test_only_with_a_good_orientation() -> None:
+    """A rough orientation (0.4° RMS) could put a known star outside the 0.5° veto."""
+    from dataclasses import replace
+
+    det = tr.TransientDetector("normal")
+    f = _frame(0)
+    x, y, _ = _pixel(*NOVA, f.captured_at)
+    img = _image([(x, y, 2.0)])
+    ref = _ref_for(img, x, y, 2.0)
+    xs, ys = _points([(x, y, 2.0)])
+    assert det.candidates(f, img, SKY, xs, ys, SOL, ref, LAT, LON)
+    rough = replace(SOL, rms_deg=0.4)
+    assert det.candidates(f, img, SKY, xs, ys, rough, ref, LAT, LON) == []
+    # The veto grows with the orientation's error: 0.2° RMS → 0.6°. A catalogue star with
+    # no other within 2°, and a point 0.55° from it.
+    stars = tr._known()  # pyright: ignore[reportPrivateUsage]
+    near = stars @ stars.T
+    np.fill_diagonal(near, -1.0)
+    alone = int(np.argmin(near.max(axis=1)))
+    v = stars[alone]
+    ra, dec = math.degrees(math.atan2(v[1], v[0])) % 360, math.degrees(math.asin(v[2]))
+    probe = (ra, dec + 0.55) if dec < 80 else (ra, dec - 0.55)
+    if tr.vetoed(*probe, START, 0.0):  # a planet or the moon there tonight: skip that part
+        return
+    assert tr.vetoed(*probe, START, 0.2) is True

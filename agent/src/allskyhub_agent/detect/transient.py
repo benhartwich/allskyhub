@@ -52,6 +52,11 @@ PER_NIGHT = 3
 RESEND_FRAMES = 5  # an event is sent again after this many more frames
 CROP_PX = 300
 PLANETS = ("mercury", "venus", "mars", "jupiter", "saturn")
+# Only with an orientation this good (allsky's review of #571): the veto is 0.5°, and a
+# known star a poor fit puts further off would become a "new" one. The pooled refit (R9)
+# reaches it as a rule. Near it, the veto grows to three times the orientation's error.
+MAX_RMS_DEG = 0.2
+VETO_RMS = 3.0
 
 
 def unit(ra_deg: F, dec_deg: F) -> F:
@@ -90,14 +95,16 @@ def separation(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, c))))
 
 
-def vetoed(ra: float, dec: float, at: datetime) -> bool:
-    """Something known within 0.5°: a catalogue star, a planet, the moon."""
+def vetoed(ra: float, dec: float, at: datetime, rms_deg: float = 0.0) -> bool:
+    """Something known within 0.5° (or three times the orientation's error): a catalogue
+    star, a planet, the moon."""
+    radius = max(VETO_DEG, VETO_RMS * rms_deg)
     v = unit(np.array([ra]), np.array([dec]))[0]
-    if float((_known() @ v).max()) >= math.cos(math.radians(VETO_DEG)):
+    if float((_known() @ v).max()) >= math.cos(math.radians(radius)):
         return True
     bodies = [planet_radec(p, at) for p in PLANETS] + [moon_radec(at)]
     # The moon's disc is half a degree itself: its whole glow is vetoed.
-    return any(separation(ra, dec, b_ra, b_dec) <= VETO_DEG + (0.5 if i == len(PLANETS) else 0.0)
+    return any(separation(ra, dec, b_ra, b_dec) <= radius + (0.5 if i == len(PLANETS) else 0.0)
                for i, (b_ra, b_dec) in enumerate(bodies))  # fmt: skip
 
 
@@ -105,11 +112,12 @@ def vetoed(ra: float, dec: float, at: datetime) -> bool:
 class Candidate:
     ra: float
     dec: float
-    mag: float
+    mag: float  # for a clipped point the faint end: it is brighter
     x: int
     y: int
     alt: float
     az: float
+    clipped: bool = False
 
 
 @dataclass
@@ -181,6 +189,8 @@ class TransientDetector:
         lon: float,
         srgb: bool = False,
     ) -> list[Candidate]:
+        if sol.rms_deg > MAX_RMS_DEG:
+            return []  # too rough to tell a new star from a known one
         h, w = gray.shape
         scale = w / sol.width if sol.width else 1.0
         inner = self._inner(mask)
@@ -200,19 +210,25 @@ class TransientDetector:
                 continue
             band = next((i for i in range(len(BANDS) - 1) if alt < BANDS[i + 1]), 2)
             zp = ref.zp[band]
-            flux = ap.flux(x, y)
-            inst = instrumental(flux, frame.exposure_us, frame.gain) if flux else None
+            measured = ap.measure(x, y)
+            if measured is None:
+                continue
+            flux, clipped = measured
+            inst = instrumental(flux, frame.exposure_us, frame.gain)
             if zp is None or inst is None or ref.slope <= 0:
                 continue
+            # A clipped point reads too faint: its magnitude is a bound, and it is bright.
             mag = (inst - zp) / ref.slope
-            if mag > self._limit:
+            if mag > self._limit and not clipped:
                 continue
             ra, dec = radec(alt, az, lst, lat)
             if any(separation(ra, dec, c.ra, c.dec) < SAME_DEG for c in out):
                 continue  # the same point found twice
-            if vetoed(ra, dec, mid):
+            if vetoed(ra, dec, mid, sol.rms_deg):
                 continue
-            out.append(Candidate(ra, dec, round(mag, 2), x, y, round(alt, 1), round(az, 1)))
+            out.append(
+                Candidate(ra, dec, round(mag, 2), x, y, round(alt, 1), round(az, 1), clipped)
+            )
         return out
 
     def feed(self, frame: FrameInfo, found: list[Candidate] | None) -> list[TransientUpdate]:

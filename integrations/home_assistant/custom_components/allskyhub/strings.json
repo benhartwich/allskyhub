@@ -27,7 +27,8 @@
     },
     "abort": {
       "already_configured": "This camera is already set up.",
-      "reauth_successful": "The new key works."
+      "reauth_successful": "The new key works.",
+      "wrong_camera": "The key belongs to another camera. Create the key for this camera in the app."
     }
   },
   "entity": {
@@ -64,7 +65,7 @@
         "name": "Rain on the dome"
       },
       "safe": {
-        "name": "Safety monitor (N.I.N.A.)"
+        "name": "Safety monitor"
       }
     }
   }

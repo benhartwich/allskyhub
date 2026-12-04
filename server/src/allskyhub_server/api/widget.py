@@ -59,8 +59,8 @@ class WidgetState(BaseModel):
     transparency: float | None = None
     # SPEC §7.13: rain on the dome; None while the rain sensor is off or broken.
     rain: bool | None = None
-    # SPEC §6.3 ``observatory.safe``: the safety monitor as N.I.N.A. reports it, None
-    # without N.I.N.A. The camera's own Alpaca verdict (§7.5) is not sent to the hub.
+    # SPEC §6.3 ``observatory.safe``: the camera's own verdict (§7.5), only when N.I.N.A.
+    # or an Alpaca telescope is configured; None otherwise.
     safe: bool | None = None
     mode: str | None = None
 
@@ -136,7 +136,11 @@ async def widget_state(request: Request, db: DbSession) -> WidgetState:
     registry: ConnectionRegistry = request.app.state.connections
     now = dt.datetime.now(dt.UTC)
     night = await tonight.for_device(request.app.state.forecast, device.last_status, now)
-    status: dict[str, Any] = device.last_status or {}
+    online = registry.is_online(device.id)
+    # The last status stays stored after a disconnect: an offline camera reports no sky,
+    # rain or safety values, so Home Assistant never acts on stale ones (the widget's
+    # cloud cover included).
+    status: dict[str, Any] = (device.last_status or {}) if online else {}
     sky: dict[str, Any] = status.get("sky") or {}
     cover = sky.get("cloud_cover")
     rain: dict[str, Any] = status.get("rain") or {}
@@ -145,7 +149,7 @@ async def widget_state(request: Request, db: DbSession) -> WidgetState:
     return WidgetState(
         name=device.name or tr("Allsky-Kamera", "Allsky camera"),
         camera_id=device.id,
-        online=registry.is_online(device.id),
+        online=online,
         image_at=device.latest_image_at,
         tonight=night.summary if night is not None else None,
         cloud_cover=float(cover) if isinstance(cover, int | float) else None,

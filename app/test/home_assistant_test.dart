@@ -17,6 +17,7 @@ void main() {
       token: 'tok',
       httpClient: MockClient((request) async {
         asked.add(request.url);
+        if (request.method == 'DELETE') return http.Response('', 204);
         return http.Response(jsonEncode({'token': 'ha-key-1'}), 200);
       }),
     );
@@ -38,5 +39,14 @@ void main() {
     expect(asked.single.queryParameters, {'purpose': 'home_assistant'});
     expect(find.text('ha-key-1'), findsOneWidget);
     expect(find.text('https://hub.example'), findsOneWidget);
+
+    final remove = find.byKey(const Key('ha-remove'));
+    await tester.ensureVisible(remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(asked.last.path, '/api/v1/cameras/cam1/widget');
+    expect(asked.last.queryParameters, {'purpose': 'home_assistant'});
+    expect(find.text('ha-key-1'), findsNothing);
+    expect(find.byKey(const Key('ha-create')), findsOneWidget);
   });
 }

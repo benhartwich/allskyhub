@@ -22,7 +22,7 @@ Kamera-Einstellungen MQTT ein, dann meldet sie sich dort selbst an (SPEC §7.7).
 | Sensor „Sterne“ | gefundene Sterne, nur nachts |
 | Sensor „Transparenz (Dämpfung)“ | wie stark der Himmel die Sterne dämpft, in Magnituden (0 = so klar wie in den klarsten Nächten der Kamera) |
 | Binärsensor „Regen auf der Kuppel“ | nur mit Regensensor |
-| Binärsensor „Sicherheitsmonitor (N.I.N.A.)“ | „unsicher“, wenn N.I.N.A. unsicher meldet; nur mit N.I.N.A.-Anbindung |
+| Binärsensor „Sicherheitsmonitor“ | „unsicher“, solange der Sicherheitsmonitor der Kamera (Alpaca) unsicher meldet: das eigene Urteil der Kamera (SPEC §7.5), nur wenn N.I.N.A. oder ein Alpaca-Teleskop eingerichtet ist |
 | Binärsensor „Verbunden“ | ob die Kamera gerade mit dem Hub verbunden ist |
 
 Die Werte kommen einmal pro Minute, Keogramm und Sternspuren höchstens alle 10 Minuten.
@@ -65,7 +65,7 @@ on MQTT in the camera settings and it announces itself there (SPEC §7.7).
 | Sensor "Stars" | stars found, at night only |
 | Sensor "Transparency (dimming)" | how much the sky dims the stars, in magnitudes (0 = as clear as the camera's clearest nights) |
 | Binary sensor "Rain on the dome" | with a rain sensor only |
-| Binary sensor "Safety monitor (N.I.N.A.)" | "unsafe" while N.I.N.A. reports unsafe; with the N.I.N.A. link only |
+| Binary sensor "Safety monitor" | "unsafe" while the camera's safety monitor (Alpaca) says unsafe: the camera's own verdict (SPEC §7.5), only when N.I.N.A. or an Alpaca telescope is configured |
 | Binary sensor "Connected" | whether the camera is connected to the hub right now |
 
 Values come once a minute, keogram and star trails at most every 10 minutes. A missing

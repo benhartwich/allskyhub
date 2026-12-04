@@ -1,4 +1,4 @@
-"""Online, rain on the dome (SPEC §7.13) and the observatory's safety monitor."""
+"""Online, rain on the dome (SPEC §7.13) and the camera's safety monitor (§7.5)."""
 
 from __future__ import annotations
 

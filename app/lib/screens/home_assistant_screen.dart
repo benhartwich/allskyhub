@@ -48,6 +48,40 @@ class _HomeAssistantScreenState extends State<HomeAssistantScreen> {
     }
   }
 
+  Future<void> _remove() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.client.removeHomeAssistantKey(widget.camera.id);
+      if (!mounted) return;
+      setState(() => _key = null);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Schlüssel entfernt. Home Assistant liest diese Kamera nicht mehr.',
+              'Key removed. Home Assistant no longer reads this camera.',
+            ),
+          ),
+        ),
+      );
+    } on Exception {
+      if (mounted) {
+        setState(
+          () => _error = tr(
+            'Das hat nicht geklappt. Bitte später noch einmal versuchen.',
+            'That did not work. Please try again later.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _copy(String text) async {
     final messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(ClipboardData(text: text));
@@ -121,6 +155,13 @@ class _HomeAssistantScreenState extends State<HomeAssistantScreen> {
               ),
             ),
           ],
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            key: const Key('ha-remove'),
+            icon: const Icon(Icons.key_off),
+            label: Text(tr('Schlüssel entfernen', 'Remove key')),
+            onPressed: _busy ? null : _remove,
+          ),
           if (_error != null) ...[
             const SizedBox(height: 16),
             Text(

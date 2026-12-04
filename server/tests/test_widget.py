@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_protocol import FrameVariant
+from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.models import Device, Product
 from tests.test_app_manage import _camera  # pyright: ignore[reportPrivateUsage]
@@ -73,7 +75,9 @@ async def test_home_assistant_key_beside_the_widget(
     assert (await client.get("/api/v1/widget", headers=ha_auth)).status_code == 401
 
 
-async def test_home_assistant_values_and_products(app: FastAPI, client: httpx.AsyncClient) -> None:
+async def test_home_assistant_values_and_products(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Roadmap R3: the sky values of the last status and the newest keogram and star trails."""
     device_id, auth = await _camera(client)
     key = (
@@ -114,7 +118,21 @@ async def test_home_assistant_values_and_products(app: FastAPI, client: httpx.As
         )  # fmt: skip
         await db.commit()
 
+    # Offline: the stored status is stale, so no sky, rain or safety values.
     state = (await client.get("/api/v1/widget", headers=ha)).json()
+    assert state["online"] is False
+    assert [state[k] for k in ("cloud_cover", "sqm_mag", "rain", "safe", "mode")] == [
+        None, None, None, None, None,
+    ]  # fmt: skip
+
+    registry: ConnectionRegistry = app.state.connections
+
+    def online(device: str) -> bool:
+        return device == device_id
+
+    monkeypatch.setattr(registry, "is_online", online)
+    state = (await client.get("/api/v1/widget", headers=ha)).json()
+    assert state["online"] is True
     assert state["cloud_cover"] == 0.1
     assert [state[k] for k in ("sqm_mag", "stars", "transparency", "rain", "safe", "mode")] == [
         21.2, 812, 0.15, True, False, "night",

@@ -32,8 +32,10 @@ class AllskyConfigFlow(ConfigFlow, domain=DOMAIN):
             key = user_input[CONF_KEY].strip()
             state, errors = await self._check(hub, key)
             if state is not None:
-                await self.async_set_unique_id(state.get("camera_id") or key[:12])
-                self._abort_if_unique_id_configured()
+                # The key itself never becomes the unique id: it is a secret.
+                await self.async_set_unique_id(state.get("camera_id"))
+                if self.unique_id is not None:
+                    self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=state.get("name") or "allskyhub", data={CONF_HUB: hub, CONF_KEY: key}
                 )
@@ -61,6 +63,9 @@ class AllskyConfigFlow(ConfigFlow, domain=DOMAIN):
             key = user_input[CONF_KEY].strip()
             state, errors = await self._check(entry.data[CONF_HUB], key)
             if state is not None:
+                # A key of another camera would silently switch this entry's camera.
+                await self.async_set_unique_id(state.get("camera_id"))
+                self._abort_if_unique_id_mismatch(reason="wrong_camera")
                 return self.async_update_reload_and_abort(entry, data_updates={CONF_KEY: key})
         return self.async_show_form(
             step_id="reauth_confirm",

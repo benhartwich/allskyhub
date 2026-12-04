@@ -198,7 +198,7 @@ main() {
     else
         version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' "$SRC/$APP_DIR/pubspec.yaml")
     fi
-    if [[ $force == --release && -z $VARIANT && $KIND == flutter ]]; then
+    if [[ $force == --release && -z $VARIANT ]]; then
         store_version
     fi
     echo "$app: build $build ($version, $commit)"
@@ -408,12 +408,14 @@ signed_build() {
     if [[ $KIND == expo ]]; then
         # The workspace root installs (npm workspaces), the app's native project is made
         # fresh by expo prebuild; its config plugin signs from <PREFIX>_* and takes the
-        # version code from VINVENTORY_VERSION_CODE.
+        # version code from VINVENTORY_VERSION_CODE and the version name from
+        # VINVENTORY_VERSION_NAME (store_version: the hub's automatic one, else app.json's).
         # The image points GRADLE_USER_HOME elsewhere; back to /root/.gradle, where the
         # cache volume, the Maven proxy's init script and gradle.properties are.
         "${run[@]}" -v "allskyhub-android-npm-$app:/root/.npm" -e CI=1 -e GRADLE_USER_HOME=/root/.gradle \
             -e EXPO_NO_GIT_STATUS=1 \
-            -e "VINVENTORY_VERSION_CODE=$build" -e "VINVENTORY_VARIANT=$VARIANT" \
+            -e "VINVENTORY_VERSION_CODE=$build" -e "VINVENTORY_VERSION_NAME=$version" \
+            -e "VINVENTORY_VARIANT=$VARIANT" \
             -w /work "$EXPO_IMAGE" \
             sh -c "npm ci --no-audit --no-fund && cd $APP_DIR \
                 && npx expo prebuild --platform android --clean --no-install \

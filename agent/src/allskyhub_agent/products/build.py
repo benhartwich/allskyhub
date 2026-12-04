@@ -22,6 +22,7 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image as PILImage
 
+from allskyhub_agent import system
 from allskyhub_agent.products import deepstack
 from allskyhub_agent.store.images import THUMB_WIDTH, ImageStore
 from allskyhub_protocol import PRODUCT_NAMES, FrameInfo, Mode, ProductFile, ProductKind, Products
@@ -301,7 +302,8 @@ def build_night(
         result.skipped[DEEPSTACK] = "no orientation"
     else:
         chosen = deepstack.pick(frames, store.read_sky(night), place.lat, place.lon)
-        deep = deepstack.stack(chosen, folder, place)
+        mem = system.memory()
+        deep = deepstack.stack(chosen, folder, place, memory_total=mem["total"] if mem else None)
         if deep is None:
             result.skipped[DEEPSTACK] = (
                 f"fewer than {deepstack.MIN_FRAMES} clear, dark, moonless frames"

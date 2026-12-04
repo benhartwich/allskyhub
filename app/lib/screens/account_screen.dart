@@ -330,6 +330,14 @@ class _AccountScreenState extends State<AccountScreen> {
                   'seen by two cameras, within 300 km of your cameras',
                 ),
               ),
+              (
+                'notify_rain',
+                tr('Regen auf der Kuppel', 'Rain on the dome'),
+                tr(
+                  'wenn der Regensensor der Kamera nass wird, höchstens alle 6 Stunden',
+                  'when the camera’s rain sensor turns wet, at most every 6 hours',
+                ),
+              ),
               if (settings.mailAvailable)
                 (
                   'notify_by_mail',

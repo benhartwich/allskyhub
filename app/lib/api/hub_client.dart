@@ -810,6 +810,7 @@ class AccountSettings {
     'notify_summary',
     'notify_tonight',
     'notify_fireball',
+    'notify_rain',
     'notify_by_mail',
   ];
 

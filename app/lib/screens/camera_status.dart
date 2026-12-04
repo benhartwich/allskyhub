@@ -133,12 +133,29 @@ List<StatusRow> statusRows({
     final north = (orientation['north_deg'] as num).round() % 360;
     final stars = orientation['stars'];
     final rms = orientation['rms_deg'];
+    // SPEC §4.8 lens refit: fitted over this many nights (1: one frame).
+    final nights = orientation['nights'];
     rows.add(
       StatusRow(
         tr('Ausrichtung', 'Orientation'),
         '${tr('Norden bei $north°', 'North at $north°')}'
         '${stars is int ? tr(' · $stars Sterne', ' · $stars stars') : ''}'
-        '${rms is num ? ' · ±${decimal(rms, 1)}°' : ''}',
+        '${rms is num ? ' · ±${decimal(rms, 1)}°' : ''}'
+        '${nights is int && nights > 1 ? tr(' · Linse über $nights Nächte angepasst', ' · lens fitted over $nights nights') : ''}',
+      ),
+    );
+  }
+  // SPEC §7.13: the rain sensor, while it is switched on.
+  final rain = status['rain'];
+  if (rain is Map<String, dynamic> && rain['error'] == null) {
+    final wet = rain['wet'] == true;
+    rows.add(
+      StatusRow(
+        tr('Regensensor', 'Rain sensor'),
+        wet
+            ? tr('Regen auf der Kuppel', 'Rain on the dome')
+            : tr('trocken', 'dry'),
+        warning: wet,
       ),
     );
   }

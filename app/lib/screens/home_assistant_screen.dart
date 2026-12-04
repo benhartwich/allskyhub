@@ -1,5 +1,5 @@
 // Roadmap R3: a read-only key for the Home Assistant integration
-// (integrations/home_assistant/ in the repository).
+// (github.com/benhartwich/allskyhub-homeassistant, installed with HACS).
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -172,10 +172,10 @@ class _HomeAssistantScreenState extends State<HomeAssistantScreen> {
           const SizedBox(height: 24),
           Text(
             tr(
-              'Die Integration liegt im allskyhub-Repository unter '
-                  'integrations/home_assistant.',
-              'The integration is in the allskyhub repository under '
-                  'integrations/home_assistant.',
+              'Die Integration installierst du über HACS: '
+                  'github.com/benhartwich/allskyhub-homeassistant',
+              'Install the integration with HACS: '
+                  'github.com/benhartwich/allskyhub-homeassistant',
             ),
             style: Theme.of(context).textTheme.bodySmall,
           ),

@@ -5,7 +5,7 @@ which keeps it outside the app's secure storage. With it the widget reads the la
 picture and a few lines, nothing else, and only while its user may still see the camera.
 A new key for the same camera replaces the old one; removing the widget deletes it.
 
-Roadmap R3: Home Assistant (integrations/home_assistant/) reads the same API with a key of
+Roadmap R3: Home Assistant (benhartwich/allskyhub-homeassistant) reads the same API with a key of
 its own (``purpose=home_assistant``), so placing a widget never ends the integration's key
 and the other way round. It also reads the sky values and last night's keogram and star
 trails; all of them are optional fields, older widgets ignore them.

@@ -494,6 +494,24 @@ class HubClient {
               as Map<String, dynamic>)['token']
           as String;
 
+  /// Roadmap R3: a read-only key for Home Assistant; replaces an older one for Home
+  /// Assistant, never the widget's.
+  Future<String> homeAssistantKey(String cameraId) async =>
+      (await _sendUri(
+                'POST',
+                _uri('/cameras/$cameraId/widget', {
+                  'purpose': 'home_assistant',
+                }),
+              )
+              as Map<String, dynamic>)['token']
+          as String;
+
+  /// Roadmap R3: ends Home Assistant's key for this camera (the widget keeps its own).
+  Future<void> removeHomeAssistantKey(String cameraId) => _sendUri(
+    'DELETE',
+    _uri('/cameras/$cameraId/widget', {'purpose': 'home_assistant'}),
+  );
+
   /// Roadmap H5: the camera's Discord channel (owner only).
   Future<DiscordState> discord(String cameraId) async => DiscordState.fromJson(
     await _send('GET', '/cameras/$cameraId/discord') as Map<String, dynamic>,

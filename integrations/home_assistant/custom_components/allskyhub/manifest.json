@@ -1,0 +1,12 @@
+{
+  "domain": "allskyhub",
+  "name": "allskyhub",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/benhartwich/allskyhub/tree/main/integrations/home_assistant",
+  "integration_type": "device",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/benhartwich/allskyhub/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

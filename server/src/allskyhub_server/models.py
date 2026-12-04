@@ -375,6 +375,8 @@ class WidgetToken(Base):
     )
     device_id: Mapped[str] = mapped_column(ForeignKey("device.id", ondelete="CASCADE"))
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
+    # Roadmap R3: "widget" or "home_assistant", one key per camera for each.
+    purpose: Mapped[str] = mapped_column(String(20), default="widget", server_default="widget")
 
 
 class ObsToken(Base):

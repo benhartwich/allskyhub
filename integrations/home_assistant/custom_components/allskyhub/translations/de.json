@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "allskyhub",
+        "description": "Den Schlüssel erzeugst du in der allskyhub-App: Kamera öffnen, „Home Assistant“ wählen.",
+        "data": {
+          "hub": "Hub",
+          "key": "Schlüssel"
+        },
+        "data_description": {
+          "hub": "Adresse des Hubs, meist https://allskyhub.org",
+          "key": "Nur-Lese-Schlüssel aus der App"
+        }
+      },
+      "reauth_confirm": {
+        "title": "allskyhub",
+        "description": "Der Schlüssel gilt nicht mehr. Erzeuge in der App einen neuen und trage ihn hier ein.",
+        "data": {
+          "key": "Schlüssel"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Der Hub kennt diesen Schlüssel nicht.",
+      "cannot_connect": "Der Hub ist nicht erreichbar."
+    },
+    "abort": {
+      "already_configured": "Diese Kamera ist schon eingerichtet.",
+      "reauth_successful": "Der neue Schlüssel gilt.",
+      "wrong_camera": "Der Schlüssel gehört zu einer anderen Kamera. Erzeuge in der App den Schlüssel für diese Kamera."
+    }
+  },
+  "entity": {
+    "camera": {
+      "live": {
+        "name": "Livebild"
+      },
+      "keogram": {
+        "name": "Keogramm"
+      },
+      "startrails": {
+        "name": "Sternspuren"
+      }
+    },
+    "sensor": {
+      "cloud_cover": {
+        "name": "Bewölkung"
+      },
+      "sqm_mag": {
+        "name": "Himmelshelligkeit"
+      },
+      "stars": {
+        "name": "Sterne"
+      },
+      "transparency": {
+        "name": "Transparenz (Dämpfung)"
+      }
+    },
+    "binary_sensor": {
+      "online": {
+        "name": "Verbunden"
+      },
+      "rain": {
+        "name": "Regen auf der Kuppel"
+      },
+      "safe": {
+        "name": "Sicherheitsmonitor"
+      }
+    }
+  }
+}

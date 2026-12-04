@@ -12,12 +12,13 @@ MPC), so it is called a new point of light, not a nova.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import uuid
 from collections.abc import Awaitable, Callable
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_server.devices import meteor_pairs
@@ -44,6 +45,12 @@ def _position(event: EventRecord) -> tuple[float, float] | None:
     return None
 
 
+def night_lock(night_id: str) -> int:
+    """A stable 64-bit key for the night's advisory lock."""
+    digest = hashlib.sha256(f"transient:{night_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
 def cameras(row: NetworkTransient) -> list[str]:
     return sorted({s[0] for s in row.sightings})
 
@@ -54,6 +61,9 @@ async def _sighted(db: AsyncSession, device: Device, event: EventRecord) -> Netw
     pos = _position(event)
     if pos is None:
         return None
+    # One night at a time (allsky's review of #572): FOR UPDATE locks only rows that
+    # exist, so two first sightings at once would each make their own, never merged.
+    await db.execute(select(func.pg_advisory_xact_lock(night_lock(event.night_id))))
     rows = list(
         await db.scalars(
             select(NetworkTransient)

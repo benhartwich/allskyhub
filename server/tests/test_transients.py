@@ -117,3 +117,27 @@ async def _id(db: AsyncSession, device_id: str, event_id: str) -> uuid.UUID:
     )
     assert found is not None
     return found
+
+
+async def test_two_first_sightings_at_once_make_one(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """allsky's review of #572: both cameras' first transient at the same moment must not
+    make two rows that never merge."""
+    import asyncio
+
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    a, _ = await _camera(app, network=True, client=client)
+    b, _ = await _camera(app, network=True)
+    ea = await _transient(app, a, *NOVA)
+    eb = await _transient(app, b, NOVA[0] + 0.1, NOVA[1])
+    told: list[uuid.UUID] = []
+
+    async def notify(found: uuid.UUID) -> None:
+        told.append(found)
+
+    found = await asyncio.gather(
+        transients.confirm(maker, a, ea, notify), transients.confirm(maker, b, eb, notify)
+    )
+    assert found[0] == found[1]
+    assert len(told) == 1

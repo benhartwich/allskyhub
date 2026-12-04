@@ -92,7 +92,8 @@ def _rain_item(rs: RainStatus) -> dict[str, str]:
     """SPEC §7.13: the rain board answers, and whether it is wet."""
     if rs.error is not None:
         return _item("rain_sensor", "fail", "Regensensor antwortet nicht: Pin und Verkabelung "
-                     "prüfen (oder derselbe Pin wie Heizung oder Blitzsensor).")  # fmt: skip
+                     "prüfen (oder derselbe Pin wie Heizung oder Blitzsensor). Die Platine an "
+                     "3,3 V (Pin 1 oder 17), nie an 5 V.")  # fmt: skip
     if rs.at is None:
         return _item("rain_sensor", "warn", "Regensensor startet.")
     if rs.wet:

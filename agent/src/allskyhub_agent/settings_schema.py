@@ -518,10 +518,12 @@ def _rain_sensor_entries() -> list[dict[str, Any]]:
                 },
             ],
             "help": {
-                "de": "Eine Regenplatine (z. B. FC-37, YL-83) mit ihrem Digitalausgang. Bei Regen "
-                "meldet Alpaca unsicher und die Heizung (Automatisch) trocknet die Kuppel.",
-                "en": "A rain board (e.g. FC-37, YL-83) with its digital output. In rain Alpaca "
-                "reports unsafe and the heater (automatic) dries the dome.",
+                "de": "Eine Regenplatine (z. B. FC-37, YL-83) am Digitalausgang. Bei Regen meldet "
+                "Alpaca unsicher, die Heizung (Automatisch) trocknet die Kuppel. Die Platine "
+                "nur an 3,3 V (Pin 1 oder 17), nie an 5 V: das beschädigt den GPIO.",
+                "en": "A rain board (e.g. FC-37, YL-83) on its digital output. In rain Alpaca "
+                "reports unsafe, the heater (automatic) dries the dome. Power the board from "
+                "3.3 V only (pin 1 or 17), never 5 V: that damages the GPIO.",
             },
         },
         {
@@ -534,8 +536,10 @@ def _rain_sensor_entries() -> list[dict[str, Any]]:
             "max": 27,
             "step": 1,
             "help": {
-                "de": "BCM-Nummer des Pins am Digitalausgang (DO) der Platine. Leer: aus.",
-                "en": "BCM number of the pin at the board's digital output (DO). Empty: off.",
+                "de": "BCM-Nummer des Pins am Digitalausgang (DO) der Platine. Leer: aus. "
+                "VCC der Platine an 3,3 V (Pin 1 oder 17), nie an 5 V.",
+                "en": "BCM number of the pin at the board's digital output (DO). Empty: off. "
+                "The board's VCC to 3.3 V (pin 1 or 17), never 5 V.",
             },
         },
         {
@@ -544,8 +548,10 @@ def _rain_sensor_entries() -> list[dict[str, Any]]:
             "label": {"de": "Nass bei LOW", "en": "Wet on LOW"},
             "group": group,
             "help": {
-                "de": "Die meisten Platinen ziehen den Ausgang bei Nässe auf 0 V.",
-                "en": "Most boards pull the output to 0 V when wet.",
+                "de": "Die meisten Platinen ziehen den Ausgang bei Nässe auf 0 V. Der Kamm "
+                "korrodiert mit der Zeit; ein vergoldeter oder vernickelter hält länger.",
+                "en": "Most boards pull the output to 0 V when wet. The comb corrodes over time; "
+                "a gold- or nickel-plated one lasts longer.",
             },
         },
     ]

@@ -6,6 +6,9 @@ low while drops bridge the comb (`rain_active_low`, the default). The agent read
 without a break, so a drying comb does not flicker. Wet makes the Alpaca safety monitor
 unsafe (§7.5), lets the heater in `auto` dry the dome (§7.11) and goes to the hub with
 `status.rain`, to MQTT (§7.7) and to the owner's rain notice.
+
+The board's comparator pulls up to its own VCC: powered from 5 V it puts 5 V on the Pi's
+3.3 V GPIO. It must be powered from 3.3 V (pin 1 or 17); the setting's help says so.
 """
 
 from __future__ import annotations
@@ -117,7 +120,7 @@ class RainSensor:
                 return
             try:
                 self._pin = self._open_pin()
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, ImportError) as exc:  # no gpiod: not a Pi
                 self._next_try = self._clock() + RETRY_S
                 log.warning("rain sensor pin %s: %s", self._cfg.gpio, exc)
                 with self._lock:

@@ -69,7 +69,7 @@ def test_off_or_without_a_pin_reports_nothing() -> None:
 
 def test_a_missing_pin_is_an_error_not_a_crash() -> None:
     def broken() -> FakePin:
-        raise OSError("no such line")
+        raise ImportError("No module named 'gpiod'")  # not a Pi
 
     rain = RainSensor(RainConfig("gpio", 22), open_pin=broken)
     rain.step()

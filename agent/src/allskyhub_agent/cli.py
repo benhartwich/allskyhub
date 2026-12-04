@@ -1627,6 +1627,8 @@ def main(argv: list[str] | None = None) -> int:
             startrails=night_cfg.product_startrails,
             deepstack=night_cfg.product_deepstack,
             timelapse=night_cfg.product_timelapse,
+            panorama=night_cfg.product_panorama,
+            starogram=night_cfg.product_starogram,
         ),
         on_done=products_done,
         keep_days=night_cfg.keep_days,
@@ -1636,7 +1638,7 @@ def main(argv: list[str] | None = None) -> int:
         else None,
         local_tz=tz,
         on_day_done=announce_products,
-        # SPEC §5.2 deep stack: with an orientation and a trusted clock.
+        # SPEC §5.2 deep stack and panorama: with an orientation and a trusted clock.
         place=lambda: (
             Place(sol, here.lat, here.lon)
             if (sol := orienter.solution) is not None and trusted()

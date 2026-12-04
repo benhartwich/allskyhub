@@ -250,6 +250,37 @@ def _product_entries() -> list[dict[str, Any]]:
             ("product_day_keogram", "Keogramm vom Tag", "Day keogram"),
         )
     ]
+    # SPEC §5.2 (roadmap R7): two more videos of the night, both off by default.
+    switches += [
+        {
+            "key": "product_panorama",
+            "type": "bool",
+            "label": {"de": "Panorama-Video", "en": "Panorama video"},
+            "group": group,
+            "help": {
+                "de": "Der Horizont bis 40° Höhe als 360°-Streifen über die Nacht, darunter "
+                "ein Ausschnitt, der einmal um den Horizont schwenkt. Braucht die Ausrichtung "
+                "aus den Sternen; kostet auf dem Pi morgens Rechenzeit.",
+                "en": "The horizon up to 40° altitude as a 360° strip through the night, with "
+                "a view below that pans once around the horizon. Needs the orientation from "
+                "the stars; costs CPU time on the Pi in the morning.",
+            },
+        },
+        {
+            "key": "product_starogram",
+            "type": "bool",
+            "label": {"de": "Sternspuren-Video (Starogram)", "en": "Star trails video (starogram)"},
+            "group": group,
+            "help": {
+                "de": "Die Sternspuren wachsen Bild für Bild, darunter läuft das Keogramm mit. "
+                "Aus denselben Bildern wie die Sternspuren; kostet auf dem Pi morgens "
+                "Rechenzeit.",
+                "en": "The star trails grow frame by frame, with the keogram running below. "
+                "From the same frames as the star trails; costs CPU time on the Pi in the "
+                "morning.",
+            },
+        },
+    ]
     switches.append(
         {
             "key": "product_mini_timelapse",

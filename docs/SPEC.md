@@ -376,7 +376,7 @@ At dawn, when the mode switches from night to day, the agent builds the night's 
 that night's frames (frames with mode `night` in the night id's index) in a background
 worker; capture never waits for it.
 Each can be switched off (`product_keogram`, `product_startrails`, `product_timelapse`,
-`product_deepstack`, §6.9); the timelapse takes `timelapse_fps` (default 25) and `timelapse_quality`
+`product_deepstack`, `product_panorama`, `product_starogram`, §6.9); the timelapse takes `timelapse_fps` (default 25) and `timelapse_quality`
 (`small`, `normal`, `high`).
 
 - **Keogram** `keogram.jpg`: one column per frame, cut along the vertical line through
@@ -412,6 +412,25 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   drop out. Each channel is then stretched from its 1st to its 99.9th percentile over the
   sky. The products message lists it as `deepstack`; a hub that does not know it skips it
   (§6.1).
+- **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default
+  off): the horizon unwrapped as a 360° strip from 0° up to 40° altitude through the lens
+  (§4.8), north at the left edge, east to its right, one video frame per night frame. Below
+  the strip a camera window 90° wide shows the same band larger and pans once around the
+  horizon over the video, starting at north; a frame on the strip marks where it looks.
+  Below the horizon and outside the image stays black. It needs an orientation and a
+  trusted clock, like the deep stack, and at least 10 frames.
+- **Starogram** `starogram.mp4` (roadmap R7; `product_starogram`, default off): the star
+  trails growing frame by frame, each video frame the per-pixel maximum of the startrails
+  frames so far (the same frames as `startrails.jpg`: dark enough, astronomical night, no
+  flash frames; at least 10). Below them runs the keogram of those frames, filled up to the
+  current frame, with a line where it stands.
+
+  Both are H.264 with `timelapse_fps` and `timelapse_quality`, at most 1920 px wide and
+  1080 px high (1280 by 720 on a Pi with less than 1 GB of memory), the frames piped to
+  `ffmpeg` without temp files. Their thumbnail is the panorama's middle frame and the
+  starogram's last one. The products message lists them as `panorama` and `starogram`
+  with `duration_s`; a hub that does not know them skips them (§6.1). Like the timelapse
+  the hub fetches them only when someone opens them.
 
 Each product gets a thumbnail in `thumbnails/` (same name, `.jpg`). A product that
 cannot be built (too few frames, no `ffmpeg`) is skipped and logged; the others are

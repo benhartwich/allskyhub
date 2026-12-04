@@ -20,8 +20,10 @@ from allskyhub_protocol import (
     UploadProductArgs,
 )
 from allskyhub_server import maintenance
+from allskyhub_server.devices.archive import PRODUCT_ORDER
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.settings import Settings
+from allskyhub_server.web.routes_gallery import PRODUCT_TITLES, PRODUCT_TITLES_EN
 from tests.fake_device import FakeDevice
 from tests.helpers import PASSWORD, home_csrf, owner_email
 from tests.ws_helpers import device_ws, next_command, paired_token, send, until
@@ -282,3 +284,11 @@ async def test_day_products(
     path = store.product_path
     assert not path(dev.device_id, NIGHT, "day-timelapse.mp4", FrameVariant.FULL).exists()
     assert path(dev.device_id, NIGHT, "day-keogram.jpg", FrameVariant.FULL).exists()
+
+
+def test_every_product_kind_has_a_title_and_a_place() -> None:
+    """SPEC §5.2: every product the camera can announce (R6 deep stack, R7 panorama and
+    starogram too) is named in both languages and sorted in the night's list."""
+    kinds = {k.value for k in ProductKind}
+    assert kinds <= set(PRODUCT_TITLES) & set(PRODUCT_TITLES_EN)
+    assert kinds <= set(PRODUCT_ORDER)

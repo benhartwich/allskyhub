@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import shutil
 import subprocess
 import tempfile
@@ -23,7 +22,9 @@ import numpy.typing as npt
 from PIL import Image as PILImage
 
 from allskyhub_agent import system
-from allskyhub_agent.products import deepstack
+from allskyhub_agent.products import deepstack, panorama, starogram
+from allskyhub_agent.products.video import BACKGROUND_NICE as BACKGROUND_NICE
+from allskyhub_agent.products.video import background, encoder_threads
 from allskyhub_agent.store.images import THUMB_WIDTH, ImageStore
 from allskyhub_protocol import PRODUCT_NAMES, FrameInfo, Mode, ProductFile, ProductKind, Products
 
@@ -33,6 +34,8 @@ MANIFEST = "products.json"
 KEOGRAM = "keogram.jpg"
 STARTRAILS = "startrails.jpg"
 DEEPSTACK = "deepstack.jpg"
+PANORAMA = "panorama.mp4"
+STAROGRAM = "starogram.mp4"
 TIMELAPSE = "timelapse.mp4"
 
 U8 = npt.NDArray[np.uint8]
@@ -64,6 +67,8 @@ class ProductConfig:
     startrails: bool = True
     deepstack: bool = True  # SPEC §5.2 (roadmap R6), needs `place`
     timelapse: bool = True
+    panorama: bool = False  # SPEC §5.2 (roadmap R7), needs `place`
+    starogram: bool = False  # SPEC §5.2 (roadmap R7)
     ffmpeg: str = "ffmpeg"
 
 
@@ -177,28 +182,6 @@ def startrails(frames: list[tuple[Path, float]], cfg: ProductConfig) -> U8 | Non
     return acc
 
 
-# Products are built while the camera captures: below capture in CPU and disk, and few
-# encoder threads, so x264's frames in flight fit a Zero 2 W's 512 MB (allsky-modules#445:
-# a 2 GB Pi 4 swapped for 35 minutes over a timelapse of 3096x2080 frames).
-BACKGROUND_NICE = 15
-ENCODER_THREADS_MAX = 2
-
-
-def background(cmd: list[str]) -> list[str]:
-    """``cmd`` behind ``nice`` (15 lower than the agent, at most 19) and ``ionice``'s idle
-    class, each only where it is installed."""
-    prefix: list[str] = []
-    if (ionice := shutil.which("ionice")) is not None:
-        prefix += [ionice, "-c", "3"]
-    if (nice := shutil.which("nice")) is not None:
-        prefix += [nice, "-n", str(BACKGROUND_NICE)]
-    return prefix + cmd
-
-
-def encoder_threads() -> int:
-    return max(1, min(ENCODER_THREADS_MAX, os.cpu_count() or 1))
-
-
 def timelapse(paths: list[Path], out: Path, cfg: ProductConfig) -> str | None:
     """Encode the frames with ffmpeg; returns None on success, else the reason."""
     exe = shutil.which(cfg.ffmpeg)
@@ -235,14 +218,21 @@ def timelapse(paths: list[Path], out: Path, cfg: ProductConfig) -> str | None:
     return None
 
 
+def memory_total() -> int | None:
+    """The Pi's memory in bytes, for the products that make themselves smaller on a small one."""
+    mem = system.memory()
+    return mem["total"] if mem else None
+
+
 def build_night(
     store: ImageStore,
     night: str,
     cfg: ProductConfig | None = None,
     place: deepstack.Place | None = None,
 ) -> NightProducts:
-    """Build keogram, startrails, timelapse and, with an orientation (`place`), the deep
-    stack of a night's good night-mode frames (SPEC §5.2)."""
+    """Build keogram, startrails, timelapse, the starogram and, with an orientation
+    (`place`), the deep stack and the panorama of a night's good night-mode frames
+    (SPEC §5.2)."""
     cfg = cfg or ProductConfig()
     result = NightProducts(night)
     folder = store.night_dir(night)
@@ -272,18 +262,10 @@ def build_night(
     if flashes:
         log.info("night %s: %d flash frames left out of the startrails", night, len(flashes))
     sun_limit = startrails_sun_limit([f for _, f in present], cfg)
-    st = (
-        startrails(
-            [
-                (p, f.mean)
-                for p, f in present
-                if f.name not in flashes and f.sun_elevation <= sun_limit
-            ],
-            cfg,
-        )
-        if cfg.startrails
-        else None
-    )
+    trail_frames = [
+        (p, f.mean) for p, f in present if f.name not in flashes and f.sun_elevation <= sun_limit
+    ]
+    st = startrails(trail_frames, cfg) if cfg.startrails else None
     if not cfg.startrails:
         result.skipped[STARTRAILS] = "switched off"
     elif st is None:
@@ -302,8 +284,7 @@ def build_night(
         result.skipped[DEEPSTACK] = "no orientation"
     else:
         chosen = deepstack.pick(frames, store.read_sky(night), place.lat, place.lon)
-        mem = system.memory()
-        deep = deepstack.stack(chosen, folder, place, memory_total=mem["total"] if mem else None)
+        deep = deepstack.stack(chosen, folder, place, memory_total=memory_total())
         if deep is None:
             result.skipped[DEEPSTACK] = (
                 f"fewer than {deepstack.MIN_FRAMES} clear, dark, moonless frames"
@@ -321,11 +302,50 @@ def build_night(
         thumbnail(paths[len(paths) // 2], thumbs / "timelapse.jpg")
         result.built.append(TIMELAPSE)
 
-    for name, why in result.skipped.items():
-        log.info("night %s: %s skipped (%s)", night, name, why)
     durations = (
         {TIMELAPSE: round(len(paths) / cfg.timelapse_fps, 1)} if TIMELAPSE in result.built else {}
     )
+
+    # SPEC §5.2 (roadmap R7): the horizon unwrapped, and the trails growing.
+    if not cfg.panorama:
+        result.skipped[PANORAMA] = "switched off"
+    elif place is None:
+        result.skipped[PANORAMA] = "no orientation"
+    else:
+        made = panorama.build(
+            paths, place.sol, folder / PANORAMA,
+            fps=cfg.timelapse_fps, crf=cfg.timelapse_crf, ffmpeg=cfg.ffmpeg,
+            memory_total=memory_total(),
+        )  # fmt: skip
+        if isinstance(made, str):
+            result.skipped[PANORAMA] = made
+        else:
+            thumbnail(made[1], thumbs / "panorama.jpg")
+            result.built.append(PANORAMA)
+            durations[PANORAMA] = round(made[0] / cfg.timelapse_fps, 1)
+    dark = [p for p, mean in trail_frames if mean <= cfg.startrails_max_mean]
+    if not cfg.starogram:
+        result.skipped[STAROGRAM] = "switched off"
+    elif len(dark) < cfg.startrails_min_frames:
+        result.skipped[STAROGRAM] = (
+            f"fewer than {cfg.startrails_min_frames} frames darker than {cfg.startrails_max_mean}"
+            f" with the sun at or below {sun_limit:.1f}°"
+        )
+    else:
+        made = starogram.build(
+            dark, folder / STAROGRAM,
+            fps=cfg.timelapse_fps, crf=cfg.timelapse_crf, ffmpeg=cfg.ffmpeg,
+            memory_total=memory_total(),
+        )  # fmt: skip
+        if isinstance(made, str):
+            result.skipped[STAROGRAM] = made
+        else:
+            thumbnail(made[1], thumbs / "starogram.jpg")
+            result.built.append(STAROGRAM)
+            durations[STAROGRAM] = round(made[0] / cfg.timelapse_fps, 1)
+
+    for name, why in result.skipped.items():
+        log.info("night %s: %s skipped (%s)", night, name, why)
     tmp = folder / (MANIFEST + ".tmp")
     tmp.write_text(json.dumps({"built": result.built, "duration_s": durations}))
     tmp.replace(folder / MANIFEST)

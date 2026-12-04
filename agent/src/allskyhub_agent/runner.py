@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
@@ -131,6 +132,7 @@ class Runner:
         self._hdr = moon_hdr
         # SPEC §4.14: only the stored night picture; measurements keep the captured frame.
         self._denoise = night_denoise
+        self._denoise_night: str | None = None  # the night whose first time was logged
         self._moon_pixel = moon_pixel or _unknown_moon
         self._hdr_next = False
         self._waiting = waiting  # SPEC §6.3: failures in a row, for `status.waiting`
@@ -203,7 +205,17 @@ class Runner:
         else:
             self._hdr_next = False
         if mode is Mode.NIGHT and not focus and self._denoise != "off":
+            nid_now = night_id(start, self._tz)
+            began = time.monotonic()
             shown = denoise(shown, self._denoise)
+            # The time sits between night exposures (allsky's review of #575): measured on
+            # the Pi before `high` is recommended for a Zero 2 W.
+            ms = (time.monotonic() - began) * 1000
+            # Once a night at info, so the test Pi shows it without debug logging.
+            first = self._denoise_night != nid_now
+            self._denoise_night = nid_now
+            log.log(logging.INFO if first else logging.DEBUG, "night denoise %s: %.0f ms",
+                    self._denoise, ms)  # fmt: skip
         keep = not (mode is Mode.DAY and self._day_capture == "live")
         if focus:
             nid, name = night_id(start, self._tz), FOCUS_FRAME_NAME

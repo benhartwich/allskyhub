@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
@@ -203,7 +204,11 @@ class Runner:
         else:
             self._hdr_next = False
         if mode is Mode.NIGHT and not focus and self._denoise != "off":
+            began = time.monotonic()
             shown = denoise(shown, self._denoise)
+            # The time sits between night exposures (allsky's review of #575): measured on
+            # the Pi before `high` is recommended for a Zero 2 W.
+            log.debug("night denoise %s: %.0f ms", self._denoise, (time.monotonic() - began) * 1000)
         keep = not (mode is Mode.DAY and self._day_capture == "live")
         if focus:
             nid, name = night_id(start, self._tz), FOCUS_FRAME_NAME

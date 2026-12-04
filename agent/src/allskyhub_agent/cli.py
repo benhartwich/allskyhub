@@ -1561,6 +1561,7 @@ def main(argv: list[str] | None = None) -> int:
         flat=flat,
         flat_min_gain=profile.exposure.day.min_gain,
         moon_hdr=tuned.moon_hdr == "on",
+        night_denoise=tuned.night_denoise,
         moon_pixel=moon_pixel,
         waiting=wait,
         rotate=int(tuned.image_rotate),

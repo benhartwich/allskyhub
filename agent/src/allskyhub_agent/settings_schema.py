@@ -741,6 +741,24 @@ def build_schema(profile: Profile) -> list[SettingSpec]:
             },
         },
         {
+            "key": "night_denoise",
+            "type": "choice",
+            "label": {"de": "Rauschminderung nachts", "en": "Night denoising"},
+            "group": {"de": "Aufnahme", "en": "Capture"},
+            "choices": [
+                {"value": "off", "label": {"de": "Aus", "en": "Off"}},
+                {"value": "low", "label": {"de": "Schwach", "en": "Low"}},
+                {"value": "high", "label": {"de": "Stark", "en": "High"}},
+            ],
+            "help": {
+                "de": "Glättet das gespeicherte Nachtbild: weniger Farbrauschen, Sterne bleiben "
+                "scharf. Messungen, Erkennung und Ausrichtung nutzen weiter das aufgenommene "
+                "Bild.",
+                "en": "Smooths the stored night picture: less colour noise, stars stay sharp. "
+                "Measurements, detection and orientation keep using the captured frame.",
+            },
+        },
+        {
             "key": "day_target_pct",
             "type": "int",
             "label": {"de": "Helligkeit am Tag", "en": "Brightness by day"},

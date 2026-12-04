@@ -27,6 +27,7 @@ DAY_CAPTURE_CHOICES = ("save", "live", "off")
 # SPEC §4.12: the mean of the newest frames for the live image.
 LIVE_STACK_CHOICES = ("auto", "off")
 MOON_HDR_CHOICES = ("off", "on")  # SPEC §4.13
+NIGHT_DENOISE_CHOICES = ("off", "low", "high")  # SPEC §4.14
 # SPEC §4.11: white balance at night from the sky, or the fixed values.
 NIGHT_WB_CHOICES = ("auto", "fixed")
 # SPEC §4.10: the flat field.
@@ -50,6 +51,7 @@ _CHOICES = {
     "day_capture": DAY_CAPTURE_CHOICES,
     "live_stack": LIVE_STACK_CHOICES,
     "moon_hdr": MOON_HDR_CHOICES,
+    "night_denoise": NIGHT_DENOISE_CHOICES,
     "night_wb": NIGHT_WB_CHOICES,
     "flat_correction": FLAT_CHOICES,
     "image_flip": FLIP_CHOICES,
@@ -195,6 +197,7 @@ class AgentSettings:
     # Moon mode (SPEC §4.3, roadmap L20) and bad frames (SPEC §4.9, roadmap L19).
     moon_mode: bool = True
     moon_hdr: str = "off"  # SPEC §4.13
+    night_denoise: str = "off"  # SPEC §4.14
     bad_frames: bool = True
     bad_dark_pct: int = 2
     bad_bright_pct: int = 90

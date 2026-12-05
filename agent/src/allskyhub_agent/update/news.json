@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.1.15",
+    "de": [
+      "Milchstraße: Aus den klaren Nachtbildern stapelt die Kamera ein rauscharmes Bild des Himmels, im Archiv neben Keogramm und Sternspuren (Einstellungen → Produkte).",
+      "Neu und standardmäßig aus: ein Panorama-Video des Horizonts und ein Video, in dem die Sternspuren wachsen (Einstellungen → Produkte).",
+      "Regensensor (Einstellungen → Wetter und Heizung): Bei Regen auf der Kuppel meldet Alpaca „unsicher“, die Heizung trocknet, und auf Wunsch kommt eine Mail.",
+      "Rauschminderung für Nachtbilder, standardmäßig aus (Einstellungen → Aufnahme).",
+      "Die Kamera misst die Transparenz des Himmels, erkennt neue helle Sterne wie eine Nova und passt die Linse über mehrere klare Nächte genauer an.",
+      "Ein Teleskop aus N.I.N.A. oder über Alpaca (Einstellungen → Sternwarte) erscheint als Fadenkreuz im Livebild, nur für dich und die Personen, mit denen du die Kamera teilst.",
+      "Zeitraffer und andere Nachtprodukte rechnen mit niedriger Priorität, damit die Aufnahme nicht stockt; App und allskyhub.org zeigen, wenn der Speicher knapp wird.",
+      "Die Kamera meldet ihr Betriebssystem und ihre Paketversionen. Betrifft eine Sicherheitslücke deine Kamera, bekommst du von allskyhub.org gezielt eine Warnung."
+    ],
+    "en": [
+      "Milky Way: from the clear night frames the camera stacks a low-noise picture of the sky, in the archive next to keogram and star trails (settings → Products).",
+      "New and off by default: a panorama video of the horizon and a video in which the star trails grow (settings → Products).",
+      "Rain sensor (settings → Weather and heater): with rain on the dome Alpaca reports unsafe, the heater dries the dome, and an e-mail comes if you want one.",
+      "Noise reduction for night frames, off by default (settings → Capture).",
+      "The camera measures the sky's transparency, spots new bright stars such as a nova, and fits its lens more precisely over several clear nights.",
+      "A telescope from N.I.N.A. or over Alpaca (settings → Observatory) shows as a crosshair in the live image, only for you and the people you share the camera with.",
+      "Timelapses and other night products run at low priority so capture does not stall; the app and allskyhub.org show when memory runs short.",
+      "The camera reports its operating system and package versions. If a security hole affects your camera, allskyhub.org warns you about it directly."
+    ]
+  },
+  {
     "version": "0.1.14",
     "de": [
       "Mond-HDR (experimentell, Einstellungen → Aufnahme): Brennt der Mond nachts aus, rechnet die Kamera ihn und seinen Hof aus vier kurzen Belichtungen ins gespeicherte Bild. Der frühere Mond-HDR-Test entfällt.",

@@ -14,10 +14,10 @@
   const SIZE_MIN = 120;
   const SIZE_MAX = 600;
   const store = {
-    get(key, fallback) {
+    get(key, fallback, min, max) {
       try {
         const v = Number(localStorage.getItem(`vp-${key}`));
-        return Number.isFinite(v) && v > 0 ? v : fallback;
+        return Number.isFinite(v) && v > 0 ? Math.min(max, Math.max(min, v)) : fallback;
       } catch {
         return fallback;
       }
@@ -110,14 +110,15 @@
 
     let fps = Number(video.dataset.fps) || 0;
     let measured = 0;
-    let zoom = store.get("zoom", 2);
-    let size_ = store.get("size", 260);
+    let zoom = store.get("zoom", 2, ZOOM_MIN, ZOOM_MAX);
+    let size_ = store.get("size", 260, SIZE_MIN, SIZE_MAX);
     let lensOn = false;
     let pointer = null; // last pointer position over the video, in stage pixels
     let scrubbing = false;
 
     const frameRate = () => fps || measured || 25;
-    const frameNo = () => Math.round(video.currentTime * frameRate());
+    // Frame k covers [k/fps, (k+1)/fps); stepFrame aims at its middle.
+    const frameNo = () => Math.floor(video.currentTime * frameRate() + 1e-6);
 
     const showTime = () => {
       const d = video.duration;
@@ -197,17 +198,29 @@
       ctx.drawImage(video, cx - half, cy - half, half * 2, half * 2, 0, 0, px, px);
     };
     // Redraw with every new video frame while the magnifier is on.
+    // One chain at most: a paused video sends no frames, so an old chain would still wait.
+    let chain = 0;
     const follow = () => {
+      chain = 0;
       if (!lensOn) return;
       drawLens();
-      if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(follow);
-      else requestAnimationFrame(follow);
+      chain =
+        "requestVideoFrameCallback" in video
+          ? video.requestVideoFrameCallback(follow)
+          : requestAnimationFrame(follow);
+    };
+    const stopFollow = () => {
+      if (!chain) return;
+      if ("cancelVideoFrameCallback" in video) video.cancelVideoFrameCallback(chain);
+      else cancelAnimationFrame(chain);
+      chain = 0;
     };
     const setLens = (on) => {
       lensOn = on;
       lensButton.setAttribute("aria-pressed", String(on));
       lensRow.hidden = !on;
       stage.classList.toggle("vp-lensing", on);
+      stopFollow();
       if (on) {
         showLensSettings();
         follow();

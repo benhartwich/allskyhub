@@ -2,6 +2,8 @@
 // seek bar with milliseconds, ±1 s / ±10 s, single frames, loop, speeds 0.1× to 2× and a
 // round magnifier ("Lupe") that follows the finger.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
@@ -70,7 +72,9 @@ class _TimelapsePlayerState extends State<TimelapsePlayer> {
 
   Future<void> _frame(int step) async {
     await _video.pause();
-    final k = frameAt(_video.value.position, widget.fps);
+    // While playing, value.position is polled every 100 ms; ask for the current one.
+    final position = await _video.position ?? _video.value.position;
+    final k = frameAt(position, widget.fps);
     await _seek(frameTime(k + step, widget.fps));
   }
 
@@ -101,7 +105,10 @@ class _TimelapsePlayerState extends State<TimelapsePlayer> {
       aspectRatio: value.aspectRatio,
       child: LayoutBuilder(
         builder: (context, box) {
-          final size = _size.clamp(80.0, box.biggest.shortestSide * 0.8);
+          final size = math.min(
+            _size,
+            math.max(80.0, box.biggest.shortestSide * 0.8),
+          );
           final point = _point;
           void place(Offset p) => setState(
             () => _point = Offset(

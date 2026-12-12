@@ -16,6 +16,7 @@ import '../night_mode.dart';
 import 'camera_status.dart';
 import 'join_screen.dart';
 import 'product_screens.dart' show productTitles;
+import 'timelapse_player.dart';
 import 'zoomable.dart';
 
 enum _Tab { now, night, events, about }
@@ -625,15 +626,10 @@ class _VideoScreenState extends State<_VideoScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
     appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title)),
-    body: Center(
-      child: _error != null
-          ? Text(_error!)
-          : _video.value.isInitialized
-          ? AspectRatio(
-              aspectRatio: _video.value.aspectRatio,
-              child: VideoPlayer(_video),
-            )
-          : const CircularProgressIndicator(),
-    ),
+    body: _error != null
+        ? Center(child: Text(_error!))
+        : _video.value.isInitialized
+        ? TimelapsePlayer(video: _video)
+        : const Center(child: CircularProgressIndicator()),
   );
 }

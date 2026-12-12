@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 
 import '../api/hub_client.dart';
 import '../l10n.dart';
+import 'timelapse_player.dart';
 
 Map<String, String> get productTitles => {
   'keogram': tr('Keogramm', 'Keogram'),
@@ -515,28 +516,7 @@ class _TimelapseScreenState extends State<TimelapseScreen>
           ? (error == null && ready
                 ? const Center(child: CircularProgressIndicator())
                 : waiting(widget.product))
-          : Column(
-              children: [
-                Expanded(
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: video.value.aspectRatio,
-                      child: GestureDetector(
-                        onTap: () async {
-                          await (video.value.isPlaying
-                              ? video.pause()
-                              : video.play());
-                          if (mounted) setState(() {});
-                        },
-                        child: VideoPlayer(video),
-                      ),
-                    ),
-                  ),
-                ),
-                VideoProgressIndicator(video, allowScrubbing: true),
-                const SizedBox(height: 24),
-              ],
-            ),
+          : TimelapsePlayer(video: video),
     );
   }
 }

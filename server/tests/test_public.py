@@ -83,6 +83,7 @@ async def test_public_page_is_opt_in_and_shows_only_public_things(
     assert device_id not in anon.text  # no device id, no status internals
     assert "data-lightbox" in anon.text  # the photo opens full screen
     assert "lightbox.js" in anon.text
+    assert "video_player.js" in anon.text  # timelapse player with magnifier
     # Status internals must not leak. Check the values and field names, not short words:
     # the page carries a random CSRF token that can contain any letters.
     for leak in ("cpu_temp_c", "disk_free_pct", "55 °C", "Prozessor", "Speicher frei"):

@@ -16,7 +16,7 @@
     {% if e.is_storm is defined %}
     <span class="muted">{{ e.start | localtime }} – {{ e.end | clock }}</span>
     {% else %}
-    <span class="muted">{{ e.start | localtime }} · {{ (e.confidence * 100) | round | int }} %{% if e.label == "false_positive" and e.label_auto %} · {{ e.label_detail or t("aussortiert", "dismissed") }}{% elif e.label == "false_positive" %} · {{ t('aussortiert', 'dismissed') }}{% elif e.label == "confirmed" %} · {{ t('bestätigt', 'confirmed') }}{% endif %}</span>
+    <span class="muted">{{ e.start | localtime }} · {{ (e.confidence * 100) | round | int }} %{% if e.label == "false_positive" and e.label_auto %} · {{ e.label_detail or t("aussortiert", "dismissed") }}{% elif e.label == "false_positive" %} · {{ t('aussortiert', 'dismissed') }}{% elif e.label == "confirmed" %} · {{ t('bestätigt', 'confirmed') }}{% elif (e.data or {}).get("candidate") %} · {{ t('Kandidat von indi-allsky, nicht gezählt', 'indi-allsky candidate, not counted') }}{% endif %}</span>
     {% endif %}
   </li>
   {% endfor %}

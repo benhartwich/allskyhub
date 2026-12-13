@@ -186,6 +186,15 @@ async def test_a_fireball_sent_later_pairs(
     assert upload.check["offset_deg"] <= late_fireballs.MAX_OFF_DEG
     assert upload.event_id is not None
 
+    # indi-allsky's candidate at that time (SPEC §10.3) is no meteor: it does not make
+    # the fireball "known".
+    async with maker() as db:
+        db.add(EventRecord(
+            device_id=salzburg, event_id="meteor-candidate", night_id="20261010",
+            kind="meteor", start=AT - dt.timedelta(seconds=5), end=AT + dt.timedelta(seconds=5),
+            confidence=0.5, has_image=False, data={"source": "indi-allsky", "candidate": True},
+        ))  # fmt: skip
+        await db.commit()
     r = await _send(client, salzburg, _with_fireball(SUEDTAL), AT)
     second = r.headers["location"]
     await _mark(client, second, _track(SUEDTAL))

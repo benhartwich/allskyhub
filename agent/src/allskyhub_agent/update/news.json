@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.16",
+    "de": [
+      "Milchstraße: Das gestapelte Bild der Nacht hat keine harten Kanten und keinen fleckigen Hintergrund mehr. Bäume, Dach und der Himmel unter 15° Höhe bleiben schwarz, schwache Sterne treten deutlicher hervor."
+    ],
+    "en": [
+      "Milky Way: the night's stacked picture no longer has hard edges or a blotchy background. Trees, roof and the sky below 15° stay black, and faint stars stand out more clearly."
+    ]
+  },
+  {
     "version": "0.1.15",
     "de": [
       "Milchstraße: Aus den klaren Nachtbildern stapelt die Kamera ein rauscharmes Bild des Himmels, im Archiv neben Keogramm und Sternspuren (Einstellungen → Produkte).",

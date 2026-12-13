@@ -124,6 +124,17 @@ async def test_camera_page_shows_health(app: FastAPI, client: httpx.AsyncClient)
     assert "Die Kamera ist offline" in page  # never connected
 
 
+def test_night_products_all_off_is_said_but_not_sent() -> None:
+    off = {"product_keogram": False, "product_startrails": False, "product_timelapse": False}
+    status = {"time_trusted": True, "disk_free_pct": 50, "settings": {"night_delay_s": 5} | off}
+    found = health.check(_device(last_status=status), True, NOW)
+    assert [(p.key, p.level, p.push) for p in found] == [("products_off", "warn", False)]
+    # One still on, or an old agent that reports none of them: nothing to say.
+    status["settings"] = {"night_delay_s": 5} | off | {"product_keogram": True}
+    assert health.check(_device(last_status=status), True, NOW) == []
+    assert health.check(_device(), True, NOW) == []
+
+
 def test_dome_hint() -> None:
     """Roadmap C12: forecast clear, camera overcast for two hours."""
     now = dt.datetime(2026, 10, 13, 23, 30, tzinfo=dt.UTC)

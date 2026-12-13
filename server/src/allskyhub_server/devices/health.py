@@ -28,6 +28,8 @@ OFFLINE_AFTER = dt.timedelta(minutes=30)
 STALE_FRAMES = dt.timedelta(minutes=20)
 DISK_WARN, DISK_ERROR = 20.0, 10.0
 SENSOR_HOT, CPU_HOT = 55.0, 80.0
+# SPEC §5.2: the switches of the night's products, as `status.settings` reports them.
+NIGHT_PRODUCTS = ("product_keogram", "product_startrails", "product_timelapse")
 
 
 @dataclass(frozen=True)
@@ -317,6 +319,24 @@ def check(device: Device, online: bool, now: dt.datetime) -> list[Problem]:
         error = cast(dict[str, Any], part).get("error") if isinstance(part, dict) else None
         if isinstance(error, str) and error:
             problems.append(Problem(key, "warn", f"{name}: {_sensor_error(error)}."))
+    if all(settings.get(key) is False for key in NIGHT_PRODUCTS):
+        # Benjamin, 2026-12-13: a camera sent no keogram, star trails or timelapse for
+        # 18 nights and nobody noticed. Deliberate for some, so never sent as a notice.
+        problems.append(
+            Problem(
+                "products_off",
+                "warn",
+                tr(
+                    "Keogramm, Sternspuren und Zeitraffer sind ausgeschaltet: Die Kamera "
+                    "erstellt keine Bilder der Nacht. In den Einstellungen unter „Produkte“ "
+                    "wieder einschalten.",
+                    "Keogram, star trails and timelapse are switched off: the camera makes "
+                    "no pictures of the night. Switch them on again in the settings under "
+                    "“Products”.",
+                ),
+                push=False,
+            )
+        )
     alpaca = status.get("alpaca_error")  # SPEC §6.3, §7.5
     if isinstance(alpaca, str) and alpaca:
         problems.append(Problem("alpaca", "warn", _alpaca_text(alpaca, settings)))

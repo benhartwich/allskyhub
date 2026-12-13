@@ -116,3 +116,51 @@ def test_less_memory_a_smaller_stack(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert big is not None
     assert small.shape[1] == 300
     assert big.shape[1] == W
+
+
+def _glow(at: datetime) -> npt.NDArray[np.uint8]:
+    """Stars over a light dome that stands still in the camera: brighter to the right."""
+    img = _render(at).astype(np.float32)
+    img += np.linspace(0.0, 60.0, W, dtype=np.float32)[None, :, None]
+    return np.minimum(img, 255).astype(np.uint8)
+
+
+def test_what_stands_still_in_the_camera_is_taken_off(tmp_path: Path) -> None:
+    """Benjamin, 2026-12-13: the first real stack had hard edges and a blotchy background.
+    A light dome fixed in the camera is not in the stack; the stars are."""
+    frames = [_frame(i) for i in range(24)]
+    for f in frames:
+        Image.fromarray(_glow(f.captured_at)).save(tmp_path / f.name, quality=95)
+    out = ds.stack(frames, tmp_path, PLACE)
+    assert out is not None
+    lum = out.astype(int).sum(axis=2)
+    left = lum[150:250, 120:160]
+    right = lum[150:250, 240:280]
+    # The camera frames differ by 3 x 18 between these columns; the stack hardly does.
+    assert abs(float(np.median(left)) - float(np.median(right))) < 25
+    x, y = _vega(frames[len(frames) // 2].captured_at + timedelta(seconds=15))
+    assert int(lum[y - 2 : y + 3, x - 2 : x + 3].max()) > 500
+
+
+def test_low_sky_and_masked_places_stay_black(tmp_path: Path) -> None:
+    frames = [_frame(i) for i in range(24)]
+    for f in frames:
+        Image.fromarray(_render(f.captured_at)).save(tmp_path / f.name, quality=95)
+
+    def mask(h: int, w: int) -> npt.NDArray[np.bool_]:
+        m = np.ones((h, w), dtype=np.bool_)
+        m[:, : w // 2] = False  # a house over the left half
+        return m
+
+    out = ds.stack(frames, tmp_path, ds.Place(SOL, LAT, LON, mask))
+    assert out is not None
+    assert int(out[:, : W // 2 - 2].max()) == 0
+    assert int(out[:, W // 2 + 40 :].max()) > 0
+    # 12° above the horizon (below MIN_ALT_DEG) is not sky, 30° is.
+    plain = ds.stack(frames, tmp_path, PLACE)
+    assert plain is not None
+    for alt, lit in ((12.0, False), (30.0, True)):
+        xs, ys = SOL.project(np.full(36, alt), np.arange(0.0, 360.0, 10.0))
+        values = [int(plain[round(y), round(x)].max()) for x, y in zip(xs, ys, strict=True)
+                  if 0 <= round(x) < W and 0 <= round(y) < H]  # fmt: skip
+        assert (max(values) > 0) is lit

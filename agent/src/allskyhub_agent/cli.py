@@ -1657,7 +1657,7 @@ def main(argv: list[str] | None = None) -> int:
         on_day_done=announce_products,
         # SPEC §5.2 deep stack and panorama: with an orientation and a trusted clock.
         place=lambda: (
-            Place(sol, here.lat, here.lon)
+            Place(sol, here.lat, here.lon, sky_mask.get)
             if (sol := orienter.solution) is not None and trusted()
             else None
         ),

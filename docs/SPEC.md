@@ -408,7 +408,8 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   sky's turning (sidereal rate) to where the lens (§4.8) put it in that frame, and the frame
   is resampled there. Only sky counts, in the middle frame and in every other: at least
   15° above the horizon and inside the sky mask (§4.7); the rest stays black, and so does
-  a place fewer than half of the frames cover. When the frames span an hour or more, what
+  a place fewer than half of the frames cover. When the frames span three hours or more (the sky turns 45°; with less the Milky Way's
+  band would be taken off too), what
   stands still in the camera (per pixel the median of up to 60 frames of the night: sky
   glow, light domes, vignetting) is taken off each frame first, in that frame's own
   brightness, so the frames agree where their edges cross (Benjamin, 2026-12-13: the

@@ -13,11 +13,16 @@ and stretched from just below the sky's background to its 99.9th percentile.
 What stands still in the camera is not sky (Benjamin, 2026-12-13: the first real stack
 showed hard edges, smeared trees and a blotchy background): only pixels at least 15°
 above the horizon and inside the sky mask count, in the reference and in every frame.
-When the frames span an hour or more, the camera's own background (per pixel the median
+When the frames span three hours or more (the sky turns 45°), the camera's own
+background (per pixel the median
 of up to 60 frames of the night: sky glow, light domes, vignetting, trees) is taken off
 each frame before it is turned, in that frame's own brightness, so the frames agree
-where their edges cross. A place fewer than half of
-the frames cover is left black.
+where their edges cross. The median keeps what stood at a pixel in over half of the
+frames: with a shorter span the Milky Way's band (20° to 30° wide) would be in it and
+be taken off, so then nothing is taken off. Near the celestial pole the sky hardly
+moves at any span, so there some of the stars and of the band are in the median and
+come out fainter; that is expected. A place fewer than half of the frames cover is
+left black.
 """
 
 # OpenCV's type stubs leave many return types unknown; the numbers are checked here.
@@ -64,7 +69,7 @@ BLACK_SPREADS = 0.5  # black lies this many spreads below the sky's median
 MIN_SPAN_SPREADS = 25.0  # and white at least this many above black
 GAMMA = 0.55  # lifts the faint stars and the Milky Way
 MIN_ALT_DEG = 15.0  # below it: haze, light domes, trees and roofs
-BACKGROUND_MIN_SPAN_S = 3600.0  # shorter: the Milky Way hardly moved, it would go too
+BACKGROUND_MIN_SPAN_S = 3 * 3600.0  # the sky turns 45°; shorter, the Milky Way would go too
 BACKGROUND_SCALE = 4  # the background is worked out at 1/4 size
 BACKGROUND_FRAMES = 60  # 27 MB at 2048 px
 BACKGROUND_MIN_FRAMES = 10

@@ -37,6 +37,7 @@ from allskyhub_server.devices import (
     stations,
     stats,
 )
+from allskyhub_server.devices.events import counted
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.models import Device, EventRecord, LateFireball, MeteorPair
 from allskyhub_sky.astro import moon_altitude, moon_illumination, moon_radec, sun_altitude
@@ -87,7 +88,7 @@ REASONS = (
     "mirrored",  # solved, mirrored the other way than the camera
     "track",  # the track leaves the sky
     "not_fireball",  # neither bright nor long enough
-    "known",  # the camera has a meteor at that time already
+    "known",  # the camera has a meteor (one that counts) at that time already
     "moon",  # the moon is not where it stood on that date
 )
 
@@ -526,6 +527,8 @@ async def _keep(
                 EventRecord.kind == "meteor",
                 EventRecord.start <= end,
                 EventRecord.end >= start,
+                # A dismissed streak or indi-allsky's candidate (SPEC §10.3) is no meteor.
+                counted(),
             )
         )
         if known is not None:

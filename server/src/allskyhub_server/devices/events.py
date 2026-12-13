@@ -79,7 +79,7 @@ def counted() -> ColumnElement[bool]:
                 ),
                 or_(
                     ~EventRecord.data.has_key("candidate"),
-                    EventRecord.data["candidate"].astext != "true",
+                    EventRecord.data["candidate"].astext.is_distinct_from("true"),
                 ),
             ),
         ),

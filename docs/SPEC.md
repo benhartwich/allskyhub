@@ -406,11 +406,19 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   most 0.1 (`sky.jsonl`, §5.1); with fewer than 20 it is skipped. Every frame is turned
   back to the sky of the middle one: a direction of that moment is followed through the
   sky's turning (sidereal rate) to where the lens (§4.8) put it in that frame, and the frame
-  is resampled there; below the horizon stays black. The frames are averaged at most
+  is resampled there. Only sky counts, in the middle frame and in every other: at least
+  15° above the horizon and inside the sky mask (§4.7); the rest stays black, and so does
+  a place fewer than half of the frames cover. When the frames span three hours or more (the sky turns 45°; with less the Milky Way's
+  band would be taken off too), what
+  stands still in the camera (per pixel the median of up to 60 frames of the night: sky
+  glow, light domes, vignetting) is taken off each frame first, in that frame's own
+  brightness, so the frames agree where their edges cross (Benjamin, 2026-12-13: the
+  first real stack had hard edges and a blotchy background). The frames are averaged at most
   2048 px wide, twice: the second time without the values more than 2.5 standard
   deviations (at least 2 of 255) from the first mean, so aircraft, satellites and meteors
-  drop out. Each channel is then stretched from its 1st to its 99.9th percentile over the
-  sky. The products message lists it as `deepstack`; a hub that does not know it skips it
+  drop out. Each channel is then stretched from just below the sky's background (its
+  median less half its spread, at least the 1st percentile) to its 99.9th percentile,
+  with a gamma of 0.55 for the faint stars. The products message lists it as `deepstack`; a hub that does not know it skips it
   (§6.1).
 - **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default
   off): the horizon unwrapped as a 360° strip from 0° up to 40° altitude through the lens

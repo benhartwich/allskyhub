@@ -88,6 +88,7 @@ def test_the_stars_stay_still_and_a_plane_drops_out(tmp_path: Path) -> None:
     x, y = _vega(ref)
     patch = out[y - 6 : y + 7, x - 6 : x + 7].astype(int).sum(axis=2)
     assert patch.max() > 600
+    patch = np.maximum(patch - int(np.median(patch)) - 40, 0)  # above the sky and its noise
     assert patch[6 - 2 : 6 + 3, 6 - 2 : 6 + 3].sum() > 0.5 * patch.sum()  # within 2 px
     # Without turning the frames back the same place holds only a smear: the star's
     # 3 x 150 above the sky is spread thin.
@@ -116,3 +117,102 @@ def test_less_memory_a_smaller_stack(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert big is not None
     assert small.shape[1] == 300
     assert big.shape[1] == W
+
+
+def _glow(at: datetime) -> npt.NDArray[np.uint8]:
+    """Stars over a light dome that stands still in the camera: brighter to the right."""
+    img = _render(at).astype(np.float32)
+    img += np.linspace(0.0, 60.0, W, dtype=np.float32)[None, :, None]
+    return np.minimum(img, 255).astype(np.uint8)
+
+
+def test_what_stands_still_in_the_camera_is_taken_off(tmp_path: Path) -> None:
+    """Benjamin, 2026-12-13: the first real stack had hard edges and a blotchy background.
+    A light dome fixed in the camera is not in the stack; the stars are."""
+    frames = [_frame(i) for i in range(36)]  # 3.5 hours: long enough to take it off
+    for f in frames:
+        Image.fromarray(_glow(f.captured_at)).save(tmp_path / f.name, quality=95)
+    out = ds.stack(frames, tmp_path, PLACE)
+    assert out is not None
+    lum = out.astype(int).sum(axis=2)
+    left = lum[150:250, 120:160]
+    right = lum[150:250, 240:280]
+    # The camera frames differ by 3 x 18 between these columns; the stack hardly does.
+    assert abs(float(np.median(left)) - float(np.median(right))) < 25
+    x, y = _vega(frames[len(frames) // 2].captured_at + timedelta(seconds=15))
+    assert int(lum[y - 2 : y + 3, x - 2 : x + 3].max()) > 500
+
+
+def test_low_sky_and_masked_places_stay_black(tmp_path: Path) -> None:
+    frames = [_frame(i) for i in range(24)]
+    for f in frames:
+        Image.fromarray(_render(f.captured_at)).save(tmp_path / f.name, quality=95)
+
+    def mask(h: int, w: int) -> npt.NDArray[np.bool_]:
+        m = np.ones((h, w), dtype=np.bool_)
+        m[:, : w // 2] = False  # a house over the left half
+        return m
+
+    out = ds.stack(frames, tmp_path, ds.Place(SOL, LAT, LON, mask))
+    assert out is not None
+    assert int(out[:, : W // 2 - 2].max()) == 0
+    assert int(out[:, W // 2 + 40 :].max()) > 0
+    # 12° above the horizon (below MIN_ALT_DEG) is not sky, 30° is.
+    plain = ds.stack(frames, tmp_path, PLACE)
+    assert plain is not None
+    for alt, lit in ((12.0, False), (30.0, True)):
+        xs, ys = SOL.project(np.full(36, alt), np.arange(0.0, 360.0, 10.0))
+        values = [int(plain[round(y), round(x)].max()) for x, y in zip(xs, ys, strict=True)
+                  if 0 <= round(x) < W and 0 <= round(y) < H]  # fmt: skip
+        assert (max(values) > 0) is lit
+
+
+def _band_at(ra: float, dec: float, pole_ra: float) -> float:
+    """0..1: how deep (ra, dec) lies in a 20° wide band along the great circle whose pole
+    is (pole_ra, 0): it runs through both celestial poles, like a meridian."""
+    off = np.degrees(np.arcsin(np.cos(np.radians(dec)) * np.cos(np.radians(ra - pole_ra))))
+    return float(np.exp(-0.5 * (off / 6.0) ** 2))
+
+
+def _banded(at: datetime, pole_ra: float) -> npt.NDArray[np.uint8]:
+    """Stars and a wide band that turns with the sky (the Milky Way)."""
+    img = _render(at).astype(np.float32)
+    lst = sidereal_deg(at + timedelta(seconds=15), LON)
+    ra, dec = np.meshgrid(np.arange(0.0, 360.0, 1.0), np.arange(-30.0, 90.0, 1.0))
+    alt, az = alt_az(ra.ravel(), dec.ravel(), lst, LAT)
+    up = alt > 5
+    x, y = SOL.project(alt[up], az[up])
+    glow = np.zeros((H, W), dtype=np.float32)
+    for xx, yy, r, d in zip(x.tolist(), y.tolist(), ra.ravel()[up].tolist(),
+                            dec.ravel()[up].tolist(), strict=True):  # fmt: skip
+        cx, cy = round(xx), round(yy)
+        if 3 <= cx < W - 3 and 3 <= cy < H - 3:
+            patch = glow[cy - 3 : cy + 4, cx - 3 : cx + 4]
+            np.maximum(patch, 40.0 * _band_at(r, d, pole_ra), out=patch)
+    img += glow[..., None]
+    return np.minimum(img, 255).astype(np.uint8)
+
+
+@pytest.mark.parametrize("minutes", [4, 10])  # 1.5 hours: nothing taken off; 4 hours: taken off
+def test_the_milky_way_stays(tmp_path: Path, minutes: int) -> None:
+    """Review of #592: a wide band that turns with the sky must not go with the camera's
+    background, neither in a short night nor in a long one."""
+    frames = [_frame(i, captured_at=START + timedelta(minutes=minutes * i)) for i in range(24)]
+    ref = frames[len(frames) // 2].captured_at + timedelta(seconds=15)
+    lst = sidereal_deg(ref, LON)
+    pole_ra = lst + 90.0  # the band goes through the zenith at the middle frame
+    for f in frames:
+        Image.fromarray(_banded(f.captured_at, pole_ra)).save(tmp_path / f.name, quality=95)
+    out = ds.stack(frames, tmp_path, PLACE)
+    assert out is not None
+    lum = out.astype(int).sum(axis=2)
+
+    def level(ra: float, dec: float) -> float:
+        alt, az = alt_az(np.array([ra]), np.array([dec]), lst, LAT)
+        x, y = SOL.project(alt, az)
+        cx, cy = round(float(x[0])), round(float(y[0]))
+        return float(np.median(lum[cy - 6 : cy + 7, cx - 6 : cx + 7]))
+
+    inside, outside = level(lst, LAT), level(lst + 50.0, LAT)
+    # Taken off after only an hour, the band at 1.5 hours would keep a third (about 105).
+    assert inside - outside > 200, (inside, outside)

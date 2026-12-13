@@ -1931,6 +1931,11 @@ against the windows n, n − 1, n + 1, n − 2, n − 3 and n − 4 (n the curre
 uploads take time), as indi-allsky's own server does. Other SyncAPI paths answer 200 and are dropped.
 The hub keeps a thumbnail of each image and the full frame only for images with
 `detections` > 0 and when it asked for one; it runs its own meteor detection on those.
+Such an image is kept as a meteor event with `candidate: true` in its data. A candidate
+counts nowhere and sends no push, like a dismissed event (§6.4), until the hub's own
+detection finds a meteor on that frame (which replaces it) or the owner confirms it:
+indi-allsky counts lines of any kind, and a dusty dome gave over 100 "meteors" an hour
+(Benjamin, 2026-12-13).
 
 ### 10.4 Allsky
 

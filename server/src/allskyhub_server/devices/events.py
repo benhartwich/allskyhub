@@ -50,13 +50,20 @@ def crop(event: EventRecord) -> tuple[int, int, int, int] | None:
     return x, y, w, h
 
 
+def candidate(event: EventRecord) -> bool:
+    """SPEC §10.3: a frame on which indi-allsky counted streaks, and on which the hub's own
+    detection found no meteor (it would have replaced the candidate). indi-allsky counts
+    lines of any kind: dust on the dome, aircraft, its own text."""
+    return (event.data or {}).get("candidate") is True
+
+
 def dismissed(event: EventRecord) -> bool:
-    """A false positive: labelled so, or a streak the camera judged not to be a meteor and
-    the owner did not confirm. Counts nowhere (SPEC §6.4), also before the camera's
-    automatic label has arrived."""
+    """A false positive: labelled so, or a streak the camera judged not to be a meteor, or
+    another program's candidate (SPEC §10.3), and the owner did not confirm. Counts
+    nowhere (SPEC §6.4), also before the camera's automatic label has arrived."""
     if event.label == "false_positive":
         return True
-    return event.label != "confirmed" and trail(event) != "meteor"
+    return event.label != "confirmed" and (trail(event) != "meteor" or candidate(event))
 
 
 def counted() -> ColumnElement[bool]:
@@ -65,8 +72,16 @@ def counted() -> ColumnElement[bool]:
         or_(EventRecord.label.is_(None), EventRecord.label != "false_positive"),
         or_(
             EventRecord.label == "confirmed",
-            ~EventRecord.data.has_key("trail"),
-            EventRecord.data["trail"].astext == "meteor",
+            and_(
+                or_(
+                    ~EventRecord.data.has_key("trail"),
+                    EventRecord.data["trail"].astext == "meteor",
+                ),
+                or_(
+                    ~EventRecord.data.has_key("candidate"),
+                    EventRecord.data["candidate"].astext != "true",
+                ),
+            ),
         ),
     )
 

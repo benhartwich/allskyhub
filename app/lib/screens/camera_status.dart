@@ -208,6 +208,10 @@ Map<String, String> get _updateCodes => {
     'invalid update description',
   ),
   'no_space': tr('zu wenig Speicher', 'not enough storage'),
+  'incompatible': tr(
+    'die neue Version läuft auf diesem System nicht',
+    'the new version does not run on this system',
+  ),
 };
 
 /// Roadmap #7 `status.update`: the text and whether it is a warning.

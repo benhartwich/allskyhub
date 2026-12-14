@@ -188,6 +188,7 @@ UPDATE_CODES_EN = {
     "bad_signature": "invalid signature",
     "bad_manifest": "invalid update description",
     "no_space": "not enough space",
+    "incompatible": "the new version does not run on this system",
 }
 UPDATE_CODES = {
     "unhealthy": "die neue Version lief nicht sauber",
@@ -197,6 +198,7 @@ UPDATE_CODES = {
     "bad_signature": "Signatur ungültig",
     "bad_manifest": "Update-Beschreibung ungültig",
     "no_space": "zu wenig Speicher",
+    "incompatible": "die neue Version läuft auf diesem System nicht",
 }
 
 

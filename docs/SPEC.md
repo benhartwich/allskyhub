@@ -729,7 +729,7 @@ base64url-encoded without padding.
   one of `up_to_date`, `downloading`, `waiting` (downloaded, waits for the day),
   `installing`, `installed`, `rolled_back`, `failed`; `version` the release it is about,
   `at` when that state was reached, `code` why it failed or rolled back (e.g.
-  `unhealthy`, `checksum`, `bad_signature`, `no_space`).
+  `unhealthy`, `checksum`, `bad_signature`, `no_space`, `incompatible`).
 - `frame`: frame metadata (§4.4), with `bad` (§4.9) null, `dark` or `bright`; the image itself goes over HTTPS when the hub asks
   for it (§6.5, `upload_frame`).
 - `event`: a detection (§6.4).
@@ -1777,6 +1777,12 @@ report healthy within a timeout.
   `frames` and the newest frame's `mode` and `captured_at`) reports the new `version`, and
   `frames` > 0 if the old one captured, within 5 min; else it switches back and skips
   that version. A power cut between switch and check is finished on the next run.
+  Before switching, the updater starts the unpacked release once
+  (`.venv/bin/allskyhub-agent --version`): a bundle is bound to the Python of the system it
+  was built for, so on another one (a camera not made from the image) it cannot start.
+  Then the running agent is left alone, the state is `failed` with the code
+  `incompatible`, and that version is skipped like one rolled back. The files of a
+  release that was rolled back or did not start are removed.
 - **Asked for in the local UI** (roadmap L14): the agent writes `now` or `rollback` into
   `/var/lib/allskyhub-agent/update-request`; `allskyhub-updater.path` starts the updater,
   which reads and deletes it. `now` checks at once and installs also at night;

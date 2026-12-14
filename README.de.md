@@ -49,9 +49,26 @@ Die Kameras fotografieren seit Oktober 2026 jede Nacht. Konto anlegen auf
 **Für die Sternwarte**
 - ASCOM Alpaca, MQTT und Home Assistant, Wetter-, Regen- und Blitzsensor, Taukappenheizung
 
-**Andere Kameras willkommen**
-- indi-allsky, Allsky und andere Software können ohne Installation am Netz teilnehmen,
-  für gemeinsame Messungen wie die Bahnbestimmung von Feuerkugeln
+
+## SharedSky: gemeinsam messen
+
+<img src="app/store/appstore/screenshots/de-DE/07-sharedsky.png" width="180" align="right" alt="App: SharedSky">
+
+Jede Kamera kann bei **SharedSky** mitmachen, einem kostenlosen Netz von Allsky-Kameras.
+Sehen mehrere Kameras denselben Meteor, berechnet der Hub seine Höhe und Bahn, bei
+Feuerkugeln auch, wo Bruchstücke niedergegangen sein könnten. Zu sehen im
+[Netz](https://allskyhub.org/netz), bei den [Feuerkugeln](https://allskyhub.org/feuerkugeln)
+und den [Meteorströmen](https://allskyhub.org/meteorstroeme).
+
+- **Nicht nur allskyhub-Kameras:** Andere Software macht ohne Installation von allskyhub mit,
+  indi-allsky und Zenivo nur mit einer Einstellung, Allsky mit dem
+  [Modul `allsky_sharedsky`](integrations/allsky_sharedsky/README.md),
+  eigene Software über die [offene Schnittstelle](https://allskyhub.org/entwickler/connect).
+- **Deine Bilder bleiben deine.** Messwerte werden unter CC BY 4.0 mit dem Namen deiner
+  Station geteilt; der genaue Standort dient nur der Messung und wird öffentlich nur
+  gerundet gezeigt.
+
+Mitmachen: [allskyhub.org/mitmachen](https://allskyhub.org/mitmachen)
 
 ## Loslegen
 

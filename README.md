@@ -38,7 +38,7 @@ Cameras have been capturing every night since October 2026. Create an account on
 **Detections**
 - Meteors and fireballs, aurora, lightning, noctilucent clouds
 - Cloud cover and sky quality (SQM), satellites and aircraft (ADS-B) to tell trails apart
-- Alerts by e-mail when something happens (push in the app to follow)
+- Push notifications in the app and by e-mail
 
 **Safe to leave alone**
 - Outbound only: the camera connects to the hub, nothing is opened at home

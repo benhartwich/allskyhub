@@ -38,7 +38,7 @@ Die Kameras fotografieren seit Oktober 2026 jede Nacht. Konto anlegen auf
 **Erkennung**
 - Meteore und Feuerkugeln, Polarlichter, Blitze, Leuchtende Nachtwolken
 - Bewölkung und Himmelsqualität (SQM), Satelliten und Flugzeuge (ADS-B) zur Unterscheidung von Spuren
-- Benachrichtigung per E-Mail, wenn etwas passiert (Push in der App folgt)
+- Push-Benachrichtigungen in der App und per E-Mail
 
 **Läuft unbeaufsichtigt**
 - Nur ausgehende Verbindung: Die Kamera meldet sich beim Hub, zu Hause wird nichts geöffnet

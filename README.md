@@ -49,9 +49,25 @@ Cameras have been capturing every night since October 2026. Create an account on
 **For the observatory**
 - ASCOM Alpaca, MQTT and Home Assistant, weather, rain and lightning sensors, dew heater
 
-**Other cameras welcome**
-- indi-allsky, Allsky and other software can join the network for shared measurements
-  (e.g. fireball triangulation) without installing anything
+
+## SharedSky: measuring together
+
+<img src="app/store/play/en-US/screenshots/07-sharedsky.png" width="180" align="right" alt="App: SharedSky">
+
+Every camera can join **SharedSky**, a free network of all-sky cameras. When several cameras
+see the same meteor, the hub works out its height and path, and for fireballs where pieces
+may have fallen. See the [network](https://allskyhub.org/netz),
+[fireballs](https://allskyhub.org/feuerkugeln) and
+[meteor showers](https://allskyhub.org/meteorstroeme).
+
+- **Not only allskyhub cameras:** other software joins without installing allskyhub,
+  indi-allsky and Zenivo with a setting only, Allsky with the
+  [`allsky_sharedsky` module](integrations/allsky_sharedsky/README.md),
+  your own software through the [open API](https://allskyhub.org/entwickler/connect).
+- **Your images stay yours.** Measurements are shared under CC BY 4.0 with your station's
+  name; the exact place is used for the measurement and shown publicly only rounded.
+
+How to join: [allskyhub.org/mitmachen](https://allskyhub.org/mitmachen)
 
 ## Get started
 

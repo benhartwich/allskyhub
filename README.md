@@ -32,16 +32,19 @@ Cameras have been capturing every night since October 2026. Create an account on
 - Auto exposure and day/night switching, darks, hot pixels, flat field, sky mask, night
   white balance and denoising: good images without tuning
 - Keogram, startrails, timelapse and a **Milky Way deep stack** at dawn
+- "Tonight": cloud forecast, darkness and moon for your place
+- A public page for your camera to share, if you want one
 
 **Detections**
 - Meteors and fireballs, aurora, lightning, noctilucent clouds
 - Cloud cover and sky quality (SQM), satellites and aircraft (ADS-B) to tell trails apart
-- Push notifications in the app
+- Alerts by e-mail when something happens (push in the app to follow)
 
 **Safe to leave alone**
 - Outbound only: the camera connects to the hub, nothing is opened at home
 - Keeps capturing when the internet is gone and catches up later
 - Signed updates that roll back on their own if the new version doesn't run
+- Watches the camera and tells you when it goes offline or has a problem
 
 **For the observatory**
 - ASCOM Alpaca, MQTT and Home Assistant, weather, rain and lightning sensors, dew heater

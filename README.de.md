@@ -32,16 +32,19 @@ Die Kameras fotografieren seit Oktober 2026 jede Nacht. Konto anlegen auf
 - Automatische Belichtung und Tag/Nacht-Wechsel, Darks, Hotpixel, Flatfield, Himmelsmaske,
   Nacht-Weißabgleich und Entrauschen: gute Bilder ohne Feintuning
 - Keogramm, Startrails, Zeitraffer und ein **Milchstraßen-Stack** im Morgengrauen
+- „Heute Nacht“: Wolkenvorhersage, Dunkelheit und Mond für deinen Standort
+- Eine öffentliche Seite deiner Kamera zum Teilen, wenn du möchtest
 
 **Erkennung**
 - Meteore und Feuerkugeln, Polarlichter, Blitze, Leuchtende Nachtwolken
 - Bewölkung und Himmelsqualität (SQM), Satelliten und Flugzeuge (ADS-B) zur Unterscheidung von Spuren
-- Push-Benachrichtigungen in der App
+- Benachrichtigung per E-Mail, wenn etwas passiert (Push in der App folgt)
 
 **Läuft unbeaufsichtigt**
 - Nur ausgehende Verbindung: Die Kamera meldet sich beim Hub, zu Hause wird nichts geöffnet
 - Nimmt ohne Internet weiter auf und holt später nach
 - Signierte Updates, die sich selbst zurückrollen, wenn die neue Version nicht läuft
+- Überwacht die Kamera und meldet sich, wenn sie ausfällt oder ein Problem hat
 
 **Für die Sternwarte**
 - ASCOM Alpaca, MQTT und Home Assistant, Wetter-, Regen- und Blitzsensor, Taukappenheizung

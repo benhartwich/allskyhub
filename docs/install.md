@@ -4,8 +4,8 @@ allskyhub has three parts: the **camera** (a Raspberry Pi with the allskyhub ima
 **hub** (the server the camera talks to, [allskyhub.org](https://allskyhub.org) or your own)
 and the **app**. This guide goes through all of them.
 
-> **Status:** allskyhub is in testing. Accounts on allskyhub.org are by invitation and the
-> app is not in the stores yet.
+The app is in [Google Play](https://play.google.com/store/apps/details?id=org.allskyhub.app)
+and the [App Store](https://apps.apple.com/app/id6826841463).
 
 ## 1. What you need
 
@@ -231,9 +231,8 @@ cameras have images, `--camera <id>` picks one; the dry run lists them.
 
 ## 3. An account on allskyhub.org
 
-Accounts are by invitation for now. Ask for one at
-[allskyhub.org/zugang](https://allskyhub.org/zugang); once an admin accepts, you get a link by
-mail to set your password, and [/start](https://allskyhub.org/start) walks you through parts,
+Create an account at [allskyhub.org/konto/anlegen](https://allskyhub.org/konto/anlegen).
+[/start](https://allskyhub.org/start) walks you through parts,
 assembly, the SD card and pairing. The parts list is at
 [allskyhub.org/hardware](https://allskyhub.org/hardware). Afterwards you can change the password and delete the account yourself
 under **Konto**.

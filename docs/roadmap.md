@@ -26,7 +26,7 @@ postkasten.cloud). Changes to `packages/protocol` and `docs/SPEC.md` have one ow
 | 3 | ~~Free-space retention (keep ≥ 10 % free)~~ done | agent | |
 | 4 | ~~Wi-Fi country from the app~~ done | agent | root path unit in the image |
 | 5 | ~~Lightning, sky quality and night cloud cover (`status.sky`), aurora~~ done; NLC done in #8 | agent | ports of the existing Allsky modules; NLC needs the sunward band, i.e. the image orientation from #8, and the module only found false alarms at 48° N without it; lightning v1 detects only, a short "storm exposure" comes later; day cloud cover needs a method that works without an IR cut filter |
-| 6 | Push notifications (FCM) | hub | hub side done (events, offline, problems, aurora, summary, clear night); off until a Firebase service account is configured; the app side needs the Firebase project (Benjamin). Until then the same notices go by e-mail (#15) |
+| 6 | ~~Push notifications (FCM)~~ done | hub | events, offline, problems, aurora, summary, clear night; the same notices also go by e-mail (#15) |
 | 7 | ~~Signed agent updates with rollback (M5 part 2)~~ done | agent | port of myboxi's updater; needs the signing keys (docs/updates.md) before cameras go out |
 | 8 | ~~Hot pixels without darks, sky mask, plate-solve orientation, event azimuths, NLC, aurora pole sector~~ (all done) | agent | |
 | 9 | ~~Public sky page per camera~~ | hub | done: opt-in, random link, web + app API |
@@ -94,7 +94,7 @@ instead), the website upload/remote server (the hub and its public page do that)
 ## Cloud features (hub)
 
 Benjamin, 2026-10-12: all of them, built one after another once the local login (L1) has its
-hub side. Push needs the Firebase project; until then the same messages show on the web.
+hub side. Push goes through Firebase; the same messages also show on the web.
 
 | # | Item | Owner | Notes |
 |---|---|---|---|

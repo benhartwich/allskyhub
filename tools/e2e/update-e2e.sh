@@ -40,7 +40,8 @@ OPT=$MNT/opt/allskyhub-agent
 VER=$(basename "$(readlink "$OPT/current")")
 NEXT="${VER%.*}.$(( ${VER##*.} + 100 ))"
 BROKEN="${VER%.*}.$(( ${VER##*.} + 101 ))"
-say "installed $VER; offering $NEXT, then the broken $BROKEN"
+FOREIGN="${VER%.*}.$(( ${VER##*.} + 102 ))"
+say "installed $VER; offering $NEXT, then the broken $BROKEN and the foreign $FOREIGN"
 
 say "camera setup for the container"
 # Nothing that touches hardware, partitions or the network; the updater only when asked.
@@ -80,7 +81,7 @@ openssl pkey -in "$WORK/key.pem" -pubout -out "$MNT/etc/allskyhub-agent/update-k
 install -d "$MNT/srv/e2e"
 
 # A release as the CI publishes one, from the image's bundle with another version.
-publish() {  # publish VERSION [broken]
+publish() {  # publish VERSION [broken|foreign]
     local v=$1 d site
     d=$(mktemp -d -p "$WORK")
     tar -C "$d" -xJf "$BUNDLE"
@@ -89,7 +90,11 @@ publish() {  # publish VERSION [broken]
     find "$d/$v/.venv/bin" -type f -exec sed -i "s|/releases/$VER/|/releases/$v/|g" {} +
     site=$(echo "$d/$v"/.venv/lib/python3*/site-packages)
     sed -i "s/^__version__ = .*/__version__ = \"$v\"/" "$site/allskyhub_agent/__init__.py"
-    if [ "${2:-}" = broken ]; then
+    if [ "${2:-}" = broken ]; then  # passes the updater's start check, then cannot run
+        printf '%s\n' 'import sys' 'if "--version" not in sys.argv:' \
+            '    raise RuntimeError("e2e: a release that cannot run")' \
+            >> "$site/allskyhub_agent/__init__.py"
+    elif [ "${2:-}" = foreign ]; then  # as a bundle built for another Python: no import
         echo 'raise RuntimeError("e2e: a release that cannot start")' >> "$site/allskyhub_agent/__init__.py"
     fi
     local name="allskyhub-agent-$v-arm64.tar.xz"
@@ -148,11 +153,22 @@ wait_state "rolled_back $NEXT" 600
 [ "$(current)" = "$VER" ] || fail "current is $(current) after the rollback, not $VER"
 [ "$(health)" = "$VER" ] || fail "the running agent is not $VER after the rollback"
 
-say "3. a release that cannot start is rolled back by itself"
+say "3. a release that cannot run is rolled back by itself"
 publish "$BROKEN" broken
 ask now
 wait_state "rolled_back $BROKEN" 900
 [ "$(current)" = "$VER" ] || fail "current is $(current) after the broken release, not $VER"
 [ "$(health)" = "$VER" ] || fail "the running agent is not $VER after the broken release"
+[ ! -e "$OPT/releases/$BROKEN" ] || fail "the broken release $BROKEN was left on the card"
+
+say "4. a release that does not start here is never switched to"
+restarts() { inside systemctl show -p NRestarts -p ExecMainStartTimestampMonotonic allskyhub-agent.service; }
+before=$(restarts)
+publish "$FOREIGN" foreign
+ask now
+wait_state "failed $FOREIGN incompatible" 600
+[ "$(current)" = "$VER" ] || fail "current is $(current) after the foreign release, not $VER"
+[ "$(restarts)" = "$before" ] || fail "the agent was restarted for a release that does not start"
+[ ! -e "$OPT/releases/$FOREIGN" ] || fail "the foreign release $FOREIGN was left on the card"
 
 say "passed"

@@ -87,6 +87,7 @@ class Camera:
     running: str | None = "0.1.0"
     commands: list[list[str]] = field(default_factory=list[list[str]])
     now: float = 0.0
+    foreign: set[str] = field(default_factory=set[str])  # built for another system
 
     def install(self, version: str) -> None:
         (self.root / "opt" / "releases" / version / ".venv").mkdir(parents=True, exist_ok=True)
@@ -104,6 +105,11 @@ class Camera:
 
     def run(self, cmd: list[str]) -> int:
         self.commands.append(cmd)
+        if cmd[1:] == ["--version"]:
+            version = Path(cmd[0]).parents[2].name
+            if version == "missing":
+                raise FileNotFoundError(cmd[0])
+            return 1 if version in self.foreign else 0
         if cmd[:2] == ["systemctl", "restart"]:
             v = self.current()
             self.running = v if v in self.healthy_versions else None
@@ -173,6 +179,36 @@ def test_rolls_back_an_unhealthy_release(
     restarts = len(cam.commands)
     make(cam, ch, keys).run_once()  # the same release again: not retried
     assert len(cam.commands) == restarts
+
+
+def test_a_release_for_another_system_never_stops_the_agent(
+    tmp_path: Path, key: tuple[Ed25519PrivateKey, Path]
+) -> None:
+    """SPEC §8: a bundle whose agent does not start here (another Python) is not switched to."""
+    private, keys = key
+    cam = Camera(tmp_path, foreign={"0.2.0"})
+    cam.install("0.1.0")
+    ch = Channel()
+    ch.publish(private, "0.2.0")
+    make(cam, ch, keys).run_once()
+    assert cam.current() == "0.1.0"
+    assert not [c for c in cam.commands if c[0] == "systemctl"]
+    st = state(cam)
+    assert (st["state"], st["code"], st["failed_version"]) == ("failed", "incompatible", "0.2.0")
+    tried = len(cam.commands)
+    make(cam, ch, keys).run_once()  # not tried every hour
+    assert len(cam.commands) == tried
+    ch.publish(private, "0.3.0")  # the next release is tried again
+    cam.healthy_versions.add("0.3.0")
+    make(cam, ch, keys).run_once()
+    assert (cam.current(), state(cam)["state"]) == ("0.3.0", "installed")
+
+
+def test_a_release_without_its_interpreter_does_not_start(tmp_path: Path) -> None:
+    cam = Camera(tmp_path)
+    updater = make(cam, Channel(), tmp_path)
+    assert not updater.starts(tmp_path / "opt" / "releases" / "missing")
+    assert updater.starts(tmp_path / "opt" / "releases" / "0.2.0")
 
 
 def test_never_during_the_night(tmp_path: Path, key: tuple[Ed25519PrivateKey, Path]) -> None:

@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import shutil
+import subprocess
 import tarfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -205,6 +206,11 @@ class Updater:
         except UpdateFailed as exc:
             self.save_state("failed", version, code=exc.code)
             return
+        if not self.starts(release):
+            # Built for another system (its Python): never stop the running agent for it.
+            self._state["failed_version"] = version
+            self.save_state("failed", version, code="incompatible")
+            return
         before = self.status()
         if before is not None and _mode(before) == "night" and not at_night:
             self.save_state("waiting", version)  # never interrupt a night: next run
@@ -323,6 +329,15 @@ class Updater:
         (staging / version).replace(target)
         shutil.rmtree(staging, ignore_errors=True)
         return target
+
+    def starts(self, release: Path) -> bool:
+        """The unpacked release starts on this system (SPEC §8): its venv is bound to the
+        Python it was built with, so on another one the agent cannot even be imported."""
+        try:
+            code = self.run([str(release / ".venv" / "bin" / "allskyhub-agent"), "--version"])
+        except (OSError, subprocess.SubprocessError):  # no such interpreter, or it hangs
+            return False
+        return code == 0
 
     def point_current(self, release: Path) -> None:
         tmp = self.paths.install_dir / ".current.new"

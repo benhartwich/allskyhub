@@ -176,6 +176,7 @@ def test_rolls_back_an_unhealthy_release(
     assert cam.running == "0.1.0"
     st = state(cam)
     assert (st["state"], st["failed_version"]) == ("rolled_back", "0.2.0")
+    assert not (tmp_path / "opt" / "releases" / "0.2.0").exists()
     restarts = len(cam.commands)
     make(cam, ch, keys).run_once()  # the same release again: not retried
     assert len(cam.commands) == restarts
@@ -195,6 +196,7 @@ def test_a_release_for_another_system_never_stops_the_agent(
     assert not [c for c in cam.commands if c[0] == "systemctl"]
     st = state(cam)
     assert (st["state"], st["code"], st["failed_version"]) == ("failed", "incompatible", "0.2.0")
+    assert not (tmp_path / "opt" / "releases" / "0.2.0").exists()  # does not stay on the card
     tried = len(cam.commands)
     make(cam, ch, keys).run_once()  # not tried every hour
     assert len(cam.commands) == tried

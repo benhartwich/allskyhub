@@ -208,6 +208,7 @@ class Updater:
             return
         if not self.starts(release):
             # Built for another system (its Python): never stop the running agent for it.
+            shutil.rmtree(release, ignore_errors=True)  # never installed: cleanup() never runs
             self._state["failed_version"] = version
             self.save_state("failed", version, code="incompatible")
             return
@@ -247,6 +248,8 @@ class Updater:
         if old.is_dir():
             self.point_current(old)
             self.restart_agent()
+            # Skipped from now on, and cleanup() runs only after an install that held.
+            shutil.rmtree(self.paths.releases / version, ignore_errors=True)
         self._state["failed_version"] = version
         self.save_state("rolled_back", version, code="unhealthy")
 

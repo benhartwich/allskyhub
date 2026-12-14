@@ -1781,7 +1781,8 @@ report healthy within a timeout.
   (`.venv/bin/allskyhub-agent --version`): a bundle is bound to the Python of the system it
   was built for, so on another one (a camera not made from the image) it cannot start.
   Then the running agent is left alone, the state is `failed` with the code
-  `incompatible`, and that version is skipped like one rolled back.
+  `incompatible`, and that version is skipped like one rolled back. The files of a
+  release that was rolled back or did not start are removed.
 - **Asked for in the local UI** (roadmap L14): the agent writes `now` or `rollback` into
   `/var/lib/allskyhub-agent/update-request`; `allskyhub-updater.path` starts the updater,
   which reads and deletes it. `now` checks at once and installs also at night;

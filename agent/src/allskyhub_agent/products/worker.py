@@ -74,6 +74,20 @@ class ProductWorker:
         self._building = False
         self._thread = threading.Thread(target=self._run, name="products", daemon=True)
 
+    def retention(self) -> tuple[int, int]:
+        """Days to keep frames and products at this cleanup (SPEC §4.5): the highest values
+        seen since the start. While the agent runs the retention only grows; settings that
+        cannot be read come back as the defaults and must not delete what the values
+        before kept. A shorter retention applies after a restart."""
+        keep = self._keep_days or 0
+        products = max(keep, self._keep_product_days or 0)
+        if self._retention is not None:
+            now_keep, now_products = self._retention()
+            keep = max(keep, now_keep)
+            products = max(products, now_products or now_keep, keep)
+        self._keep_days, self._keep_product_days = keep, products
+        return keep, products
+
     def start(self) -> None:
         self._thread.start()
 
@@ -125,9 +139,7 @@ class ProductWorker:
         if self._keep_days is not None:
             # Retention by days (SPEC §4.5), once a day after the products are done.
             try:
-                keep, keep_products = self._keep_days, self._keep_product_days
-                if self._retention is not None:
-                    keep, keep_products = self._retention()
+                keep, keep_products = self.retention()
                 removed = self._store.cleanup(datetime.now(UTC), keep, keep_products)
                 if removed:
                     log.info("removed old nights %s", removed)

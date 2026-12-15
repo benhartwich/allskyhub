@@ -22,12 +22,21 @@
   const HOLD_MS = 2600; // a card alone
   const FADE_MS = 500; // one card into the next
   const ZOOM = 0.04; // each card grows this much while it shows
-  const VIDEO_TYPES = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  // H.264 level 4.0: 1080×1920 at 30 fps does not fit a lower one (High, then Baseline).
+  const VIDEO_TYPES = [
+    "video/mp4;codecs=avc1.640028",
+    "video/mp4;codecs=avc1.42E028",
+    "video/mp4",
+    "video/webm;codecs=vp9",
+    "video/webm",
+  ];
 
-  const videoType = () => {
+  // The kinds this browser says it can record, best first. It does not know the size
+  // of the picture, so a kind can still fail: the next one is tried then.
+  const videoTypes = () => {
     const canvas = document.createElement("canvas");
-    if (typeof MediaRecorder === "undefined" || !canvas.captureStream) return null;
-    return VIDEO_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) || null;
+    if (typeof MediaRecorder === "undefined" || !canvas.captureStream) return [];
+    return VIDEO_TYPES.filter((type) => MediaRecorder.isTypeSupported(type));
   };
 
   const draw = async (svg, font) => {
@@ -105,19 +114,25 @@
     frame(0);
     recorder.start();
     const start = performance.now();
+    let failed = false;
+    stopped.catch(() => {
+      failed = true;
+    });
     await new Promise((resolve) => {
       const tick = () => {
         const t = performance.now() - start;
         frame(Math.min(t, total - 1));
         progress(Math.min(1, t / total));
-        if (t < total) requestAnimationFrame(tick);
+        if (t < total && !failed) requestAnimationFrame(tick);
         else resolve();
       };
       requestAnimationFrame(tick);
     });
-    recorder.stop();
+    if (recorder.state !== "inactive") recorder.stop();
     await stopped;
-    return new Blob(parts, { type: type.split(";")[0] });
+    const blob = new Blob(parts, { type: type.split(";")[0] });
+    if (!blob.size) throw new Error("empty");
+    return blob;
   };
 
   const hand = async (blob, name) => {
@@ -141,12 +156,12 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   };
 
-  const type = videoType();
-  for (const button of document.querySelectorAll("[data-yr-video]")) button.hidden = !type;
+  const types = videoTypes();
+  for (const button of document.querySelectorAll("[data-yr-video]")) button.hidden = !types.length;
 
   document.addEventListener("click", async (event) => {
     const button = event.target instanceof Element ? event.target.closest("[data-yr-video]") : null;
-    if (!button || !type) return;
+    if (!button || !types.length) return;
     const box = document.querySelector(".yr-cards");
     if (!box) return;
     const before = button.textContent;
@@ -159,9 +174,19 @@
         images.push(await draw(svg, box.getAttribute("data-font")));
       }
       if (!images.length) throw new Error("no cards");
-      const blob = await record(images, type, (done) => {
-        button.textContent = (en ? "recording " : "nimmt auf ") + Math.round(done * 100) + " %";
-      });
+      let blob = null;
+      let type = "";
+      for (type of types) {
+        try {
+          blob = await record(images, type, (done) => {
+            button.textContent = (en ? "recording " : "nimmt auf ") + Math.round(done * 100) + " %";
+          });
+          break;
+        } catch {
+          // this kind did not work at this size: the next one
+        }
+      }
+      if (!blob) throw new Error("no video");
       const name = `${box.getAttribute("data-file") || "allsky"}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`;
       await hand(blob, name);
     } catch {

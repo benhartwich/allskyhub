@@ -51,10 +51,14 @@ class ProductWorker:
         local_tz: tzinfo = UTC,
         on_day_done: Callable[[str], None] | None = None,
         place: Callable[[], Place | None] | None = None,
+        retention: Callable[[], tuple[int, int | None]] | None = None,
     ) -> None:
         self._store = store
         self._keep_days = keep_days
         self._keep_product_days = keep_product_days
+        # Read at every cleanup: an import raises the retention while the agent runs, and
+        # the values from the start would delete what was just taken over (SPEC §4.5).
+        self._retention = retention
         self._min_free_pct = min_free_pct
         self._free_check_s = free_check_s
         self._cfg = cfg or ProductConfig()
@@ -69,6 +73,20 @@ class ProductWorker:
         self._place = place or (lambda: None)  # SPEC §5.2 deep stack: orientation and site
         self._building = False
         self._thread = threading.Thread(target=self._run, name="products", daemon=True)
+
+    def retention(self) -> tuple[int, int]:
+        """Days to keep frames and products at this cleanup (SPEC §4.5): the highest values
+        seen since the start. While the agent runs the retention only grows; settings that
+        cannot be read come back as the defaults and must not delete what the values
+        before kept. A shorter retention applies after a restart."""
+        keep = self._keep_days or 0
+        products = max(keep, self._keep_product_days or 0)
+        if self._retention is not None:
+            now_keep, now_products = self._retention()
+            keep = max(keep, now_keep)
+            products = max(products, now_products or now_keep, keep)
+        self._keep_days, self._keep_product_days = keep, products
+        return keep, products
 
     def start(self) -> None:
         self._thread.start()
@@ -121,12 +139,11 @@ class ProductWorker:
         if self._keep_days is not None:
             # Retention by days (SPEC §4.5), once a day after the products are done.
             try:
-                removed = self._store.cleanup(
-                    datetime.now(UTC), self._keep_days, self._keep_product_days
-                )
+                keep, keep_products = self.retention()
+                removed = self._store.cleanup(datetime.now(UTC), keep, keep_products)
                 if removed:
                     log.info("removed old nights %s", removed)
-            except OSError:
+            except Exception:  # unreadable settings must not stop the worker
                 log.exception("cleanup failed")
         self._check_free()
 

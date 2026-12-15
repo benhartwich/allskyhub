@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.17",
+    "de": [
+      "Importierte Nächte mit Messwerten: Himmelshelligkeit, Bewölkung und Sternzahl aus dem alten Archiv gehen einmalig an den Hub. So zählen diese Nächte in der Statistik und im Jahresrückblick mit.",
+      "Updates sicherer: Ein Paket, das auf dem Gerät nicht starten kann, wird gar nicht erst eingeschaltet. Die Kamera läuft ohne Unterbrechung weiter."
+    ],
+    "en": [
+      "Imported nights with measurements: sky brightness, cloud cover and star count from the old archive are sent to the hub once. These nights now count in the statistics and the year in review.",
+      "Safer updates: a package that cannot start on the device is never switched on. The camera keeps running without a break."
+    ]
+  },
+  {
     "version": "0.1.16",
     "de": [
       "Milchstraße: Das gestapelte Bild der Nacht hat keine harten Kanten und keinen fleckigen Hintergrund mehr. Bäume, Dach und der Himmel unter 15° Höhe bleiben schwarz, schwache Sterne treten deutlicher hervor."

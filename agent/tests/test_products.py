@@ -218,6 +218,26 @@ def test_worker_builds_at_dawn_and_cleans_up(tmp_path: Path) -> None:
     assert not (tmp_path / "images" / "20200101").exists()
 
 
+def test_worker_keeps_what_an_import_took_over_meanwhile(tmp_path: Path) -> None:
+    """SPEC §4.5: an import raises the retention while the agent runs; the cleanup reads it
+    then and does not delete the imported nights with the values from the start."""
+    store, frames = _simulate_night(tmp_path)
+    (tmp_path / "images" / "20200101").mkdir()  # taken over by an import
+    keep = (datetime.now(UTC).date() - date(2026, 10, 6)).days + 30
+    worker = ProductWorker(
+        store,
+        ProductConfig(ffmpeg="no-such-ffmpeg"),
+        keep_days=keep,
+        retention=lambda: (keep, 3650),
+    )
+    worker.start()
+    for f in frames:
+        worker.on_frame(f)
+    worker.stop(timeout=60)
+    assert (tmp_path / "images" / "20261006" / KEOGRAM).is_file()
+    assert (tmp_path / "images" / "20200101").is_dir()
+
+
 @pytest.mark.parametrize("bad", [b"", b"not an image"])
 def test_unreadable_frames_are_skipped(tmp_path: Path, bad: bytes) -> None:
     good = np.zeros((10, 10, 3), dtype=np.uint8)

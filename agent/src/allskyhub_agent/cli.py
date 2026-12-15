@@ -399,7 +399,7 @@ def _finish_import(
                   f"(was {current.keep_product_days})")  # fmt: skip
         if changes:
             current.with_values(changes).save(args.settings)
-            print("restart the agent to apply it")
+            print("the running agent applies it at its next cleanup")
     # SPEC §6.7: the running agent announces these nights to the hub, one per second.
     Backlog(args.data / BACKLOG_NAME).add(sorted(r.nights), owner)
 
@@ -1634,6 +1634,10 @@ def main(argv: list[str] | None = None) -> int:
     def products_done(result: NightProducts) -> None:
         announce_products(result.night_id)
 
+    def retention() -> tuple[int, int | None]:
+        cfg = load_settings()  # as it is now: an import raises it while we run
+        return cfg.keep_days, cfg.keep_product_days
+
     night_cfg = load_settings()
     # SPEC §8.1: systemd restarts the agent if frames stop (WatchdogSec in the unit).
     Heartbeat(lambda: int(cast(int, live.status()["frames"])), paused=lambda: live.paused).start()
@@ -1652,6 +1656,7 @@ def main(argv: list[str] | None = None) -> int:
         on_done=products_done,
         keep_days=night_cfg.keep_days,
         keep_product_days=night_cfg.keep_product_days,
+        retention=retention,
         day=DayConfig(night_cfg.product_day_timelapse, night_cfg.product_day_keogram)
         if night_cfg.product_day_timelapse or night_cfg.product_day_keogram
         else None,

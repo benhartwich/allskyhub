@@ -745,6 +745,12 @@ base64url-encoded without padding.
   200, nearest first. Never stored by the hub beyond the matching window (§7.8).
 - `night_deleted` `{night_id}`: the owner deleted a whole night on the camera (§7, archive maintenance); the
   hub deletes its copies of that night's frames, products and events too.
+- `sky_log` `{night_id, samples}`: sky measurements of a past night, `samples` 1 to 200
+  entries shaped like `status.sky` (their `night_id` the message's); a night goes in as
+  many messages as it needs. Sent for nights the hub could not get them live (§6.7). The
+  hub keeps them like those of `status.sky` (one per `at`, known ones skipped), drops
+  samples of another night, from the future or more than two days from the night, and
+  works out the night's numbers again. A hub that does not know the message ignores it.
 - `products`: the night and day products (§5.2) of one night id, `{night_id, products: [{kind,
   name, content_type, size, thumbnail, duration_s}]}` (`size` in bytes; `duration_s`
   only for the two timelapses, else null) with `kind` `keogram`, `startrails`,
@@ -1047,7 +1053,17 @@ it announces each imported night once: its `products` and its `event`s (with
 `imported: true`, §6.4), one night per second, carried on across reconnects until all are
 through. Frames of imported nights stay on the camera (local UI, §7). The hub stores them
 like any other night (upsert per night and name or id) and never sends a push for an
-imported event.
+imported event. With them goes the night's sky log (`sky_log`, §6.3), if the import
+brought one (§5.1): without it the hub has no clear hours and no sky brightness for the
+night, and statistics and the year in review leave it out (Benjamin, 2026-12-15).
+
+**Sky logs of past nights.** The first time an agent with this rule runs, it queues every
+stored night that is over and has a sky log, and sends their `sky_log`s the same way
+(one night per second, after the imported nights, across reconnects), nothing else of
+them: nights imported before this rule and nights the camera spent offline reach the
+hub's statistics too. The year in review counts a night of which the hub has only
+products (no measurement, no event) as a night recorded; its other numbers have
+nothing from it.
 
 An import takes over one camera; if the other program's records hold several, the user
 picks one. A timelapse that is not H.264 MP4 (§5.2) is left out, not transcoded

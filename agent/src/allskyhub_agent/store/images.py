@@ -128,6 +128,11 @@ class ImageStore:
         out.sort(key=lambda m: m.at)
         return out
 
+    def sky_nights(self, now: datetime) -> list[str]:
+        """The nights with a sky log that are over (the running night's goes with `status`)."""
+        current = night_id(now, self._tz)
+        return [n for n in self.nights() if n < current and (self._images / n / SKY_NAME).exists()]
+
     def nights(self) -> list[str]:
         """Night ids with a folder, newest first."""
         if not self._images.is_dir():

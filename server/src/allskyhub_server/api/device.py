@@ -44,6 +44,7 @@ from allskyhub_protocol import (
     PublicUpdate,
     RegisterRequest,
     RegisterResponse,
+    SkyLog,
     SkyMetrics,
     Status,
     TokenRequest,
@@ -63,6 +64,7 @@ from allskyhub_server.devices import (
     past_orientations,
     public,
     settings_form,
+    stats,
     transients,
     youtube,
 )
@@ -751,6 +753,8 @@ async def _handle(
     elif isinstance(body, NightDeleted):
         async with maker() as db:
             await labels.delete_night(db, store, conn.device_id, body.night_id)
+    elif isinstance(body, SkyLog):
+        await _store_sky_log(maker, conn.device_id, body)
     elif isinstance(body, Ack | ErrorReply):
         registry.resolve(conn.device_id, body)
         if isinstance(body, ErrorReply):
@@ -1035,27 +1039,68 @@ async def _store_sky(
 ) -> None:
     """SPEC §6.3 ``status.sky``: one row per measured frame (the device repeats the last
     measurement until a new frame comes, so duplicates of ``at`` are skipped)."""
-    mapped = sky.brightness_map is not None and any(v is not None for v in sky.brightness_map)
     async with maker() as db:
         if not await _still_paired(db, device_id):
             return
         await db.execute(
             pg_insert(SkySample)
-            .values(
-                device_id=device_id,
-                night_id=sky.night_id,
-                at=sky.at,
-                cloud_cover=sky.cloud_cover,
-                sqm_mag=sky.sqm_mag,
-                stars=sky.stars,
-                hfr=sky.hfr,
-                # L37: the cloud map only travels with a brightness map (it gates its cells).
-                cloud_map=sky.cloud_map if mapped else None,
-                brightness_map=sky.brightness_map if mapped else None,
-                brightness_map_flat=sky.brightness_map_flat if mapped else None,
-            )
+            .values(_sky_values(device_id, sky))
             .on_conflict_do_nothing(index_elements=["device_id", "at"])
         )
+        await db.commit()
+
+
+def _sky_values(device_id: str, sky: SkyMetrics) -> dict[str, Any]:
+    mapped = sky.brightness_map is not None and any(v is not None for v in sky.brightness_map)
+    return {
+        "device_id": device_id,
+        "night_id": sky.night_id,
+        "at": sky.at,
+        "cloud_cover": sky.cloud_cover,
+        "sqm_mag": sky.sqm_mag,
+        "stars": sky.stars,
+        "hfr": sky.hfr,
+        # L37: the cloud map only travels with a brightness map (it gates its cells).
+        "cloud_map": sky.cloud_map if mapped else None,
+        "brightness_map": sky.brightness_map if mapped else None,
+        "brightness_map_flat": sky.brightness_map_flat if mapped else None,
+    }
+
+
+# A sample of a night lies around that night: from the noon before its evening (UTC, any
+# time zone) to the second noon after.
+_SKY_LOG_BEFORE = dt.timedelta(hours=14)
+_SKY_LOG_AFTER = dt.timedelta(hours=50)
+
+
+async def _store_sky_log(
+    maker: async_sessionmaker[AsyncSession], device_id: str, log_: SkyLog
+) -> None:
+    """SPEC §6.7 ``sky_log``: a past night's measurements, kept like those of ``status.sky``
+    (known ones are skipped), and the night in numbers again, so that statistics and the
+    year in review know nights the camera imported or spent offline. Samples of another
+    night, outside the night's days or from the future are dropped."""
+    try:
+        day = dt.datetime.strptime(log_.night_id, "%Y%m%d").replace(tzinfo=dt.UTC)
+    except ValueError:  # eight digits that are no date
+        return
+    first, last = day - _SKY_LOG_BEFORE, min(day + _SKY_LOG_AFTER, _now())
+    rows = [
+        _sky_values(device_id, m)
+        for m in log_.samples
+        if m.night_id == log_.night_id and first <= m.at <= last
+    ]
+    if not rows:
+        return
+    async with maker() as db:
+        if not await _still_paired(db, device_id):
+            return
+        await db.execute(
+            pg_insert(SkySample)
+            .values(rows)
+            .on_conflict_do_nothing(index_elements=["device_id", "at"])
+        )
+        await stats.refresh_night(db, device_id, log_.night_id)
         await db.commit()
 
 

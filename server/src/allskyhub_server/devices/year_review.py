@@ -13,13 +13,22 @@ import datetime as dt
 import math
 from dataclasses import dataclass, field
 
-from sqlalchemy import Float, cast, func, or_, select
+from sqlalchemy import Float, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_server.devices import brightness, events, stats
 from allskyhub_server.devices.camera_map import sqm_classes
+from allskyhub_server.devices.night_summary import CLEAR_BELOW
 from allskyhub_server.i18n import english
-from allskyhub_server.models import Device, EventRecord, Frame, MeteorPair, NightStat
+from allskyhub_server.models import (
+    Device,
+    EventRecord,
+    Frame,
+    MeteorPair,
+    NightStat,
+    Product,
+    SkySample,
+)
 
 REVEAL = (12, 15)  # month, day (Europe/Berlin): from then the year can be looked back on
 LINK_UNTIL = (1, 31)  # the next year's day until which pages point to the review
@@ -138,6 +147,7 @@ async def build(
     total = s.total
     if total.nights < MIN_NIGHTS:
         return None
+    nights = total.nights + await _picture_nights(db, device.id, year)
     rows = list(
         await db.scalars(
             select(NightStat).where(
@@ -163,7 +173,7 @@ async def build(
     review = Review(
         year=year,
         name=device.name or "Allsky",
-        nights=total.nights,
+        nights=nights,
         clear_nights=total.clear_nights,
         clear_hours=total.clear_hours,
         bars=bars,
@@ -186,6 +196,24 @@ async def build(
     if network_meteors and review.meteors:
         review.meteor_share = review.meteors / network_meteors
     return review
+
+
+async def _picture_nights(db: AsyncSession, device_id: str, year: int) -> int:
+    """Nights of the year the hub has only pictures of: products, but no measurement or
+    event (nights imported from a program whose values do not come over, SPEC §6.7). They
+    were recorded too, so they count as nights; all other numbers have nothing from them."""
+    counted = select(NightStat.night_id).where(NightStat.device_id == device_id)
+    return (
+        await db.scalar(
+            select(func.count(func.distinct(Product.night_id))).where(
+                Product.device_id == device_id,
+                Product.night_id >= f"{year}0101",
+                Product.night_id <= f"{year}1231",
+                Product.night_id.not_in(counted),
+            )
+        )
+        or 0
+    )
 
 
 async def _shared(db: AsyncSession, device_id: str, year: int) -> int:
@@ -236,9 +264,17 @@ async def _meteor(db: AsyncSession, device_id: str, year: int, url: str) -> Pict
 async def _cover(
     db: AsyncSession, device_id: str, year: int, best_night: str | None, url: str
 ) -> Picture | None:
-    """A dark frame of the darkest night, else the year's newest dark frame still kept."""
-    query = (
+    """A dark frame under a clear sky, of the darkest night if it has one: the frame's own
+    sky measurement decides (``SkySample.at`` is the frame's ``captured_at``, SPEC §6.3), a
+    clear one with the most stars first. Without any measured clear frame, a dark frame of
+    the darkest night, else the year's newest (Benjamin, 2026-12-15: the cover was cloudy)."""
+    cloud = func.coalesce(SkySample.cloud_cover, 1.0)
+    frame = await db.scalar(
         select(Frame)
+        .outerjoin(
+            SkySample,
+            and_(SkySample.device_id == Frame.device_id, SkySample.at == Frame.captured_at),
+        )
         .where(
             Frame.device_id == device_id,
             Frame.night_id >= f"{year}0101",
@@ -246,17 +282,15 @@ async def _cover(
             Frame.has_thumb.is_(True),
             Frame.sun_elevation < -18.0,
         )
+        .order_by(
+            (cloud < CLEAR_BELOW).desc(),
+            (Frame.night_id == (best_night or "")).desc(),
+            func.coalesce(SkySample.stars, 0).desc(),
+            Frame.has_full.desc(),
+            Frame.captured_at.desc(),
+        )
         .limit(1)
     )
-    frame = None
-    if best_night:
-        frame = await db.scalar(
-            query.where(Frame.night_id == best_night).order_by(
-                Frame.has_full.desc(), Frame.sun_elevation
-            )
-        )
-    if frame is None:
-        frame = await db.scalar(query.order_by(Frame.has_full.desc(), Frame.captured_at.desc()))
     if frame is None:
         return None
     variant = "full" if frame.has_full else "thumb"

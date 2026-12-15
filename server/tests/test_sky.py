@@ -9,10 +9,10 @@ import httpx
 from fastapi import FastAPI
 from sqlalchemy import func, select
 
-from allskyhub_protocol import Mode, SkyMetrics, Status
+from allskyhub_protocol import Mode, SkyLog, SkyMetrics, Status
 from allskyhub_server import maintenance
 from allskyhub_server.devices.sky_chart import charts
-from allskyhub_server.models import SkySample
+from allskyhub_server.models import NightStat, SkySample
 from allskyhub_server.settings import Settings
 from tests.fake_device import FakeDevice
 from tests.helpers import PASSWORD, home_csrf, owner_email
@@ -139,3 +139,51 @@ async def test_data_after_removal_is_dropped(
     async with app.state.sessionmaker() as db:
         assert await db.scalar(select(func.count()).select_from(SkySample)) == 0
         assert await db.scalar(select(func.count()).select_from(EventRecord)) == 0
+
+
+async def test_sky_log_of_a_past_night(
+    app: FastAPI, client: httpx.AsyncClient, live_app: str
+) -> None:
+    """SPEC §6.7 sky_log: a past night's measurements are kept like those of status.sky and
+    the night gets its numbers, so statistics and the year in review know it."""
+    dev = FakeDevice()
+    token = await paired_token(client, dev)
+    night = "20260901"
+    start = dt.datetime(2026, 9, 1, 20, 0, tzinfo=dt.UTC)
+    samples = [
+        SkyMetrics(at=start + dt.timedelta(minutes=k), night_id=night, cloud_cover=0.1,
+                   sqm_mag=21.0 + 0.001 * k, stars=300)
+        for k in range(181)
+    ]  # fmt: skip
+    strays = [
+        # Another night, far from the night's days, and the future: all dropped.
+        SkyMetrics(at=start, night_id="20260902", cloud_cover=0.9),
+        SkyMetrics(at=start + dt.timedelta(days=9), night_id=night, cloud_cover=0.9),
+        SkyMetrics(at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1), night_id=night),
+    ]
+    maker = app.state.sessionmaker
+
+    async def stat() -> NightStat | None:
+        async with maker() as db:
+            return await db.get(NightStat, (dev.device_id, night))
+
+    async def arrived() -> bool:
+        found = await stat()
+        return found is not None and (found.clear_hours or 0) > 2.9
+
+    async with device_ws(live_app, token) as ws:
+        await send(ws, SkyLog(night_id=night, samples=samples[:100] + strays))
+        await send(ws, SkyLog(night_id=night, samples=samples[90:]))  # overlap: known ones skipped
+        await send(ws, SkyLog(night_id="20269999", samples=samples[:1]))  # no date: ignored
+        await until(arrived)
+    found = await stat()
+    assert found is not None
+    assert round(found.clear_hours or 0, 2) == 3.0
+    assert found.best_sqm == 21.18
+    async with maker() as db:
+        rows = await db.scalar(
+            select(func.count()).select_from(SkySample).where(SkySample.device_id == dev.device_id)
+        )
+        other = await db.get(NightStat, (dev.device_id, "20260902"))
+    assert rows == 181
+    assert other is None

@@ -19,6 +19,8 @@ from allskyhub_server.models import (
     EventRecord,
     Frame,
     NightStat,
+    Product,
+    SkySample,
     User,
     WebHandoff,
     YearReviewNotice,
@@ -31,6 +33,7 @@ from tests.helpers import make_account
 from tests.test_app_manage import _camera  # pyright: ignore[reportPrivateUsage]
 from tests.ws_helpers import paired_token
 
+YEAR = 2031  # for the announcement test
 MAP = [21.4 + 0.01 * k for k in range(48)]
 
 
@@ -94,6 +97,72 @@ async def test_review_page_with_its_cards(app: FastAPI, client: httpx.AsyncClien
     assert latest.headers["location"].startswith(f"/cameras/{dev.device_id}/jahr/20")
 
 
+async def test_nights_with_only_pictures_count_as_nights(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """Imported nights whose measurements did not come over (SPEC §6.7) have products but
+    no numbers: they were recorded, so the review counts them as nights and nothing else."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _year(app, dev.device_id)  # four nights in numbers, 20251010..13
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        for night in ("20250301", "20250302", "20251010", "20240101"):
+            for name, kind in (("keogram.jpg", "keogram"), ("startrails.jpg", "startrails")):
+                db.add(
+                    Product(device_id=dev.device_id, night_id=night, kind=kind, name=name,
+                            content_type="image/jpeg", size=10, thumbnail=True)
+                )  # fmt: skip
+        await db.commit()
+        device = await db.get(Device, dev.device_id)
+        assert device is not None
+        review = await year_review.build(db, device, 2025, cover_url="", meteor_url="")
+    assert review is not None
+    # Two more nights: 20251010 is counted already, 20240101 is another year.
+    assert (review.nights, review.clear_nights, review.meteors) == (6, 3, 12)
+
+
+async def test_the_cover_is_a_clear_frame(app: FastAPI, client: httpx.AsyncClient) -> None:
+    """Benjamin, 2026-12-15: the cover was cloudy. The frame's own sky measurement decides:
+    a clear one with the most stars, of the darkest night if that has one."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _year(app, dev.device_id)  # darkest night 20251013, one unmeasured frame f1.jpg
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    t = dt.datetime(2025, 10, 13, 23, tzinfo=dt.UTC)
+
+    async def frame(name: str, night: str, at: dt.datetime, cloud: float, stars: int) -> None:
+        async with maker() as db:
+            db.add(Frame(device_id=dev.device_id, night_id=night, name=name, captured_at=at,
+                         mode="night", exposure_us=1, gain=1.0, mean=10.0, sun_elevation=-30.0,
+                         has_thumb=True))  # fmt: skip
+            db.add(SkySample(device_id=dev.device_id, night_id=night, at=at, cloud_cover=cloud,
+                             stars=stars))  # fmt: skip
+            await db.commit()
+
+    async def cover() -> str:
+        async with maker() as db:
+            device = await db.get(Device, dev.device_id)
+            assert device is not None
+            review = await year_review.build(
+                db, device, 2025, cover_url="{night_id}/{name}", meteor_url=""
+            )
+        assert review is not None
+        assert review.cover is not None
+        return review.cover.url
+
+    # Only cloudy measured frames: as before, a frame of the darkest night.
+    await frame("cloudy.jpg", "20251013", t, 0.9, 20)
+    assert (await cover()).startswith("20251013/")
+    # A clear frame of another night beats the cloudy darkest night ...
+    await frame("clear.jpg", "20251011", t - dt.timedelta(days=2), 0.1, 300)
+    assert await cover() == "20251011/clear.jpg"
+    # ... and a clear frame of the darkest night beats that, the one with the most stars.
+    await frame("few.jpg", "20251013", t + dt.timedelta(minutes=5), 0.2, 150)
+    await frame("many.jpg", "20251013", t + dt.timedelta(minutes=10), 0.2, 250)
+    assert await cover() == "20251013/many.jpg"
+
+
 async def test_review_only_for_those_who_may_see_the_camera(
     app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
 ) -> None:
@@ -127,12 +196,13 @@ async def test_public_review_with_public_pictures_only(
 async def test_review_announced_once_on_15_december(
     app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
 ) -> None:
+    # Not the running year: from 15 December the app's own loop notes that one as sent.
     dev = FakeDevice()
     await paired_token(client, dev)
     maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
     async with maker() as db:
         for k in range(3):
-            db.add(NightStat(device_id=dev.device_id, night_id=f"202606{10 + k}",
+            db.add(NightStat(device_id=dev.device_id, night_id=f"{YEAR}06{10 + k}",
                              clear_hours=2.0, meteors=1, showers={}, aurora=0,
                              storms=0))  # fmt: skip
         await db.commit()
@@ -140,7 +210,7 @@ async def test_review_announced_once_on_15_december(
     await paired_token(client, quiet)
     async with maker() as db:
         for k in range(2):
-            db.add(NightStat(device_id=quiet.device_id, night_id=f"202606{10 + k}",
+            db.add(NightStat(device_id=quiet.device_id, night_id=f"{YEAR}06{10 + k}",
                              clear_hours=2.0, meteors=1, showers={}, aurora=0,
                              storms=0))  # fmt: skip
         await db.commit()
@@ -149,7 +219,7 @@ async def test_review_announced_once_on_15_december(
     await paired_token(new_client, silent)
     async with maker() as db:
         for k in range(3):
-            db.add(NightStat(device_id=silent.device_id, night_id=f"202606{10 + k}",
+            db.add(NightStat(device_id=silent.device_id, night_id=f"{YEAR}06{10 + k}",
                              clear_hours=2.0, meteors=1, showers={}, aurora=0,
                              storms=0))  # fmt: skip
         owner = select(Device.owner_id).where(Device.id == dev.device_id)
@@ -160,21 +230,21 @@ async def test_review_announced_once_on_15_december(
     notifier.mailer = mailer
     notifier.base_url = "https://hub.example.org"
     # 09:30 in Berlin on 15 December: not yet.
-    assert await notifier.check_year_review(dt.datetime(2026, 12, 15, 8, 30, tzinfo=dt.UTC)) == 0
-    assert await notifier.check_year_review(dt.datetime(2026, 12, 15, 9, 30, tzinfo=dt.UTC)) == 1
+    assert await notifier.check_year_review(dt.datetime(YEAR, 12, 15, 8, 30, tzinfo=dt.UTC)) == 0
+    assert await notifier.check_year_review(dt.datetime(YEAR, 12, 15, 9, 30, tzinfo=dt.UTC)) == 1
     assert len(mailer.sent) == 1
     mail = mailer.sent[0]
-    assert "Allsky-Jahr 2026" in mail.subject
-    assert f"https://hub.example.org/cameras/{dev.device_id}/jahr/2026" in mail.body
+    assert f"Allsky-Jahr {YEAR}" in mail.subject
+    assert f"https://hub.example.org/cameras/{dev.device_id}/jahr/{YEAR}" in mail.body
     assert quiet.device_id not in mail.body
     assert silent.device_id not in mail.body
     assert "https://hub.example.org/account" in mail.body
-    assert await notifier.check_year_review(dt.datetime(2026, 12, 16, 9, tzinfo=dt.UTC)) == 0
+    assert await notifier.check_year_review(dt.datetime(YEAR, 12, 16, 9, tzinfo=dt.UTC)) == 0
     assert len(mailer.sent) == 1  # once a year
     async with maker() as db:
-        notice = await db.scalar(select(YearReviewNotice))
+        notice = await db.get(YearReviewNotice, YEAR)
     assert notice is not None
-    assert (notice.year, notice.recipients) == (2026, 1)
+    assert (notice.year, notice.recipients) == (YEAR, 1)
 
 
 async def test_admins_preview_the_running_year(

@@ -747,6 +747,72 @@ def test_imported_nights_are_announced_once(tmp_path: Path) -> None:
     assert backlog.next() is None
 
 
+def test_sky_logs_of_old_nights_reach_the_hub(tmp_path: Path) -> None:
+    """SPEC §6.7: an imported night's sky log goes with it, in messages of at most 200
+    samples; a night queued for its sky log alone sends nothing else."""
+    from allskyhub_agent.importer.backlog import Backlog, queue_sky_logs
+    from allskyhub_agent.products.build import night_products
+    from allskyhub_protocol import MAX_SKY_LOG_SAMPLES, SkyLog, SkyMetrics
+
+    store, running, _ = _store_with_frame(tmp_path)
+    imported, offline = "20260901", "20260902"
+    for night, count in ((imported, 450), (offline, 3), (running, 2)):
+        start = datetime.strptime(night, "%Y%m%d").replace(tzinfo=UTC) + timedelta(hours=21)
+        for k in range(count):
+            store.append_sky(
+                SkyMetrics(at=start + timedelta(seconds=30 * k), night_id=night,
+                           cloud_cover=0.1, sqm_mag=21.3, stars=400)
+            )  # fmt: skip
+    (store.night_dir(imported) / "keogram.jpg").write_bytes(b"\xff\xd8\xff")
+    (store.night_dir(offline) / "keogram.jpg").write_bytes(b"\xff\xd8\xff")
+    backlog = Backlog(tmp_path / "hub_backlog.json")
+    backlog.add([imported])
+    # Once: the nights that are over and have a sky log; never the running one.
+    assert store.sky_nights(TS) == [offline, imported]
+    sky_backlog = queue_sky_logs(tmp_path, [offline])
+    assert queue_sky_logs(tmp_path, [imported]).next() == offline  # queued only once
+    identity = DeviceIdentity.load_or_create(tmp_path / "device.key")
+
+    async def scenario(hub: FakeHub) -> None:
+        async with serve(hub.ws_handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            cfg = HubConfig(hub_url=f"http://127.0.0.1:{port}")
+            pairing = PairingState(identity.device_id, cfg.hub_url, "sim", "0.1.0")
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(hub.handle), base_url=cfg.hub_url
+            ) as http:
+                session = HubSession(
+                    cfg, identity, pairing, store, LiveState(), "sim", "0.1.0", lambda: None,
+                    http, backlog=backlog, night_products=lambda n: night_products(store, n),
+                    sky_backlog=sky_backlog, night_sky=store.read_sky,
+                )  # fmt: skip
+                stop = asyncio.Event()
+                task = asyncio.create_task(session.run(stop))
+                await asyncio.wait_for(hub.done.wait(), 10)
+                stop.set()
+                await asyncio.wait_for(task, 10)
+
+    # One night per connection here (the fake hub hangs up before the next one is due).
+    first, second = (FakeHub(register_unpaired=0, close_code=1000) for _ in range(2))
+    asyncio.run(scenario(first))
+    bodies = [e.body for e in first.received]
+    logs = [b for b in bodies if isinstance(b, SkyLog)]
+    assert [(b.night_id, len(b.samples)) for b in logs] == [
+        (imported, MAX_SKY_LOG_SAMPLES), (imported, MAX_SKY_LOG_SAMPLES), (imported, 50),
+    ]  # fmt: skip
+    assert logs[0].samples[0].sqm_mag == 21.3
+    assert [b.night_id for b in bodies if isinstance(b, Products)] == [imported]
+    assert backlog.next() is None
+    assert sky_backlog.next() == offline  # the imported nights go first
+
+    asyncio.run(scenario(second))
+    bodies = [e.body for e in second.received]
+    logs = [b for b in bodies if isinstance(b, SkyLog)]
+    assert [(b.night_id, len(b.samples)) for b in logs] == [(offline, 3)]
+    assert not [b for b in bodies if isinstance(b, Products) and b.night_id == offline]
+    assert sky_backlog.next() is None
+
+
 def test_labels_both_ways(tmp_path: Path) -> None:
     """SPEC §6.4 Labels: all labels again after hello; `label_event` from the hub."""
 

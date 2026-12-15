@@ -1100,7 +1100,8 @@ async def _store_sky_log(
             .values(rows)
             .on_conflict_do_nothing(index_elements=["device_id", "at"])
         )
-        await stats.refresh_night(db, device_id, log_.night_id)
+        # The night's events may have expired: what was counted from them stays.
+        await stats.refresh_night(db, device_id, log_.night_id, samples_only=True)
         await db.commit()
 
 

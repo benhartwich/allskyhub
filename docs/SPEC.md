@@ -750,7 +750,9 @@ base64url-encoded without padding.
   many messages as it needs. Sent for nights the hub could not get them live (§6.7). The
   hub keeps them like those of `status.sky` (one per `at`, known ones skipped), drops
   samples of another night, from the future or more than two days from the night, and
-  works out the night's numbers again. A hub that does not know the message ignores it.
+  works out the night's numbers from the measurements again; what a night already has
+  counted from its events stays (they may have expired on the hub since). A hub that does
+  not know the message ignores it.
 - `products`: the night and day products (§5.2) of one night id, `{night_id, products: [{kind,
   name, content_type, size, thumbnail, duration_s}]}` (`size` in bytes; `duration_s`
   only for the two timelapses, else null) with `kind` `keogram`, `startrails`,

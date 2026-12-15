@@ -201,7 +201,9 @@ async def build(
 async def _picture_nights(db: AsyncSession, device_id: str, year: int) -> int:
     """Nights of the year the hub has only pictures of: products, but no measurement or
     event (nights imported from a program whose values do not come over, SPEC §6.7). They
-    were recorded too, so they count as nights; all other numbers have nothing from them."""
+    were recorded too, so they count as nights; all other numbers have nothing from them.
+    Counted from the products the archive still keeps (the owner's plan, like the pictures
+    on the cards): once those expire, such a night is no longer known to the hub."""
     counted = select(NightStat.night_id).where(NightStat.device_id == device_id)
     return (
         await db.scalar(

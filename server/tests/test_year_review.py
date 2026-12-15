@@ -19,6 +19,8 @@ from allskyhub_server.models import (
     EventRecord,
     Frame,
     NightStat,
+    Product,
+    SkySample,
     User,
     WebHandoff,
     YearReviewNotice,
@@ -93,6 +95,72 @@ async def test_review_page_with_its_cards(app: FastAPI, client: httpx.AsyncClien
     latest = await client.get(f"/cameras/{dev.device_id}/jahr")
     assert latest.status_code == 303
     assert latest.headers["location"].startswith(f"/cameras/{dev.device_id}/jahr/20")
+
+
+async def test_nights_with_only_pictures_count_as_nights(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """Imported nights whose measurements did not come over (SPEC §6.7) have products but
+    no numbers: they were recorded, so the review counts them as nights and nothing else."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _year(app, dev.device_id)  # four nights in numbers, 20251010..13
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        for night in ("20250301", "20250302", "20251010", "20240101"):
+            for name, kind in (("keogram.jpg", "keogram"), ("startrails.jpg", "startrails")):
+                db.add(
+                    Product(device_id=dev.device_id, night_id=night, kind=kind, name=name,
+                            content_type="image/jpeg", size=10, thumbnail=True)
+                )  # fmt: skip
+        await db.commit()
+        device = await db.get(Device, dev.device_id)
+        assert device is not None
+        review = await year_review.build(db, device, 2025, cover_url="", meteor_url="")
+    assert review is not None
+    # Two more nights: 20251010 is counted already, 20240101 is another year.
+    assert (review.nights, review.clear_nights, review.meteors) == (6, 3, 12)
+
+
+async def test_the_cover_is_a_clear_frame(app: FastAPI, client: httpx.AsyncClient) -> None:
+    """Benjamin, 2026-12-15: the cover was cloudy. The frame's own sky measurement decides:
+    a clear one with the most stars, of the darkest night if that has one."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _year(app, dev.device_id)  # darkest night 20251013, one unmeasured frame f1.jpg
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    t = dt.datetime(2025, 10, 13, 23, tzinfo=dt.UTC)
+
+    async def frame(name: str, night: str, at: dt.datetime, cloud: float, stars: int) -> None:
+        async with maker() as db:
+            db.add(Frame(device_id=dev.device_id, night_id=night, name=name, captured_at=at,
+                         mode="night", exposure_us=1, gain=1.0, mean=10.0, sun_elevation=-30.0,
+                         has_thumb=True))  # fmt: skip
+            db.add(SkySample(device_id=dev.device_id, night_id=night, at=at, cloud_cover=cloud,
+                             stars=stars))  # fmt: skip
+            await db.commit()
+
+    async def cover() -> str:
+        async with maker() as db:
+            device = await db.get(Device, dev.device_id)
+            assert device is not None
+            review = await year_review.build(
+                db, device, 2025, cover_url="{night_id}/{name}", meteor_url=""
+            )
+        assert review is not None
+        assert review.cover is not None
+        return review.cover.url
+
+    # Only cloudy measured frames: as before, a frame of the darkest night.
+    await frame("cloudy.jpg", "20251013", t, 0.9, 20)
+    assert (await cover()).startswith("20251013/")
+    # A clear frame of another night beats the cloudy darkest night ...
+    await frame("clear.jpg", "20251011", t - dt.timedelta(days=2), 0.1, 300)
+    assert await cover() == "20251011/clear.jpg"
+    # ... and a clear frame of the darkest night beats that, the one with the most stars.
+    await frame("few.jpg", "20251013", t + dt.timedelta(minutes=5), 0.2, 150)
+    await frame("many.jpg", "20251013", t + dt.timedelta(minutes=10), 0.2, 250)
+    assert await cover() == "20251013/many.jpg"
 
 
 async def test_review_only_for_those_who_may_see_the_camera(

@@ -42,6 +42,7 @@ from allskyhub_protocol.device_api import (
 )
 from allskyhub_protocol.models import (
     EVENT_ID_PATTERN,
+    MAX_SKY_LOG_SAMPLES,
     PRODUCT_NAMES,
     PROTOCOL_VERSION,
     SYSTEM_PACKAGES,
@@ -90,6 +91,7 @@ from allskyhub_protocol.models import (
     SettingChoice,
     SettingSpec,
     SettingType,
+    SkyLog,
     SkyMetrics,
     Status,
     SystemInfo,
@@ -109,6 +111,7 @@ __all__ = [
     "DEVICE_ID_PATTERN",
     "EVENT_ID_PATTERN",
     "LOCAL_LOGIN_MAX_AGE_S",
+    "MAX_SKY_LOG_SAMPLES",
     "OFFLINE_CODE_LENGTH",
     "PAIRING_CODE_ALPHABET",
     "PAIRING_CODE_LENGTH",
@@ -177,6 +180,7 @@ __all__ = [
     "SettingChoice",
     "SettingSpec",
     "SettingType",
+    "SkyLog",
     "SkyMetrics",
     "Status",
     "SystemInfo",

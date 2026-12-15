@@ -54,6 +54,7 @@ class HubManager:
         settings_schema: Callable[[], list[SettingSpec]] | None = None,
         backlog: Backlog | None = None,
         night_events: Callable[[str], list[Event]] | None = None,
+        sky_backlog: Backlog | None = None,
         resend: Callable[[datetime | None], list[EventLabel | NightDeleted]] | None = None,
         on_label: Callable[[EventLabel], bool] | None = None,
         synced: SyncMark | None = None,
@@ -64,6 +65,7 @@ class HubManager:
         self._on_label = on_label
         self._identity = identity
         self._backlog = backlog
+        self._sky_backlog = sky_backlog
         self._local_access = local_access
         self._settings_schema = settings_schema
         self._pairing = pairing
@@ -99,6 +101,8 @@ class HubManager:
                 backlog=self._backlog,
                 night_products=lambda night: night_products(self._store, night),
                 night_events=self._night_events,
+                sky_backlog=self._sky_backlog,
+                night_sky=self._store.read_sky,
                 resend=self._resend,
                 on_label=self._on_label,
                 synced=self._synced,

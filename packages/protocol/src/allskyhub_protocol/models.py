@@ -839,6 +839,20 @@ class NightDeleted(_Body):
     night_id: str = Field(pattern=r"^\d{8}$")
 
 
+# Upper bound of one `sky_log` message: a sample with all its maps is under 1 kB, so a
+# message stays well below what the hub reads; a night goes in several messages.
+MAX_SKY_LOG_SAMPLES = 200
+
+
+class SkyLog(_Body):
+    """Sky measurements of a past night (SPEC §6.7): what `status.sky` would have brought
+    had the camera been connected, for imported nights and nights it was offline."""
+
+    TYPE: ClassVar[str] = "sky_log"
+    night_id: str = Field(pattern=r"^\d{8}$")
+    samples: list[SkyMetrics] = Field(min_length=1, max_length=MAX_SKY_LOG_SAMPLES)
+
+
 Body = (
     Hello
     | Status
@@ -851,13 +865,14 @@ Body = (
     | EventLabel
     | NightDeleted
     | Aircraft
+    | SkyLog
 )
 
 _BODY_TYPES: dict[str, type[_Body]] = {
     m.TYPE: m
     for m in (
         Hello, Status, FrameInfo, Products, Event, Command, Ack, ErrorReply, EventLabel,
-        NightDeleted, Aircraft,
+        NightDeleted, Aircraft, SkyLog,
     )
 }  # fmt: skip
 

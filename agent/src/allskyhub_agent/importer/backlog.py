@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Any, cast
 
 BACKLOG_NAME = "hub_backlog.json"
+# Nights whose sky log alone goes to the hub once (SPEC §6.7), and the mark that the
+# nights from before that rule were queued.
+SKY_BACKLOG_NAME = "hub_sky_backlog.json"
+SKY_QUEUED_NAME = "hub_sky_queued"
 
 
 class Backlog:
@@ -51,3 +55,18 @@ class Backlog:
     def done(self, night: str) -> None:
         with self._lock:
             self._write([n for n in self._read() if n != night])
+
+
+def queue_sky_logs(data: Path, nights: list[str]) -> Backlog:
+    """The sky backlog; the first time, with `nights` (the stored nights that have a sky
+    log and are over): the hub of a camera that imported or was offline before SPEC §6.7
+    sent sky logs never got their measurements."""
+    backlog = Backlog(data / SKY_BACKLOG_NAME)
+    mark = data / SKY_QUEUED_NAME
+    if not mark.exists():
+        try:
+            backlog.add(nights)
+            mark.touch()
+        except OSError:  # a full or read-only card: capture goes on, next start tries again
+            pass
+    return backlog

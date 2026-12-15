@@ -641,3 +641,28 @@ def test_observatory_mount_is_optional() -> None:
     for bad in ({"ra_deg": 360, "dec_deg": 0}, {"ra_deg": 0, "dec_deg": -91}):
         with pytest.raises(ValidationError):
             ObservatoryMount.model_validate({**bad, "at": at})
+
+
+def test_sky_log() -> None:
+    """SPEC §6.3 sky_log: a past night's measurements, at most 200 a message."""
+    from allskyhub_protocol import MAX_SKY_LOG_SAMPLES, SkyLog, SkyMetrics
+
+    at = datetime(2026, 9, 1, 21, 0, tzinfo=UTC)
+    sample = SkyMetrics(at=at, night_id="20260901", cloud_cover=0.1, sqm_mag=21.3, stars=400)
+    log = SkyLog(night_id="20260901", samples=[sample])
+    env = parse_envelope(Envelope.wrap(log, ts=at).model_dump_json())
+    assert env.type == "sky_log"
+    assert env.body == log
+    with pytest.raises(ValidationError):
+        SkyLog(night_id="20260901", samples=[])
+    with pytest.raises(ValidationError):
+        SkyLog(night_id="20260901", samples=[sample] * (MAX_SKY_LOG_SAMPLES + 1))
+    # A sample with every map still leaves the largest message far below the hub's limit.
+    cells: list[float | None] = [0.123] * 24
+    bright: list[float | None] = [21.34] * 48
+    full = SkyMetrics(at=at, night_id="20260901", cloud_cover=0.123, sqm_mag=21.34, stars=400,
+                      hfr=2.34, cloud_map=cells, brightness_map=bright,
+                      brightness_map_flat="twilight", transparency_map=cells,
+                      transparency=0.123)  # fmt: skip
+    big = SkyLog(night_id="20260901", samples=[full] * MAX_SKY_LOG_SAMPLES)
+    assert len(Envelope.wrap(big, ts=at).model_dump_json()) < 256_000

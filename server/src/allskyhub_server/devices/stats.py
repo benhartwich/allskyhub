@@ -51,9 +51,16 @@ async def refresh(db: AsyncSession, now: dt.datetime) -> int:
     return len(todo)
 
 
-async def refresh_night(db: AsyncSession, device_id: str, night_id: str) -> None:
+async def refresh_night(
+    db: AsyncSession, device_id: str, night_id: str, *, samples_only: bool = False
+) -> None:
     """One night in numbers, again (also after a label changed, SPEC §6.4: a false
-    positive counts nowhere). The caller commits."""
+    positive counts nowhere). The caller commits.
+
+    ``samples_only``: new measurements of an old night arrived (SPEC §6.7 ``sky_log``).
+    Its events may have expired by then (maintenance, ``event_keep_days``), so a night
+    that has its numbers keeps what was counted from events and takes only what comes
+    from the samples; a night without numbers is counted as usual."""
     s = await summarize(db, device_id, night_id)
     device = await db.get(Device, device_id)
     sky_map = await _brightness(db, device, night_id) if device else None
@@ -92,7 +99,7 @@ async def refresh_night(db: AsyncSession, device_id: str, night_id: str) -> None
     await db.execute(
         insert.on_conflict_do_update(
             index_elements=["device_id", "night_id"],
-            set_={**values, **kept, "hfr_camera": camera},
+            set_={**({} if samples_only else values), **kept, "hfr_camera": camera},
         )
     )
 

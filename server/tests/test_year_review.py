@@ -31,6 +31,7 @@ from tests.helpers import make_account
 from tests.test_app_manage import _camera  # pyright: ignore[reportPrivateUsage]
 from tests.ws_helpers import paired_token
 
+YEAR = 2031  # for the announcement test
 MAP = [21.4 + 0.01 * k for k in range(48)]
 
 
@@ -127,12 +128,13 @@ async def test_public_review_with_public_pictures_only(
 async def test_review_announced_once_on_15_december(
     app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
 ) -> None:
+    # Not the running year: from 15 December the app's own loop notes that one as sent.
     dev = FakeDevice()
     await paired_token(client, dev)
     maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
     async with maker() as db:
         for k in range(3):
-            db.add(NightStat(device_id=dev.device_id, night_id=f"202606{10 + k}",
+            db.add(NightStat(device_id=dev.device_id, night_id=f"{YEAR}06{10 + k}",
                              clear_hours=2.0, meteors=1, showers={}, aurora=0,
                              storms=0))  # fmt: skip
         await db.commit()
@@ -140,7 +142,7 @@ async def test_review_announced_once_on_15_december(
     await paired_token(client, quiet)
     async with maker() as db:
         for k in range(2):
-            db.add(NightStat(device_id=quiet.device_id, night_id=f"202606{10 + k}",
+            db.add(NightStat(device_id=quiet.device_id, night_id=f"{YEAR}06{10 + k}",
                              clear_hours=2.0, meteors=1, showers={}, aurora=0,
                              storms=0))  # fmt: skip
         await db.commit()
@@ -149,7 +151,7 @@ async def test_review_announced_once_on_15_december(
     await paired_token(new_client, silent)
     async with maker() as db:
         for k in range(3):
-            db.add(NightStat(device_id=silent.device_id, night_id=f"202606{10 + k}",
+            db.add(NightStat(device_id=silent.device_id, night_id=f"{YEAR}06{10 + k}",
                              clear_hours=2.0, meteors=1, showers={}, aurora=0,
                              storms=0))  # fmt: skip
         owner = select(Device.owner_id).where(Device.id == dev.device_id)
@@ -160,21 +162,21 @@ async def test_review_announced_once_on_15_december(
     notifier.mailer = mailer
     notifier.base_url = "https://hub.example.org"
     # 09:30 in Berlin on 15 December: not yet.
-    assert await notifier.check_year_review(dt.datetime(2026, 12, 15, 8, 30, tzinfo=dt.UTC)) == 0
-    assert await notifier.check_year_review(dt.datetime(2026, 12, 15, 9, 30, tzinfo=dt.UTC)) == 1
+    assert await notifier.check_year_review(dt.datetime(YEAR, 12, 15, 8, 30, tzinfo=dt.UTC)) == 0
+    assert await notifier.check_year_review(dt.datetime(YEAR, 12, 15, 9, 30, tzinfo=dt.UTC)) == 1
     assert len(mailer.sent) == 1
     mail = mailer.sent[0]
-    assert "Allsky-Jahr 2026" in mail.subject
-    assert f"https://hub.example.org/cameras/{dev.device_id}/jahr/2026" in mail.body
+    assert f"Allsky-Jahr {YEAR}" in mail.subject
+    assert f"https://hub.example.org/cameras/{dev.device_id}/jahr/{YEAR}" in mail.body
     assert quiet.device_id not in mail.body
     assert silent.device_id not in mail.body
     assert "https://hub.example.org/account" in mail.body
-    assert await notifier.check_year_review(dt.datetime(2026, 12, 16, 9, tzinfo=dt.UTC)) == 0
+    assert await notifier.check_year_review(dt.datetime(YEAR, 12, 16, 9, tzinfo=dt.UTC)) == 0
     assert len(mailer.sent) == 1  # once a year
     async with maker() as db:
-        notice = await db.scalar(select(YearReviewNotice))
+        notice = await db.get(YearReviewNotice, YEAR)
     assert notice is not None
-    assert (notice.year, notice.recipients) == (2026, 1)
+    assert (notice.year, notice.recipients) == (YEAR, 1)
 
 
 async def test_admins_preview_the_running_year(

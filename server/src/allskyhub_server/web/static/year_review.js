@@ -1,7 +1,9 @@
-// The year in review (year_review.html): a card as a 1080×1920 PNG, shared through the
-// phone's share sheet where it can take files, else downloaded. The SVG is drawn as it
-// is; its pictures and the font go in as data URLs, since an SVG drawn as an image loads
-// nothing itself.
+// The year in review (year_review.html): a card as a 1080×1920 PNG, or all cards as one
+// video (Benjamin, 2026-12-15: sharing a year should not mean downloading every picture),
+// shared through the phone's share sheet where it can take files, else downloaded. The
+// SVG is drawn as it is; its pictures and the font go in as data URLs, since an SVG drawn
+// as an image loads nothing itself. The video is recorded in the browser from a canvas
+// (MediaRecorder): MP4 where the browser can, else WebM; without it there is no button.
 (() => {
   const asData = async (url) => {
     const response = await fetch(url, { credentials: "same-origin" });
@@ -15,7 +17,29 @@
     });
   };
 
-  const render = async (svg, font) => {
+  const WIDTH = 1080;
+  const HEIGHT = 1920;
+  const HOLD_MS = 2600; // a card alone
+  const FADE_MS = 500; // one card into the next
+  const ZOOM = 0.04; // each card grows this much while it shows
+  // H.264 level 4.0: 1080×1920 at 30 fps does not fit a lower one (High, then Baseline).
+  const VIDEO_TYPES = [
+    "video/mp4;codecs=avc1.640028",
+    "video/mp4;codecs=avc1.42E028",
+    "video/mp4",
+    "video/webm;codecs=vp9",
+    "video/webm",
+  ];
+
+  // The kinds this browser says it can record, best first. It does not know the size
+  // of the picture, so a kind can still fail: the next one is tried then.
+  const videoTypes = () => {
+    const canvas = document.createElement("canvas");
+    if (typeof MediaRecorder === "undefined" || !canvas.captureStream) return [];
+    return VIDEO_TYPES.filter((type) => MediaRecorder.isTypeSupported(type));
+  };
+
+  const draw = async (svg, font) => {
     const copy = svg.cloneNode(true);
     for (const image of copy.querySelectorAll("image")) {
       try {
@@ -39,12 +63,139 @@
     const image = new Image();
     image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
     await image.decode();
+    return image;
+  };
+
+  const render = async (svg, font) => {
     const canvas = document.createElement("canvas");
-    canvas.width = 1080;
-    canvas.height = 1920;
-    canvas.getContext("2d").drawImage(image, 0, 0, 1080, 1920);
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    canvas.getContext("2d").drawImage(await draw(svg, font), 0, 0, WIDTH, HEIGHT);
     return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   };
+
+  // All cards one after the other, each growing a little and fading into the next.
+  const record = async (images, type, progress) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    const ctx = canvas.getContext("2d");
+    const recorder = new MediaRecorder(canvas.captureStream(30), {
+      mimeType: type,
+      videoBitsPerSecond: 6_000_000,
+    });
+    const parts = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data.size) parts.push(event.data);
+    };
+    const stopped = new Promise((resolve, reject) => {
+      recorder.onstop = resolve;
+      recorder.onerror = () => reject(new Error("recorder"));
+    });
+    const step = HOLD_MS + FADE_MS;
+    const total = images.length * step;
+    const card = (index, age, alpha) => {
+      const scale = 1 + (ZOOM * age) / (step + FADE_MS);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(
+        images[index],
+        (WIDTH - WIDTH * scale) / 2, (HEIGHT - HEIGHT * scale) / 2, WIDTH * scale, HEIGHT * scale,
+      );
+    };
+    const frame = (t) => {
+      const index = Math.min(images.length - 1, Math.floor(t / step));
+      const age = t - index * step;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#070a14";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      card(index, age + (index ? FADE_MS : 0), 1);
+      if (age > HOLD_MS && index + 1 < images.length) card(index + 1, age - HOLD_MS, (age - HOLD_MS) / FADE_MS);
+    };
+    frame(0);
+    recorder.start();
+    const start = performance.now();
+    let failed = false;
+    stopped.catch(() => {
+      failed = true;
+    });
+    await new Promise((resolve) => {
+      const tick = () => {
+        const t = performance.now() - start;
+        frame(Math.min(t, total - 1));
+        progress(Math.min(1, t / total));
+        if (t < total && !failed) requestAnimationFrame(tick);
+        else resolve();
+      };
+      requestAnimationFrame(tick);
+    });
+    if (recorder.state !== "inactive") recorder.stop();
+    await stopped;
+    const blob = new Blob(parts, { type: type.split(";")[0] });
+    if (!blob.size) throw new Error("empty");
+    return blob;
+  };
+
+  const hand = async (blob, name) => {
+    const file = new File([blob], name, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        return;
+      } catch (error) {
+        // Closed without sharing: done. Refused (the tap is too long ago after the
+        // recording, or this kind of file): the download below.
+        if (error && error.name === "AbortError") return;
+      }
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  };
+
+  const types = videoTypes();
+  for (const button of document.querySelectorAll("[data-yr-video]")) button.hidden = !types.length;
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target instanceof Element ? event.target.closest("[data-yr-video]") : null;
+    if (!button || !types.length) return;
+    const box = document.querySelector(".yr-cards");
+    if (!box) return;
+    const before = button.textContent;
+    const en = document.documentElement.lang === "en";
+    button.disabled = true;
+    button.textContent = en ? "one moment…" : "einen Moment…";
+    try {
+      const images = [];
+      for (const svg of box.querySelectorAll("svg.yr-card")) {
+        images.push(await draw(svg, box.getAttribute("data-font")));
+      }
+      if (!images.length) throw new Error("no cards");
+      let blob = null;
+      let type = "";
+      for (type of types) {
+        try {
+          blob = await record(images, type, (done) => {
+            button.textContent = (en ? "recording " : "nimmt auf ") + Math.round(done * 100) + " %";
+          });
+          break;
+        } catch {
+          // this kind did not work at this size: the next one
+        }
+      }
+      if (!blob) throw new Error("no video");
+      const name = `${box.getAttribute("data-file") || "allsky"}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`;
+      await hand(blob, name);
+    } catch {
+      button.textContent = en ? "did not work" : "hat nicht geklappt";
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    button.textContent = before;
+    button.disabled = false;
+  });
 
   document.addEventListener("click", async (event) => {
     const button = event.target instanceof Element ? event.target.closest("[data-yr-share]") : null;
@@ -59,22 +210,7 @@
     try {
       const blob = await render(svg, box.getAttribute("data-font"));
       const name = `${box.getAttribute("data-file") || "allsky"}-${svg.dataset.name}.png`;
-      const file = new File([blob], name, { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file] });
-        } catch {
-          // closed without sharing
-        }
-      } else {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-      }
+      await hand(blob, name);
     } catch {
       button.textContent = en ? "did not work" : "hat nicht geklappt";
       setTimeout(() => {

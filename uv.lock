@@ -46,7 +46,7 @@ wheels = [
 
 [[package]]
 name = "allskyhub-agent"
-version = "0.1.17"
+version = "0.1.18"
 source = { editable = "agent" }
 dependencies = [
     { name = "allskyhub-design" },

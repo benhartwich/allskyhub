@@ -18,6 +18,7 @@ from allskyhub_server.models import (
     Device,
     EventRecord,
     Frame,
+    MeteorPair,
     NightStat,
     Product,
     SkySample,
@@ -157,6 +158,22 @@ async def test_the_meteor_shown_is_a_sure_one_first(
                                label=label))  # fmt: skip
         await db.commit()
     assert await shown() == "meteor-radiant"
+    # Seen by a second camera too (the pair may name this camera as a or as b).
+    other = FakeDevice()
+    await paired_token(client, other)
+    a, b = sorted((dev.device_id, other.device_id))
+    mine, theirs = "meteor-pair", "meteor-there"
+    async with maker() as db:
+        db.add(EventRecord(device_id=dev.device_id, event_id=mine, night_id="20251012",
+                           kind="meteor", start=t, end=t, confidence=0.9, has_image=True,
+                           has_thumb=True, data={"peak": 0.1}))  # fmt: skip
+        db.add(MeteorPair(device_a=a, event_a=mine if a == dev.device_id else theirs,
+                          device_b=b, event_b=theirs if a == dev.device_id else mine, at=t,
+                          high_lat=50.3, high_lon=10.4, high_km=95.0, low_lat=50.1,
+                          low_lon=10.5, low_km=70.0, length_km=40.0, convergence_deg=30.0,
+                          cameras=[a, b]))  # fmt: skip
+        await db.commit()
+    assert await shown() == "meteor-pair"
     async with maker() as db:
         db.add(EventRecord(device_id=dev.device_id, event_id="meteor-owner",
                            night_id="20251012", kind="meteor", start=t, end=t,

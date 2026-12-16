@@ -122,6 +122,50 @@ async def test_nights_with_only_pictures_count_as_nights(
     assert (review.nights, review.clear_nights, review.meteors) == (6, 3, 12)
 
 
+async def test_the_meteor_shown_is_a_sure_one_first(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """A bright streak may be a satellite: a confirmed meteor, then one from a shower's
+    radiant, go before the brightest (Benjamin, 2026-12-16)."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _year(app, dev.device_id)  # meteor-1 is the brightest so far (peak 0.9)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    t = dt.datetime(2025, 10, 12, 23, tzinfo=dt.UTC)
+
+    async def shown() -> str:
+        async with maker() as db:
+            device = await db.get(Device, dev.device_id)
+            assert device is not None
+            review = await year_review.build(
+                db, device, 2025, cover_url="", meteor_url="{event_id}"
+            )
+        assert review is not None
+        assert review.meteor is not None
+        return review.meteor.url
+
+    assert await shown() == "meteor-1"
+    async with maker() as db:
+        for name, data, label in (
+            ("date", {"peak": 0.95, "shower": "Orioniden", "shower_match": "date"}, None),
+            ("sporadic", {"peak": 0.95, "shower": None, "shower_match": "radiant"}, None),
+            ("radiant", {"peak": 0.3, "shower": "Orioniden", "shower_match": "radiant"}, None),
+        ):
+            db.add(EventRecord(device_id=dev.device_id, event_id=f"meteor-{name}",
+                               night_id="20251012", kind="meteor", start=t, end=t,
+                               confidence=0.9, has_image=True, has_thumb=True, data=data,
+                               label=label))  # fmt: skip
+        await db.commit()
+    assert await shown() == "meteor-radiant"
+    async with maker() as db:
+        db.add(EventRecord(device_id=dev.device_id, event_id="meteor-owner",
+                           night_id="20251012", kind="meteor", start=t, end=t,
+                           confidence=0.5, has_image=True, has_thumb=True,
+                           data={"peak": 0.2}, label="confirmed"))  # fmt: skip
+        await db.commit()
+    assert await shown() == "meteor-owner"
+
+
 async def test_the_cover_is_a_clear_frame(app: FastAPI, client: httpx.AsyncClient) -> None:
     """Benjamin, 2026-12-15: the cover was cloudy. The frame's own sky measurement decides:
     a clear one with the most stars, of the darkest night if that has one."""

@@ -51,6 +51,12 @@ def asset(path: str) -> str:
     return f"/static/{path}?v={_static_digest(path)}"
 
 
+def asset_if_there(path: str) -> str:
+    """``asset(path)``, or "" if the hub has no such file (the year review's music is put
+    there or left out without a change of code)."""
+    return asset(path) if _static_file(path).is_file() else ""
+
+
 # Until accounts have a time zone setting, times are shown in Central European time.
 UI_ZONE = ZoneInfo("Europe/Berlin")
 
@@ -289,6 +295,7 @@ def dec_dms(deg: float) -> str:
 cast(dict[str, Any], templates.env.globals)["t"] = t
 cast(dict[str, Any], templates.env.globals)["coords"] = coords
 cast(dict[str, Any], templates.env.globals)["asset"] = asset
+cast(dict[str, Any], templates.env.globals)["asset_if_there"] = asset_if_there
 # The app in the stores (Benjamin, 2026-10-28; iOS released 2026-11-07).
 PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=org.allskyhub.app"
 APP_STORE_ID = "6826841463"

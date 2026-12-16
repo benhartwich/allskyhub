@@ -15,7 +15,7 @@ import logging
 import uuid
 from typing import Any, Protocol, cast
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_server.devices import (
@@ -1199,12 +1199,7 @@ class Notifier:
             notice = YearReviewNotice(year=year, sent_at=now)
             db.add(notice)  # before sending: a second call does not send twice
             await db.commit()
-            nights = (
-                select(NightStat.device_id)
-                .where(NightStat.night_id >= f"{year}0101", NightStat.night_id <= f"{year}1231")
-                .group_by(NightStat.device_id)
-                .having(func.count() >= year_review.MIN_NIGHTS)
-            )
+            nights = _review_cameras(year)
             rows = (
                 await db.execute(
                     select(Device, User)
@@ -1231,27 +1226,15 @@ class Notifier:
         self, db: AsyncSession, user: User, devices: list[Device], year: int
     ) -> bool:
         base = self.base_url.rstrip("/")
-        names = [d.name or "Allsky-Kamera" for d in devices]
-        title = pick(
-            user.lang, f"Dein Allsky-Jahr {year} ist da", f"Your allsky year {year} is here"
-        )
-        body = pick(
-            user.lang,
-            f"Nächte, Meteore und der dunkelste Himmel von {', '.join(names)}, "
-            "als Karten zum Teilen.",
-            f"Nights, meteors and the darkest sky of {', '.join(names)}, as cards to share.",
-        )
+        message = _review_message(user, devices, year)
+        title, body = message.title, message.body
         pushed = mailed = False
         phones = await db.scalar(
             select(func.count()).select_from(PushToken).where(PushToken.user_id == user.id)
         )
         if self._sender is not None and phones:
-            path = f"/cameras/{devices[0].id}/jahr/{year}"
             try:
-                await self._deliver(
-                    db, user, Message(title, body, _data("year_review", path, str(year))),
-                    by_mail=False,
-                )  # fmt: skip
+                await self._deliver(db, user, message, by_mail=False)
                 pushed = True
             except Exception:
                 log.exception("push: year in review failed")
@@ -1273,6 +1256,42 @@ class Notifier:
                 )
             )
         return pushed or mailed
+
+    async def year_review_test(
+        self, user_id: uuid.UUID, now: dt.datetime | None = None
+    ) -> int | None:
+        """The push of the year in review once more, to this account's phones alone (the
+        admin page: to try the tap on it in the app, which else comes once a year). The same
+        message for the same cameras as ``check_year_review``, of the newest year that can be
+        looked back on; no e-mail, and nothing is kept. Returns how many phones it went to,
+        or None if the account has no camera with a review of that year."""
+        if self._sender is None:
+            return 0
+        year = year_review.shown_year((now or _now()).astimezone(_zone()).date())
+        async with self._maker() as db:
+            user = await db.get(User, user_id)
+            if user is None:
+                return None
+            devices = list(
+                await db.scalars(
+                    select(Device)
+                    .where(
+                        Device.kind == "camera",
+                        Device.owner_id == user.id,
+                        Device.id.in_(_review_cameras(year)),
+                    )
+                    .order_by(Device.name)
+                )
+            )
+            if not devices:
+                return None
+            await self._deliver(db, user, _review_message(user, devices, year), by_mail=False)
+            return (
+                await db.scalar(
+                    select(func.count()).select_from(PushToken).where(PushToken.user_id == user.id)
+                )
+                or 0
+            )
 
     async def run_offline_checks(self, registry: ConnectionRegistry) -> None:
         while True:
@@ -1317,6 +1336,29 @@ class Notifier:
             except Exception:
                 log.exception("push: evening notice at the alert place failed")
             await asyncio.sleep(OFFLINE_CHECK.total_seconds())
+
+
+def _review_cameras(year: int) -> Select[str]:
+    """The cameras with a year in review of ``year``: enough measured nights."""
+    return (
+        select(NightStat.device_id)
+        .where(NightStat.night_id >= f"{year}0101", NightStat.night_id <= f"{year}1231")
+        .group_by(NightStat.device_id)
+        .having(func.count() >= year_review.MIN_NIGHTS)
+    )
+
+
+def _review_message(user: User, devices: list[Device], year: int) -> Message:
+    """The year in review of the user's cameras; a tap opens the first one's."""
+    names = [d.name or "Allsky-Kamera" for d in devices]
+    title = pick(user.lang, f"Dein Allsky-Jahr {year} ist da", f"Your allsky year {year} is here")
+    body = pick(
+        user.lang,
+        f"Nächte, Meteore und der dunkelste Himmel von {', '.join(names)}, als Karten zum Teilen.",
+        f"Nights, meteors and the darkest sky of {', '.join(names)}, as cards to share.",
+    )
+    path = f"/cameras/{devices[0].id}/jahr/{year}"
+    return Message(title, body, _data("year_review", path, str(year)))
 
 
 def _data(kind: str, path: str, id_: str) -> dict[str, str]:

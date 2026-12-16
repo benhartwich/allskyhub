@@ -13,7 +13,7 @@ import datetime as dt
 import math
 from dataclasses import dataclass, field
 
-from sqlalchemy import Float, and_, cast, func, or_, select
+from sqlalchemy import Float, and_, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_server.devices import brightness, events, stats
@@ -247,9 +247,22 @@ async def _shared(db: AsyncSession, device_id: str, year: int) -> int:
 
 
 async def _meteor(db: AsyncSession, device_id: str, year: int, url: str) -> Picture | None:
-    """The brightest meteor (SPEC §6.4 ``peak``) whose picture the hub still has; never one
-    marked as false (SPEC §6.4 labels)."""
+    """The meteor to show: the brightest (SPEC §6.4 ``peak``) whose picture the hub still
+    has, never one marked as false (SPEC §6.4 labels). A bright streak in one frame may be a
+    satellite the trail checks let through (Benjamin, 2026-12-16), so the sure ones go
+    first: one the owner confirmed, then one another camera saw too (``MeteorPair``), then
+    one whose path leads back to a shower's radiant (SPEC §6.4 ``shower_match``)."""
     peak = cast(EventRecord.data["peak"].astext, Float)
+    paired = exists().where(
+        or_(
+            and_(MeteorPair.device_a == device_id, MeteorPair.event_a == EventRecord.event_id),
+            and_(MeteorPair.device_b == device_id, MeteorPair.event_b == EventRecord.event_id),
+        )
+    )
+    radiant = and_(
+        EventRecord.data["shower_match"].astext == "radiant",
+        EventRecord.data["shower"].astext.is_not(None),
+    )
     event = await db.scalar(
         select(EventRecord)
         .where(
@@ -260,7 +273,13 @@ async def _meteor(db: AsyncSession, device_id: str, year: int, url: str) -> Pict
             EventRecord.has_thumb.is_(True),  # as the public page wants it
             events.counted(),
         )
-        .order_by(peak.desc().nulls_last(), EventRecord.confidence.desc())
+        .order_by(
+            (func.coalesce(EventRecord.label, "") == "confirmed").desc(),
+            paired.desc(),
+            func.coalesce(radiant, False).desc(),
+            peak.desc().nulls_last(),
+            EventRecord.confidence.desc(),
+        )
         .limit(1)
     )
     if event is None:

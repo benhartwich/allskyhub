@@ -130,3 +130,33 @@ async def test_the_app_gets_estimates_apart(app: FastAPI, client: httpx.AsyncCli
     assert total["clear_hours"] == before["clear_hours"]
     assert (total["estimated_nights"], total["estimated_clear_nights"]) == (1, 1)
     assert (march["estimated_hours"], march["unjudged_nights"]) == (5.5, 1)
+
+
+async def test_a_year_known_only_from_estimates_is_shown(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """An old archive brings a year without any measurement: the year is in the choice and
+    its page shows the estimates, not "no nights yet"; a month without measured nights has
+    no figure in the measured columns, not a zero."""
+    device_id, auth = await _camera(client)
+    await _year(app, device_id)  # 2025 measured
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        db.add(EstimatedNight(device_id=device_id, night_id="20240301", clear_hours=5.5,
+                              method="stars-1"))  # fmt: skip
+        db.add(EstimatedNight(device_id=device_id, night_id="20230402", clear_hours=None,
+                              method="stars-1"))  # fmt: skip
+        await db.commit()
+        year = await stats.year(db, device_id, 2024)
+    assert year.years == [2025, 2024, 2023]
+    assert (year.total.nights, year.total.estimated_nights) == (0, 1)
+    page = (await client.get(f"/cameras/{device_id}/stats?year=2024")).text
+    assert "Noch keine Nächte" not in page
+    assert "+ 6 geschätzt" in page
+    assert "<td>Mär</td><td>0</td><td>–</td><td>–</td><td>5,5 " in page
+    page = (await client.get(f"/cameras/{device_id}/stats?year=2023")).text  # only unjudged
+    assert "Noch keine Nächte" not in page
+    assert "keine Angabe" in page
+    body = (await client.get(f"/api/v1/cameras/{device_id}/stats?year=2024", headers=auth)).json()
+    assert body["years"] == [2025, 2024, 2023]
+    assert body["total"]["estimated_hours"] == 5.5

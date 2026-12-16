@@ -243,7 +243,10 @@ async def year(db: AsyncSession, device_id: str, year: int) -> Year:
         {
             int(y[:4])
             for y in await db.scalars(
-                select(NightStat.night_id).where(NightStat.device_id == device_id)
+                select(NightStat.night_id)
+                .where(NightStat.device_id == device_id)
+                # A year known only from estimates (an old archive) is a year with data.
+                .union(select(EstimatedNight.night_id).where(EstimatedNight.device_id == device_id))
             )
         },
         reverse=True,

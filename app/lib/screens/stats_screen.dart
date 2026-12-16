@@ -125,7 +125,7 @@ class _StatsScreenState extends State<StatsScreen> {
                 ),
             ],
           ),
-        if (total.nights == 0)
+        if (total.nights == 0 && !estimated)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: Text(
@@ -279,8 +279,19 @@ class _StatsScreenState extends State<StatsScreen> {
                     DataRow(
                       cells: [
                         DataCell(Text(m.label)),
-                        DataCell(Text('${m.clearNights}/${m.nights}')),
-                        DataCell(Text(m.clearHours.toStringAsFixed(1))),
+                        // A month without measured nights: no figure, not a zero.
+                        DataCell(
+                          Text(
+                            m.nights > 0 ? '${m.clearNights}/${m.nights}' : '–',
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            m.nights > 0
+                                ? m.clearHours.toStringAsFixed(1)
+                                : '–',
+                          ),
+                        ),
                         if (estimated)
                           DataCell(
                             Text(

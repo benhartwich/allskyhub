@@ -89,10 +89,14 @@ async def test_review_page_with_its_cards(app: FastAPI, client: httpx.AsyncClien
     assert f"/cameras/{dev.device_id}/events/20251012/meteor-1/image?variant=thumb" in page
     assert f"/cameras/{dev.device_id}/frames/20251013/f1.jpg/thumb.jpg" in page
     assert "year_review.js" in page
-    # The video's music: a switch, and no piece named while the hub has none.
+    # The video's music: a switch, the piece (loaded only for a video) and its author.
     assert "data-yr-music" in page
-    assert 'data-music=""' in page
-    assert templating.asset_if_there("year_review.js").startswith("/static/year_review.js?v=")
+    assert 'data-music="/static/year_review_music.mp3?v=' in page
+    assert "Another August, The Cynic Project" in page
+    assert (await client.get("/static/year_review_music.mp3")).headers[
+        "content-type"
+    ] == "audio/mpeg"
+    assert templating.asset_if_there("no_such_file.mp3") == ""
 
     # Not yet: a year before 15 December, and a year without enough nights.
     assert (await client.get(f"/cameras/{dev.device_id}/jahr/2099")).status_code == 404

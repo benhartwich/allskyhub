@@ -18,7 +18,7 @@
 {% else %}
 <p class="muted">{{ t('Wische durch die Karten. Jede lässt sich als Bild teilen, etwa als Story, oder alle zusammen als Video.', 'Swipe through the cards. Each one can be shared as a picture, for example as a story, or all of them together as a video.') }}{% if not year_over %} {{ t('Das Jahr läuft noch: Die Zahlen wachsen bis Silvester.', 'The year is still running: the numbers grow until New Year’s Eve.') }}{% endif %}</p>
 <p class="yr-video"><button type="button" class="button" data-yr-video hidden>{{ t('Alle Karten als Video teilen', 'Share all cards as a video') }}</button>
-  <label data-yr-music-label hidden><input type="checkbox" data-yr-music checked> {{ t('mit Musik', 'with music') }}</label></p>
+  <label data-yr-music-label hidden><input type="checkbox" data-yr-music checked> {{ t('mit Musik', 'with music') }} <span class="muted small">({{ t('Musik', 'Music') }}: Another August, The Cynic Project)</span></label></p>
 <div class="yr-cards" data-font="{{ asset('design/fonts/space-grotesk.woff2') }}" data-file="allsky-{{ year }}" data-music="{{ asset_if_there('year_review_music.mp3') }}">
   {% set r = review %}{% set n = review.cards | length %}
   {% for kind in review.cards %}{% set i = loop.index %}

@@ -127,6 +127,14 @@ health() {
     inside /usr/bin/python3 -c 'import json,urllib.request; print(json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/health", timeout=5)).get("version"))' 2>/dev/null || true
 }
 
+wait_health() {  # wait_health VERSION SECONDS: the updater reports before the restarted agent answers
+    local until=$((SECONDS + $2))
+    while [ "$(health)" != "$1" ]; do
+        [ $SECONDS -lt $until ] || return 1
+        sleep 2
+    done
+}
+
 say "boot"
 systemd-nspawn --quiet --boot --private-network --machine "$CAM" --directory "$MNT" \
     > "$WORK/console.log" 2>&1 &
@@ -137,28 +145,27 @@ done
 timeout 300 systemd-run -M "$CAM" --wait --pipe --quiet -- systemctl is-system-running --wait \
     >/dev/null 2>&1 || true
 systemd-run -M "$CAM" --unit e2e-channel --quiet -- /usr/bin/python3 /srv/e2e-tls/serve.py
-for _ in $(seq 60); do [ "$(health)" = "$VER" ] && break; sleep 5; done
-[ "$(health)" = "$VER" ] || fail "agent $VER did not come up"
+wait_health "$VER" 300 || fail "agent $VER did not come up"
 
 say "1. a newer release is installed"
 publish "$NEXT"
 ask now
 wait_state "installed $NEXT" 600
 [ "$(current)" = "$NEXT" ] || fail "current is $(current), not $NEXT"
-[ "$(health)" = "$NEXT" ] || fail "the running agent is not $NEXT"
+wait_health "$NEXT" 60 || fail "the running agent is not $NEXT"
 
 say "2. rolled back when asked"
 ask rollback
 wait_state "rolled_back $NEXT" 600
 [ "$(current)" = "$VER" ] || fail "current is $(current) after the rollback, not $VER"
-[ "$(health)" = "$VER" ] || fail "the running agent is not $VER after the rollback"
+wait_health "$VER" 60 || fail "the running agent is not $VER after the rollback"
 
 say "3. a release that cannot run is rolled back by itself"
 publish "$BROKEN" broken
 ask now
 wait_state "rolled_back $BROKEN" 900
 [ "$(current)" = "$VER" ] || fail "current is $(current) after the broken release, not $VER"
-[ "$(health)" = "$VER" ] || fail "the running agent is not $VER after the broken release"
+wait_health "$VER" 60 || fail "the running agent is not $VER after the broken release"
 [ ! -e "$OPT/releases/$BROKEN" ] || fail "the broken release $BROKEN was left on the card"
 
 say "4. a release that does not start here is never switched to"

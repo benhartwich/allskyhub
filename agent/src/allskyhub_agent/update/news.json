@@ -2,11 +2,9 @@
   {
     "version": "0.1.18",
     "de": [
-      "Geschätzte klare Stunden: Für importierte Nächte ohne Messwerte kann die Kamera die klaren Stunden aus den Sternen im Zeitraffer schätzen und an den Hub senden. Dort stehen sie immer als „geschätzt“ markiert.",
       "Import sicherer: Das tägliche Aufräumen löscht keine Nächte mehr, die ein Import gerade übernommen hat, auch ohne Neustart."
     ],
     "en": [
-      "Estimated clear hours: for imported nights without measurements the camera can estimate the clear hours from the stars in the timelapse and send them to the hub. There they are always marked “estimated”.",
       "Safer import: the daily cleanup no longer deletes nights an import has just taken over, even without a restart."
     ]
   },

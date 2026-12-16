@@ -22,6 +22,8 @@
   const HOLD_MS = 2600; // a card alone
   const FADE_MS = 500; // one card into the next
   const ZOOM = 0.04; // each card grows this much while it shows
+  const LATE_MS = 100; // the most a late frame moves the cards on
+  const TAIL_MS = 400; // the last frame stays this long, so the encoder gets all of it
   // H.264 level 4.0: 1080×1920 at 30 fps does not fit a lower one (High, then Baseline).
   const VIDEO_TYPES = [
     "video/mp4;codecs=avc1.640028",
@@ -67,14 +69,25 @@
   };
 
   const render = async (svg, font) => {
+    const canvas = await still(svg, font);
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  };
+
+  // A card as plain pixels. Drawn from the SVG, every video frame would lay the card out
+  // and scale its photos again; that takes longer than a frame and the video stumbles.
+  const still = async (svg, font) => {
     const canvas = document.createElement("canvas");
     canvas.width = WIDTH;
     canvas.height = HEIGHT;
     canvas.getContext("2d").drawImage(await draw(svg, font), 0, 0, WIDTH, HEIGHT);
-    return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    return canvas;
   };
 
-  // All cards one after the other, each growing a little and fading into the next.
+  // All cards one after the other, each growing a little and fading into the next. The
+  // video's time is the recorder's wall clock, the cards' time is counted here: a frame
+  // that came late moves the cards on by at most LATE_MS, so a stall makes a card stay
+  // longer and never skips a fade or a card (Benjamin, 2026-12-16: two cards faded, then
+  // two flashed by and the video ended).
   const record = async (images, type, progress) => {
     const canvas = document.createElement("canvas");
     canvas.width = WIDTH;
@@ -113,14 +126,17 @@
     };
     frame(0);
     recorder.start();
-    const start = performance.now();
+    let last = performance.now();
+    let t = 0;
     let failed = false;
     stopped.catch(() => {
       failed = true;
     });
     await new Promise((resolve) => {
       const tick = () => {
-        const t = performance.now() - start;
+        const now = performance.now();
+        t += Math.min(Math.max(now - last, 0), LATE_MS);
+        last = now;
         frame(Math.min(t, total - 1));
         progress(Math.min(1, t / total));
         if (t < total && !failed) requestAnimationFrame(tick);
@@ -128,6 +144,7 @@
       };
       requestAnimationFrame(tick);
     });
+    if (!failed) await new Promise((resolve) => setTimeout(resolve, TAIL_MS));
     if (recorder.state !== "inactive") recorder.stop();
     await stopped;
     const blob = new Blob(parts, { type: type.split(";")[0] });
@@ -171,7 +188,7 @@
     try {
       const images = [];
       for (const svg of box.querySelectorAll("svg.yr-card")) {
-        images.push(await draw(svg, box.getAttribute("data-font")));
+        images.push(await still(svg, box.getAttribute("data-font")));
       }
       if (!images.length) throw new Error("no cards");
       let blob = null;

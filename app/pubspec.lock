@@ -61,10 +61,10 @@ packages:
     dependency: transitive
     description:
       name: camera_android_camerax
-      sha256: daefacb4c2c575426772a83ac312b93e2c49c003224962cddab904426dc04dbc
+      sha256: "9b1376d5af58bd5384cff2dcd55615f6ff810750f629ee0c36f935aab494b6ee"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.6+2"
+    version: "0.7.6+3"
   camera_avfoundation:
     dependency: transitive
     description:
@@ -513,10 +513,10 @@ packages:
     dependency: transitive
     description:
       name: geolocator_apple
-      sha256: a1e177f3081089724f2095856aeb96eb8d7d1c59e425aed8dd4de7aa2c11ab66
+      sha256: b19444110277c42f9783eb59bf475ab63758d8d4240710244905f545b957b2c5
       url: "https://pub.dev"
     source: hosted
-    version: "2.4.3"
+    version: "2.4.4"
   geolocator_linux:
     dependency: transitive
     description:

@@ -49,6 +49,7 @@
   ];
   const MUSIC_GAIN = 0.8;
   const MUSIC_IN_MS = 400; // the piece comes in
+  const RESUME_MS = 1000; // how long the sound's context may take to run
   const MUSIC_OUT_MS = 2000; // and goes out with the last card
 
   // The kinds this browser says it can record, best first. It does not know the size
@@ -120,6 +121,16 @@
   // that came late moves the cards on by at most LATE_MS, so a stall makes a card stay
   // longer and never skips a fade or a card (Benjamin, 2026-12-16: two cards faded, then
   // two flashed by and the video ended).
+  // Whether the context runs, asking it once more and waiting at most a second.
+  const running = async (context) => {
+    if (context.state === "running") return true;
+    await Promise.race([
+      context.resume().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, RESUME_MS)),
+    ]);
+    return context.state === "running";
+  };
+
   // `sound` is {context, buffer} or null. The piece repeats if the video is longer (more
   // cards, a slow phone) and its loudness follows the cards' time: out with the last card.
   const record = async (images, type, progress, sound) => {
@@ -302,6 +313,9 @@
       if (context) {
         try {
           sound = { context, buffer: await music(context, tune) };
+          // A context that stays suspended (iOS may refuse) gives a track without sound,
+          // and every kind would record in full before the silent try: so without.
+          if (!(await running(context))) sound = null;
         } catch {
           sound = null; // no piece: a silent video
         }

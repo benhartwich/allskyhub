@@ -19,9 +19,12 @@
 
   const WIDTH = 1080;
   const HEIGHT = 1920;
-  const HOLD_MS = 2600; // a card alone
+  // Benjamin, 2026-12-16: the cards were partly too fast, need no zoom, and should show
+  // at the top how long each one stays.
+  const HOLD_MS = 4000; // a card alone
   const FADE_MS = 500; // one card into the next
-  const ZOOM = 0.04; // each card grows this much while it shows
+  // The bar of the cards (_year_card.html, data-yr-bar): one piece per card.
+  const BAR = { x: 64, y: 64, width: 952, height: 8, gap: 12, color: "#eef1fb", on: 0.95, off: 0.2 };
   const LATE_MS = 100; // the most a late frame moves the cards on
   const TAIL_MS = 400; // the last frame stays this long, so the encoder gets all of it
   // H.264 level 4.0: 1080×1920 at 30 fps does not fit a lower one (High, then Baseline).
@@ -41,8 +44,9 @@
     return VIDEO_TYPES.filter((type) => MediaRecorder.isTypeSupported(type));
   };
 
-  const draw = async (svg, font) => {
+  const draw = async (svg, font, bar = true) => {
     const copy = svg.cloneNode(true);
+    if (!bar) for (const piece of copy.querySelectorAll("[data-yr-bar]")) piece.remove();
     for (const image of copy.querySelectorAll("image")) {
       try {
         image.setAttribute("href", await asData(image.getAttribute("href") || ""));
@@ -75,15 +79,17 @@
 
   // A card as plain pixels. Drawn from the SVG, every video frame would lay the card out
   // and scale its photos again; that takes longer than a frame and the video stumbles.
-  const still = async (svg, font) => {
+  // In the video the bar is drawn by record(), so the card comes without its own (`bar`).
+  const still = async (svg, font, bar = true) => {
     const canvas = document.createElement("canvas");
     canvas.width = WIDTH;
     canvas.height = HEIGHT;
-    canvas.getContext("2d").drawImage(await draw(svg, font), 0, 0, WIDTH, HEIGHT);
+    canvas.getContext("2d").drawImage(await draw(svg, font, bar), 0, 0, WIDTH, HEIGHT);
     return canvas;
   };
 
-  // All cards one after the other, each growing a little and fading into the next. The
+  // All cards one after the other, each fading into the next, under a bar that fills
+  // while its card shows (it follows the cards' time and does not fade). The
   // video's time is the recorder's wall clock, the cards' time is counted here: a frame
   // that came late moves the cards on by at most LATE_MS, so a stall makes a card stay
   // longer and never skips a fade or a card (Benjamin, 2026-12-16: two cards faded, then
@@ -107,13 +113,23 @@
     });
     const step = HOLD_MS + FADE_MS;
     const total = images.length * step;
-    const card = (index, age, alpha) => {
-      const scale = 1 + (ZOOM * age) / (step + FADE_MS);
+    const card = (index, alpha) => {
       ctx.globalAlpha = alpha;
-      ctx.drawImage(
-        images[index],
-        (WIDTH - WIDTH * scale) / 2, (HEIGHT - HEIGHT * scale) / 2, WIDTH * scale, HEIGHT * scale,
-      );
+      ctx.drawImage(images[index], 0, 0, WIDTH, HEIGHT);
+    };
+    const piece = (BAR.width - BAR.gap * (images.length - 1)) / images.length;
+    const pill = (x, width, alpha) => {
+      if (width <= 0) return;
+      const r = Math.min(BAR.height / 2, width / 2);
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(x + r, BAR.y);
+      ctx.arcTo(x + width, BAR.y, x + width, BAR.y + BAR.height, r);
+      ctx.arcTo(x + width, BAR.y + BAR.height, x, BAR.y + BAR.height, r);
+      ctx.arcTo(x, BAR.y + BAR.height, x, BAR.y, r);
+      ctx.arcTo(x, BAR.y, x + width, BAR.y, r);
+      ctx.closePath();
+      ctx.fill();
     };
     const frame = (t) => {
       const index = Math.min(images.length - 1, Math.floor(t / step));
@@ -121,8 +137,15 @@
       ctx.globalAlpha = 1;
       ctx.fillStyle = "#070a14";
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
-      card(index, age + (index ? FADE_MS : 0), 1);
-      if (age > HOLD_MS && index + 1 < images.length) card(index + 1, age - HOLD_MS, (age - HOLD_MS) / FADE_MS);
+      card(index, 1);
+      if (age > HOLD_MS && index + 1 < images.length) card(index + 1, (age - HOLD_MS) / FADE_MS);
+      ctx.fillStyle = BAR.color;
+      for (let k = 0; k < images.length; k += 1) {
+        const x = BAR.x + k * (piece + BAR.gap);
+        pill(x, piece, k < index ? BAR.on : BAR.off);
+        if (k === index) pill(x, piece * Math.min(1, age / step), BAR.on);
+      }
+      ctx.globalAlpha = 1;
     };
     frame(0);
     recorder.start();
@@ -188,7 +211,7 @@
     try {
       const images = [];
       for (const svg of box.querySelectorAll("svg.yr-card")) {
-        images.push(await still(svg, box.getAttribute("data-font")));
+        images.push(await still(svg, box.getAttribute("data-font"), false));
       }
       if (!images.length) throw new Error("no cards");
       let blob = null;

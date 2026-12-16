@@ -4,6 +4,9 @@
 // SVG is drawn as it is; its pictures and the font go in as data URLs, since an SVG drawn
 // as an image loads nothing itself. The video is recorded in the browser from a canvas
 // (MediaRecorder): MP4 where the browser can, else WebM; without it there is no button.
+// With music (Benjamin, 2026-12-16) if the page names a piece (data-music) and the switch
+// is on: the piece goes into the recording only, never to the loudspeaker; if it cannot
+// be loaded or decoded, the video is silent.
 (() => {
   const asData = async (url) => {
     const response = await fetch(url, { credentials: "same-origin" });
@@ -35,13 +38,37 @@
     "video/webm;codecs=vp9",
     "video/webm",
   ];
+  // With sound the recorder wants the audio codec named too (AAC, Opus). Plain MP4 comes
+  // last here: a browser without AAC fills it with VP9 and Opus, which few players read.
+  const SOUND_TYPES = [
+    "video/mp4;codecs=avc1.640028,mp4a.40.2",
+    "video/mp4;codecs=avc1.42E028,mp4a.40.2",
+    "video/webm;codecs=vp9,opus",
+    "video/webm",
+    "video/mp4",
+  ];
+  const MUSIC_GAIN = 0.8;
+  const MUSIC_IN_MS = 400; // the piece comes in
+  const RESUME_MS = 1000; // how long the sound's context may take to run
+  const MUSIC_OUT_MS = 2000; // and goes out with the last card
 
   // The kinds this browser says it can record, best first. It does not know the size
   // of the picture, so a kind can still fail: the next one is tried then.
-  const videoTypes = () => {
+  const videoTypes = (all = VIDEO_TYPES) => {
     const canvas = document.createElement("canvas");
     if (typeof MediaRecorder === "undefined" || !canvas.captureStream) return [];
-    return VIDEO_TYPES.filter((type) => MediaRecorder.isTypeSupported(type));
+    return all.filter((type) => MediaRecorder.isTypeSupported(type));
+  };
+
+  // The piece, decoded. The callback form too: older Safari has no promise here.
+  const music = async (context, url) => {
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (!response.ok) throw new Error(String(response.status));
+    const data = await response.arrayBuffer();
+    return await new Promise((resolve, reject) => {
+      const promise = context.decodeAudioData(data, resolve, reject);
+      if (promise && promise.then) promise.then(resolve, reject);
+    });
   };
 
   const draw = async (svg, font, bar = true) => {
@@ -94,15 +121,57 @@
   // that came late moves the cards on by at most LATE_MS, so a stall makes a card stay
   // longer and never skips a fade or a card (Benjamin, 2026-12-16: two cards faded, then
   // two flashed by and the video ended).
-  const record = async (images, type, progress) => {
+  // Whether the context runs, asking it once more and waiting at most a second.
+  const running = async (context) => {
+    if (context.state === "running") return true;
+    await Promise.race([
+      context.resume().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, RESUME_MS)),
+    ]);
+    return context.state === "running";
+  };
+
+  // `sound` is {context, buffer} or null. The piece repeats if the video is longer (more
+  // cards, a slow phone) and its loudness follows the cards' time: out with the last card.
+  const record = async (images, type, progress, sound) => {
     const canvas = document.createElement("canvas");
     canvas.width = WIDTH;
     canvas.height = HEIGHT;
     const ctx = canvas.getContext("2d");
-    const recorder = new MediaRecorder(canvas.captureStream(30), {
-      mimeType: type,
-      videoBitsPerSecond: 6_000_000,
-    });
+    const stream = canvas.captureStream(30);
+    let source = null;
+    let gain = null;
+    let output = null;
+    if (sound) {
+      source = sound.context.createBufferSource();
+      source.buffer = sound.buffer;
+      source.loop = true;
+      gain = sound.context.createGain();
+      gain.gain.value = 0;
+      output = sound.context.createMediaStreamDestination();
+      source.connect(gain);
+      gain.connect(output);
+      for (const track of output.stream.getAudioTracks()) stream.addTrack(track);
+    }
+    const quiet = () => {
+      if (!source) return;
+      try {
+        source.stop();
+      } catch {
+        // never started
+      }
+      source.disconnect();
+      gain.disconnect();
+      for (const track of output.stream.getTracks()) track.stop();
+      source = null;
+    };
+    let recorder;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000 });
+    } catch (error) {
+      quiet();
+      throw error;
+    }
     const parts = [];
     recorder.ondataavailable = (event) => {
       if (event.data.size) parts.push(event.data);
@@ -147,8 +216,17 @@
       }
       ctx.globalAlpha = 1;
     };
+    const loud = (t) => {
+      if (gain) gain.gain.value = MUSIC_GAIN * Math.max(0, Math.min(1, t / MUSIC_IN_MS, (total - t) / MUSIC_OUT_MS));
+    };
     frame(0);
-    recorder.start();
+    try {
+      recorder.start();
+      if (source) source.start();
+    } catch (error) {
+      quiet();
+      throw error;
+    }
     let last = performance.now();
     let t = 0;
     let failed = false;
@@ -161,6 +239,7 @@
         t += Math.min(Math.max(now - last, 0), LATE_MS);
         last = now;
         frame(Math.min(t, total - 1));
+        loud(Math.min(t, total));
         progress(Math.min(1, t / total));
         if (t < total && !failed) requestAnimationFrame(tick);
         else resolve();
@@ -169,7 +248,11 @@
     });
     if (!failed) await new Promise((resolve) => setTimeout(resolve, TAIL_MS));
     if (recorder.state !== "inactive") recorder.stop();
-    await stopped;
+    try {
+      await stopped;
+    } finally {
+      quiet();
+    }
     const blob = new Blob(parts, { type: type.split(";")[0] });
     if (!blob.size) throw new Error("empty");
     return blob;
@@ -197,7 +280,13 @@
   };
 
   const types = videoTypes();
+  const soundTypes = videoTypes(SOUND_TYPES);
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   for (const button of document.querySelectorAll("[data-yr-video]")) button.hidden = !types.length;
+  // The switch only where a piece is named and this browser can record sound.
+  const tune = (document.querySelector(".yr-cards") || document.body).getAttribute("data-music") || "";
+  const canSound = Boolean(tune && types.length && soundTypes.length && AudioContextClass);
+  for (const label of document.querySelectorAll("[data-yr-music-label]")) label.hidden = !canSound;
 
   document.addEventListener("click", async (event) => {
     const button = event.target instanceof Element ? event.target.closest("[data-yr-video]") : null;
@@ -208,7 +297,29 @@
     const en = document.documentElement.lang === "en";
     button.disabled = true;
     button.textContent = en ? "one moment…" : "einen Moment…";
+    // The sound's context has to be made in the tap itself (iOS), before anything waits.
+    const wanted = document.querySelector("[data-yr-music]");
+    let context = null;
+    if (canSound && wanted && wanted.checked) {
+      try {
+        context = new AudioContextClass();
+        if (context.state === "suspended") context.resume().catch(() => {});
+      } catch {
+        context = null;
+      }
+    }
     try {
+      let sound = null;
+      if (context) {
+        try {
+          sound = { context, buffer: await music(context, tune) };
+          // A context that stays suspended (iOS may refuse) gives a track without sound,
+          // and every kind would record in full before the silent try: so without.
+          if (!(await running(context))) sound = null;
+        } catch {
+          sound = null; // no piece: a silent video
+        }
+      }
       const images = [];
       for (const svg of box.querySelectorAll("svg.yr-card")) {
         images.push(await still(svg, box.getAttribute("data-font"), false));
@@ -216,15 +327,20 @@
       if (!images.length) throw new Error("no cards");
       let blob = null;
       let type = "";
-      for (type of types) {
-        try {
-          blob = await record(images, type, (done) => {
-            button.textContent = (en ? "recording " : "nimmt auf ") + Math.round(done * 100) + " %";
-          });
-          break;
-        } catch {
-          // this kind did not work at this size: the next one
+      const say = (done) => {
+        button.textContent = (en ? "recording " : "nimmt auf ") + Math.round(done * 100) + " %";
+      };
+      // With sound first; if no kind records it, the same video without.
+      for (const [kinds, withSound] of sound ? [[soundTypes, sound], [types, null]] : [[types, null]]) {
+        for (type of kinds) {
+          try {
+            blob = await record(images, type, say, withSound);
+            break;
+          } catch {
+            // this kind did not work at this size: the next one
+          }
         }
+        if (blob) break;
       }
       if (!blob) throw new Error("no video");
       const name = `${box.getAttribute("data-file") || "allsky"}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`;
@@ -232,6 +348,10 @@
     } catch {
       button.textContent = en ? "did not work" : "hat nicht geklappt";
       await new Promise((resolve) => setTimeout(resolve, 2000));
+    } finally {
+      // One context for all tries (a new one after the tap would stay silent on iOS),
+      // closed whatever happened.
+      if (context) context.close().catch(() => {});
     }
     button.textContent = before;
     button.disabled = false;

@@ -28,6 +28,7 @@ from allskyhub_server.models import (
 )
 from allskyhub_server.push.notify import Notifier
 from allskyhub_server.settings import Settings
+from allskyhub_server.web import templating
 from allskyhub_server.web.templating import UI_ZONE
 from tests.fake_device import FakeDevice
 from tests.helpers import make_account
@@ -88,6 +89,14 @@ async def test_review_page_with_its_cards(app: FastAPI, client: httpx.AsyncClien
     assert f"/cameras/{dev.device_id}/events/20251012/meteor-1/image?variant=thumb" in page
     assert f"/cameras/{dev.device_id}/frames/20251013/f1.jpg/thumb.jpg" in page
     assert "year_review.js" in page
+    # The video's music: a switch, the piece (loaded only for a video) and its author.
+    assert "data-yr-music" in page
+    assert 'data-music="/static/year_review_music.mp3?v=' in page
+    assert "Another August, The Cynic Project" in page
+    assert (await client.get("/static/year_review_music.mp3")).headers[
+        "content-type"
+    ] == "audio/mpeg"
+    assert templating.asset_if_there("no_such_file.mp3") == ""
 
     # Not yet: a year before 15 December, and a year without enough nights.
     assert (await client.get(f"/cameras/{dev.device_id}/jahr/2099")).status_code == 404

@@ -101,3 +101,15 @@ SPDX-License-Identifier = "CC-BY-4.0"
 path = "server/tests/data/gfs_cut.grb2"
 SPDX-FileCopyrightText = "NOAA National Centers for Environmental Prediction"
 SPDX-License-Identifier = "LicenseRef-PublicDomain"
+
+# The year review video's music: "Another August" by The Cynic Project (cynicmusic.com),
+# from https://opengameart.org/content/another-august (CC0 there, read 2026-12-16), file
+# 013_Another_August_0.mp3 (sha256 6de6e4f7…0dec3b). Cut to 90 s from second 10,
+# loudness-normalised and faded:
+#   ffmpeg -ss 10 -t 90 -i 013_Another_August_0.mp3 -map 0:a -map_metadata -1 -af
+#   "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,afade=t=in:d=0.8,afade=t=out:st=87:d=3"
+#   -c:a libmp3lame -b:a 128k year_review_music.mp3
+[[annotations]]
+path = "server/src/allskyhub_server/web/static/year_review_music.mp3"
+SPDX-FileCopyrightText = "The Cynic Project (cynicmusic.com)"
+SPDX-License-Identifier = "CC0-1.0"

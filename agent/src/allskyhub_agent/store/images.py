@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
+from typing import Any, cast
 
 from PIL import Image as PILImage
 from pydantic import ValidationError
 
 from allskyhub_agent.adapters.camera import Image
-from allskyhub_protocol import FrameInfo, SkyMetrics
+from allskyhub_protocol import FrameInfo, NightEstimate, SkyMetrics
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ def _disk_usage(path: Path) -> tuple[int, int]:
 
 INDEX_NAME = "frames.jsonl"
 SKY_NAME = "sky.jsonl"
+ESTIMATE_NAME = "estimate.json"  # SPEC §5.1: estimated clear hours
 
 
 def night_id(captured_at: datetime, local_tz: tzinfo) -> str:
@@ -132,6 +135,44 @@ class ImageStore:
         """The nights with a sky log that are over (the running night's goes with `status`)."""
         current = night_id(now, self._tz)
         return [n for n in self.nights() if n < current and (self._images / n / SKY_NAME).exists()]
+
+    def read_estimate(self, night: str) -> NightEstimate | None:
+        """The night's estimated clear hours (SPEC §5.1 `estimate.json`); None without a
+        readable one."""
+        if not (len(night) == 8 and night.isdigit()):
+            return None
+        try:
+            data: object = json.loads((self._images / night / ESTIMATE_NAME).read_text("utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        fields = cast(dict[str, Any], data)
+        try:
+            return NightEstimate.model_validate(
+                {
+                    "night_id": night,
+                    "clear_hours": fields.get("clear_hours"),
+                    "method": fields.get("method"),
+                }
+            )
+        except ValidationError:
+            return None
+
+    def estimates(self, now: datetime) -> dict[str, str]:
+        """The past nights with an `estimate.json` and a signature of that file, which
+        changes when the file is written again."""
+        current = night_id(now, self._tz)
+        out: dict[str, str] = {}
+        for n in self.nights():
+            if n >= current:
+                continue
+            try:
+                st = (self._images / n / ESTIMATE_NAME).stat()
+            except OSError:
+                continue
+            out[n] = f"{st.st_mtime_ns}-{st.st_size}"
+        return out
 
     def nights(self) -> list[str]:
         """Night ids with a folder, newest first."""

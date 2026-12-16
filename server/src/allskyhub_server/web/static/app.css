@@ -199,6 +199,9 @@ a.card.cam:hover { transform: translateY(-4px); border-color: rgba(122, 162, 247
 .month-bars .bar { width: 100%; align-self: end; border-radius: 6px 6px 2px 2px; height: 2%;
                    background: linear-gradient(180deg, #8fe3ff, #7aa2f7 60%, #b48cff); }
 .month-bars small { font-size: 11px; color: var(--text-2); }
+/* SPEC §6.7: a month whose clear hours are mostly estimated. */
+.month-bars .estimated .bar { background: repeating-linear-gradient(135deg, transparent 0 5px, rgba(10, 14, 32, .55) 5px 9px),
+                              linear-gradient(180deg, #8fe3ff, #7aa2f7 60%, #b48cff); }
 .month-bars .h1 .bar { height: 10%; } .month-bars .h2 .bar { height: 20%; } .month-bars .h3 .bar { height: 30%; }
 .month-bars .h4 .bar { height: 40%; } .month-bars .h5 .bar { height: 50%; } .month-bars .h6 .bar { height: 60%; }
 .month-bars .h7 .bar { height: 70%; } .month-bars .h8 .bar { height: 80%; } .month-bars .h9 .bar { height: 90%; }

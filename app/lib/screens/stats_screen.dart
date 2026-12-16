@@ -107,8 +107,9 @@ class _StatsScreenState extends State<StatsScreen> {
     final years = {...stats.years, stats.year}.toList()..sort((a, b) => b - a);
     final total = stats.total;
     final maxHours = stats.months
-        .map((m) => m.clearHours)
+        .map((m) => m.clearHours + m.estimatedHours)
         .fold(0.0, (a, b) => a > b ? a : b);
+    final estimated = total.estimatedNights > 0 || total.unjudgedNights > 0;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -162,6 +163,11 @@ class _StatsScreenState extends State<StatsScreen> {
                 tr('Klare Stunden', 'Clear hours'),
                 total.clearHours.toStringAsFixed(0),
               ),
+              if (total.estimatedNights > 0)
+                _Figure(
+                  tr('Klare Stunden, geschätzt', 'Clear hours, estimated'),
+                  '+ ${total.estimatedHours.toStringAsFixed(0)}',
+                ),
               if (total.bestSqm case final sqm?)
                 _Figure(
                   tr('Dunkelster Himmel', 'Darkest sky'),
@@ -193,11 +199,33 @@ class _StatsScreenState extends State<StatsScreen> {
                         Flexible(
                           child: FractionallySizedBox(
                             heightFactor: maxHours > 0
-                                ? m.clearHours / maxHours
+                                ? (m.clearHours + m.estimatedHours) / maxHours
                                 : 0,
-                            child: Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 2),
-                              color: theme.colorScheme.primary,
+                            // The estimated part on top, paler (SPEC §6.7).
+                            child: Column(
+                              children: [
+                                if (m.estimatedHours > 0)
+                                  Expanded(
+                                    flex: (m.estimatedHours * 100).ceil(),
+                                    child: Container(
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      color: theme.colorScheme.primary
+                                          .withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                if (m.clearHours > 0)
+                                  Expanded(
+                                    flex: (m.clearHours * 100).ceil(),
+                                    child: Container(
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
@@ -209,6 +237,19 @@ class _StatsScreenState extends State<StatsScreen> {
               ],
             ),
           ),
+          if (estimated) ...[
+            const SizedBox(height: 8),
+            Text(
+              tr(
+                'Heller Teil: geschätzt. Für Nächte ohne Messwerte schätzt die '
+                    'Kamera die klaren Stunden aus den Sternen im Zeitraffer.',
+                'Paler part: estimated. For nights without measurements the '
+                    'camera estimates the clear hours from the stars in the '
+                    'timelapse.',
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
           const SizedBox(height: 24),
           Text(tr('Monate', 'Months'), style: theme.textTheme.titleMedium),
           SingleChildScrollView(
@@ -219,6 +260,11 @@ class _StatsScreenState extends State<StatsScreen> {
                 DataColumn(label: Text(tr('Monat', 'Month'))),
                 DataColumn(label: Text(tr('Klar', 'Clear')), numeric: true),
                 DataColumn(label: Text(tr('Stunden', 'Hours')), numeric: true),
+                if (estimated)
+                  DataColumn(
+                    label: Text(tr('geschätzt', 'estimated')),
+                    numeric: true,
+                  ),
                 const DataColumn(label: Text('SQM'), numeric: true),
                 DataColumn(
                   label: Text(tr('Meteore', 'Meteors')),
@@ -227,12 +273,24 @@ class _StatsScreenState extends State<StatsScreen> {
               ],
               rows: [
                 for (final m in stats.months)
-                  if (m.nights > 0)
+                  if (m.nights > 0 ||
+                      m.estimatedNights > 0 ||
+                      m.unjudgedNights > 0)
                     DataRow(
                       cells: [
                         DataCell(Text(m.label)),
                         DataCell(Text('${m.clearNights}/${m.nights}')),
                         DataCell(Text(m.clearHours.toStringAsFixed(1))),
+                        if (estimated)
+                          DataCell(
+                            Text(
+                              m.estimatedNights > 0
+                                  ? m.estimatedHours.toStringAsFixed(1)
+                                  : m.unjudgedNights > 0
+                                  ? tr('keine Angabe', 'no data')
+                                  : '–',
+                            ),
+                          ),
                         DataCell(Text(m.bestSqm?.toStringAsFixed(2) ?? '–')),
                         DataCell(Text('${m.meteors}')),
                       ],

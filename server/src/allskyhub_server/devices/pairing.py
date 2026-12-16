@@ -37,6 +37,7 @@ from allskyhub_server.models import (
     Device,
     DeviceNonce,
     DeviceToken,
+    EstimatedNight,
     EventRecord,
     Frame,
     MeteorPair,
@@ -259,6 +260,7 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     await db.execute(delete(SkySample).where(SkySample.device_id == device.id))
     await db.execute(delete(StatusSample).where(StatusSample.device_id == device.id))
     await db.execute(delete(NightStat).where(NightStat.device_id == device.id))
+    await db.execute(delete(EstimatedNight).where(EstimatedNight.device_id == device.id))
     await db.execute(delete(RenderJob).where(RenderJob.device_id == device.id))
     await db.execute(
         delete(MeteorPair).where(

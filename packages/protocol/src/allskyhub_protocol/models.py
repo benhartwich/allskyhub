@@ -853,6 +853,18 @@ class SkyLog(_Body):
     samples: list[SkyMetrics] = Field(min_length=1, max_length=MAX_SKY_LOG_SAMPLES)
 
 
+class NightEstimate(_Body):
+    """Clear hours of a past night estimated from its timelapse (SPEC §5.1, §6.7), for a
+    night without sky measurements. `clear_hours` is None when the night cannot be judged.
+    The hub keeps it apart from measured values and always shows it as an estimate."""
+
+    TYPE: ClassVar[str] = "night_estimate"
+    night_id: str = Field(pattern=r"^\d{8}$")
+    clear_hours: float | None = Field(default=None, ge=0, le=24)
+    # A short name of the procedure and its version, e.g. "stars-1".
+    method: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,31}$")
+
+
 Body = (
     Hello
     | Status
@@ -866,13 +878,14 @@ Body = (
     | NightDeleted
     | Aircraft
     | SkyLog
+    | NightEstimate
 )
 
 _BODY_TYPES: dict[str, type[_Body]] = {
     m.TYPE: m
     for m in (
         Hello, Status, FrameInfo, Products, Event, Command, Ack, ErrorReply, EventLabel,
-        NightDeleted, Aircraft, SkyLog,
+        NightDeleted, Aircraft, SkyLog, NightEstimate,
     )
 }  # fmt: skip
 

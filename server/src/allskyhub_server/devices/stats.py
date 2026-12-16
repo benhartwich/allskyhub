@@ -18,7 +18,7 @@ from allskyhub_server.devices import bright_satellites, brightness, star_size
 from allskyhub_server.devices.event_text import shower_name
 from allskyhub_server.devices.night_summary import summarize
 from allskyhub_server.i18n import english
-from allskyhub_server.models import Device, EventRecord, NightStat, SkySample
+from allskyhub_server.models import Device, EstimatedNight, EventRecord, NightStat, SkySample
 
 # Nights this recent are recomputed on every pass (late events, late measurements).
 RECOMPUTE_DAYS = 3
@@ -136,6 +136,20 @@ class Period:
     meteors: int = 0
     aurora: int = 0
     storms: int = 0
+    # SPEC §6.7 "Estimated nights": nights without measured clear hours that the camera
+    # estimated from its timelapse. Never part of the fields above; shown marked.
+    estimated_nights: int = 0  # with an estimate
+    estimated_clear_nights: int = 0  # estimated at least CLEAR_NIGHT_HOURS clear
+    estimated_hours: float = 0.0
+    unjudged_nights: int = 0  # the camera could not judge them: "no data"
+
+    def add_estimate(self, hours: float | None) -> None:
+        if hours is None:
+            self.unjudged_nights += 1
+            return
+        self.estimated_nights += 1
+        self.estimated_hours += hours
+        self.estimated_clear_nights += hours >= CLEAR_NIGHT_HOURS
 
     def add(self, n: NightStat) -> None:
         self.nights += 1
@@ -191,7 +205,12 @@ class Year:
 
     @property
     def max_clear_hours(self) -> float:
-        return max((m.clear_hours for m in self.months), default=0.0) or 1.0
+        """The tallest month bar: measured and estimated hours together."""
+        return max((m.clear_hours + m.estimated_hours for m in self.months), default=0.0) or 1.0
+
+    @property
+    def has_estimates(self) -> bool:
+        return bool(self.total.estimated_nights or self.total.unjudged_nights)
 
 
 async def year(db: AsyncSession, device_id: str, year: int) -> Year:
@@ -214,6 +233,12 @@ async def year(db: AsyncSession, device_id: str, year: int) -> Year:
         for key, count in (n.showers or {}).items():
             name = shower_name(key)  # stored as the camera names it (SPEC §6.4)
             showers[name] = showers.get(name, 0) + int(count)
+    # SPEC §6.7: a measured night never takes an estimate.
+    measured = {n.night_id for n in rows if n.clear_hours is not None}
+    for e in await estimates(db, device_id, year):
+        if e.night_id not in measured:
+            months[int(e.night_id[4:6]) - 1].add_estimate(e.clear_hours)
+            total.add_estimate(e.clear_hours)
     years = sorted(
         {
             int(y[:4])
@@ -225,3 +250,16 @@ async def year(db: AsyncSession, device_id: str, year: int) -> Year:
     )
     ordered = dict(sorted(showers.items(), key=lambda kv: -kv[1]))
     return Year(year, months, total, ordered, years)
+
+
+async def estimates(db: AsyncSession, device_id: str, year: int) -> list[EstimatedNight]:
+    """The camera's estimates for nights of ``year`` (SPEC §6.7), measured or not."""
+    return list(
+        await db.scalars(
+            select(EstimatedNight).where(
+                EstimatedNight.device_id == device_id,
+                EstimatedNight.night_id >= f"{year}0101",
+                EstimatedNight.night_id <= f"{year}1231",
+            )
+        )
+    )

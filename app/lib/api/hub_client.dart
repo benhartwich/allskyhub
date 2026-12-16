@@ -1058,7 +1058,11 @@ class StatsPeriod {
       bestSqm = (json['best_sqm'] as num?)?.toDouble(),
       meteors = json['meteors'] as int,
       aurora = json['aurora'] as int,
-      storms = json['storms'] as int;
+      storms = json['storms'] as int,
+      estimatedNights = json['estimated_nights'] as int? ?? 0,
+      estimatedClearNights = json['estimated_clear_nights'] as int? ?? 0,
+      estimatedHours = (json['estimated_hours'] as num?)?.toDouble() ?? 0,
+      unjudgedNights = json['unjudged_nights'] as int? ?? 0;
 
   final String label;
 
@@ -1070,6 +1074,15 @@ class StatsPeriod {
   final int meteors;
   final int aurora;
   final int storms;
+
+  /// Nights without measurements whose clear hours the camera estimated from its
+  /// timelapse (SPEC §6.7). Never part of the fields above; always shown as estimated.
+  final int estimatedNights;
+  final int estimatedClearNights;
+  final double estimatedHours;
+
+  /// Nights the camera could not judge: "no data".
+  final int unjudgedNights;
 }
 
 class YearStats {

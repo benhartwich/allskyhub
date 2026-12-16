@@ -38,6 +38,7 @@ from allskyhub_protocol import (
     FrameVariant,
     Hello,
     NightDeleted,
+    NightEstimate,
     ProductKind,
     Products,
     PublicState,
@@ -75,6 +76,7 @@ from allskyhub_server.devices.images import JPEG_MAGIC, ImageStore, jpeg_size
 from allskyhub_server.devices.space_weather import KpCache
 from allskyhub_server.models import (
     Device,
+    EstimatedNight,
     EventRecord,
     Frame,
     Product,
@@ -755,6 +757,8 @@ async def _handle(
             await labels.delete_night(db, store, conn.device_id, body.night_id)
     elif isinstance(body, SkyLog):
         await _store_sky_log(maker, conn.device_id, body)
+    elif isinstance(body, NightEstimate):
+        await _store_night_estimate(maker, conn.device_id, body)
     elif isinstance(body, Ack | ErrorReply):
         registry.resolve(conn.device_id, body)
         if isinstance(body, ErrorReply):
@@ -1102,6 +1106,33 @@ async def _store_sky_log(
         )
         # The night's events may have expired: what was counted from them stays.
         await stats.refresh_night(db, device_id, log_.night_id, samples_only=True)
+        await db.commit()
+
+
+async def _store_night_estimate(
+    maker: async_sessionmaker[AsyncSession], device_id: str, estimate: NightEstimate
+) -> None:
+    """SPEC §6.3 ``night_estimate``: the camera's estimate of a past night's clear hours,
+    kept apart from what was measured (SPEC §6.7); one per night, the newest wins. A night
+    that is no date or lies in the future is dropped."""
+    try:
+        day = dt.datetime.strptime(estimate.night_id, "%Y%m%d").replace(tzinfo=dt.UTC)
+    except ValueError:
+        return
+    if day > _now():
+        return
+    values = {"clear_hours": estimate.clear_hours, "method": estimate.method}
+    async with maker() as db:
+        if not await _still_paired(db, device_id):
+            return
+        await db.execute(
+            pg_insert(EstimatedNight)
+            .values(device_id=device_id, night_id=estimate.night_id, **values)
+            .on_conflict_do_update(
+                index_elements=["device_id", "night_id"],
+                set_={**values, "updated_at": func.now()},
+            )
+        )
         await db.commit()
 
 

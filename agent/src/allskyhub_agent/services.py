@@ -16,7 +16,7 @@ from allskyhub_agent.hub.client import EventSource, HubClient, HubConfig, HubSes
 from allskyhub_agent.hub.identity import DeviceIdentity
 from allskyhub_agent.hub.pairing import PairingState
 from allskyhub_agent.hub.syncmark import SyncMark
-from allskyhub_agent.importer.backlog import Backlog
+from allskyhub_agent.importer.backlog import Backlog, EstimateQueue
 from allskyhub_agent.live import LiveState
 from allskyhub_agent.products.build import newest_products, night_products
 from allskyhub_agent.settings import AgentSettings
@@ -55,6 +55,7 @@ class HubManager:
         backlog: Backlog | None = None,
         night_events: Callable[[str], list[Event]] | None = None,
         sky_backlog: Backlog | None = None,
+        estimates: EstimateQueue | None = None,
         resend: Callable[[datetime | None], list[EventLabel | NightDeleted]] | None = None,
         on_label: Callable[[EventLabel], bool] | None = None,
         synced: SyncMark | None = None,
@@ -66,6 +67,7 @@ class HubManager:
         self._identity = identity
         self._backlog = backlog
         self._sky_backlog = sky_backlog
+        self._estimates = estimates
         self._local_access = local_access
         self._settings_schema = settings_schema
         self._pairing = pairing
@@ -103,6 +105,8 @@ class HubManager:
                 night_events=self._night_events,
                 sky_backlog=self._sky_backlog,
                 night_sky=self._store.read_sky,
+                estimates=self._estimates,
+                night_estimate=self._store.read_estimate,
                 resend=self._resend,
                 on_label=self._on_label,
                 synced=self._synced,

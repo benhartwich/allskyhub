@@ -36,16 +36,20 @@
   <rect x="64" y="700" width="460" height="230" rx="32" fill="#1c2648" opacity=".7"/>
   <rect x="556" y="700" width="460" height="230" rx="32" fill="#1c2648" opacity=".7"/>
   <text x="104" y="820" font-size="96" font-weight="700" fill="#eef1fb">{{ yr.number(r.clear_nights) }}</text>
-  <text x="104" y="885" font-size="32" fill="#a7b0cc">{{ t('klare Nächte', 'clear nights') }}</text>
+  <text x="104" y="885" font-size="32" fill="#a7b0cc">{{ t('klare Nächte', 'clear nights') }}{% if r.estimated_clear_nights %}<tspan x="104" dy="32" font-size="24">{{ t('davon', 'of them') }} {{ yr.number(r.estimated_clear_nights) }} {{ t('geschätzt', 'estimated') }}</tspan>{% endif %}</text>
   <text x="596" y="820" font-size="96" font-weight="700" fill="#eef1fb">{{ yr.number(r.clear_hours) }}</text>
-  <text x="596" y="885" font-size="32" fill="#a7b0cc">{{ t('Stunden klarer Himmel', 'hours of clear sky') }}</text>
+  <text x="596" y="885" font-size="32" fill="#a7b0cc">{{ t('Stunden klarer Himmel', 'hours of clear sky') }}{% if r.estimated_hours %}<tspan x="596" dy="32" font-size="24">{{ t('davon', 'of them') }} {{ yr.number(r.estimated_hours) }} {{ t('geschätzt', 'estimated') }}</tspan>{% endif %}</text>
   {% for b in r.bars %}
   {% set x = 64 + loop.index0 * 81.1 %}
   <rect x="{{ '%.1f' | format(x) }}" y="1040" width="60" height="520" rx="10" fill="#1c2648" opacity=".55"/>
-  {% if b.height > 0 %}<rect x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(1560 - [b.height, 12] | max) }}" width="60" height="{{ '%.1f' | format([b.height, 12] | max) }}" rx="10" fill="{{ '#4fe3b0' if b.label == r.clearest else 'url(#yr-bar' ~ i ~ ')' }}"/>{% endif %}
+  {% set fill = '#4fe3b0' if b.label == r.clearest else 'url(#yr-bar' ~ i ~ ')' %}
+  {% if b.height > 0 %}{% set h = [b.height, 12] | max %}{% set est = r.estimated_hours and b.height - b.measured > 0.5 %}
+  <rect x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(1560 - h) }}" width="60" height="{{ '%.1f' | format(h) }}" rx="10" fill="{{ fill }}"{% if est %} fill-opacity=".3" stroke="{{ '#4fe3b0' if b.label == r.clearest else '#b48cff' }}" stroke-width="2" stroke-dasharray="8 6"{% endif %}/>
+  {% if est and b.measured > 0.5 %}<rect x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(1560 - [b.measured, 12] | max) }}" width="60" height="{{ '%.1f' | format([b.measured, 12] | max) }}" rx="10" fill="{{ fill }}"/>{% endif %}{% endif %}
   <text x="{{ '%.1f' | format(x + 30) }}" y="1610" font-size="24" text-anchor="middle" fill="#a7b0cc">{{ b.label }}</text>
   {% endfor %}
   {% if r.clearest %}<text x="64" y="1690" font-size="38" fill="#eef1fb">{{ t('Klarster Monat:', 'Clearest month:') }} <tspan fill="#4fe3b0" font-weight="600">{{ r.clearest }}</tspan></text>{% endif %}
+  {% if r.estimated_hours %}<text x="64" y="1748" font-size="26" fill="#a7b0cc">{{ t('Gestrichelt: geschätzt aus den Sternen im Zeitraffer', 'Dashed: estimated from the stars in the timelapse') }}</text>{% endif %}
 
   {% elif kind == 'sky' %}
   <text x="64" y="250" font-size="32" font-weight="600" letter-spacing="6" fill="#4fe3b0">{{ t('DUNKELSTER HIMMEL', 'DARKEST SKY') }}</text>

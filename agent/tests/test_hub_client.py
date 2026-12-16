@@ -1030,3 +1030,78 @@ def test_sync_mark_survives_and_ignores_garbage(tmp_path: Path) -> None:
     fresh = SyncMark(tmp_path / "new")
     fresh.start(at)
     assert fresh.get() == at - timedelta(days=1) - MARGIN
+
+
+def test_estimated_nights_reach_the_hub_once(tmp_path: Path) -> None:
+    """SPEC §5.1, §6.7 "Estimated nights": a past night's `estimate.json` goes to the hub
+    once, again when the file changed; a night that cannot be judged goes as null."""
+    import os
+
+    from allskyhub_agent.importer.backlog import EstimateQueue
+    from allskyhub_protocol import NightEstimate
+
+    store, running, _ = _store_with_frame(tmp_path)
+    clear, unjudged, broken = "20260301", "20260302", "20260303"
+    for night, text in (
+        (clear, '{"clear_hours": 5.5, "method": "stars-1"}'),
+        (unjudged, '{"clear_hours": null, "method": "stars-1"}'),
+        (broken, '{"clear_hours": 99, "method": "stars-1"}'),
+        (running, '{"clear_hours": 1.0, "method": "stars-1"}'),
+    ):
+        store.night_dir(night).mkdir(parents=True, exist_ok=True)
+        (store.night_dir(night) / "estimate.json").write_text(text)
+    assert store.read_estimate(clear) == NightEstimate(
+        night_id=clear, clear_hours=5.5, method="stars-1"
+    )
+    assert store.read_estimate(broken) is None
+    assert set(store.estimates(TS)) == {clear, unjudged, broken}  # never the running night
+    clock = [0.0]
+
+    def queue() -> EstimateQueue:
+        return EstimateQueue(
+            tmp_path / "hub_estimates_sent.json", lambda: store.estimates(TS),
+            rescan_s=600, monotonic=lambda: clock[0],
+        )  # fmt: skip
+
+    identity = DeviceIdentity.load_or_create(tmp_path / "device.key")
+
+    async def scenario(hub: FakeHub, estimates: EstimateQueue) -> None:
+        async with serve(hub.ws_handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            cfg = HubConfig(hub_url=f"http://127.0.0.1:{port}", backlog_interval_s=0.01)
+            pairing = PairingState(identity.device_id, cfg.hub_url, "sim", "0.1.0")
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(hub.handle), base_url=cfg.hub_url
+            ) as http:
+                session = HubSession(
+                    cfg, identity, pairing, store, LiveState(), "sim", "0.1.0", lambda: None,
+                    http, estimates=estimates, night_estimate=store.read_estimate,
+                )  # fmt: skip
+                stop = asyncio.Event()
+                task = asyncio.create_task(session.run(stop))
+                for _ in range(200):
+                    if estimates.next() is None:
+                        break
+                    await asyncio.sleep(0.05)
+                stop.set()
+                await asyncio.wait_for(task, 10)
+
+    def sent(hub: FakeHub) -> list[tuple[str, float | None]]:
+        bodies = [e.body for e in hub.received]
+        return [(b.night_id, b.clear_hours) for b in bodies if isinstance(b, NightEstimate)]
+
+    first = FakeHub(register_unpaired=0)
+    asyncio.run(scenario(first, queue()))
+    assert sent(first) == [(clear, 5.5), (unjudged, None)]  # the unreadable one is left out
+
+    # After a restart nothing goes again; a rewritten file does, once the queue looks again.
+    again = queue()
+    assert again.next() is None
+    path = store.night_dir(clear) / "estimate.json"
+    path.write_text('{"clear_hours": 6.25, "method": "stars-2"}')
+    os.utime(path, ns=(1, 1))
+    assert again.next() is None  # not before the next scan
+    clock[0] = 601.0
+    second = FakeHub(register_unpaired=0)
+    asyncio.run(scenario(second, again))
+    assert sent(second) == [(clear, 6.25)]

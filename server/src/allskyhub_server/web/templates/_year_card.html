@@ -17,7 +17,7 @@
   <rect width="1080" height="1920" fill="url(#yr-glow{{ i }})"/>
   {% for x, y, s in stars %}<circle cx="{{ x }}" cy="{{ y }}" r="{{ s }}" fill="#eef1fb" opacity=".55"/>{% endfor %}
   {% set w = (952 - 12 * (n - 1)) / n %}
-  {% for k in range(n) %}<rect x="{{ '%.1f' | format(64 + k * (w + 12)) }}" y="64" width="{{ '%.1f' | format(w) }}" height="8" rx="4" fill="#eef1fb" opacity="{{ '.95' if k < i else '.2' }}"/>{% endfor %}
+  <g data-yr-bar="">{% for k in range(n) %}<rect x="{{ '%.1f' | format(64 + k * (w + 12)) }}" y="64" width="{{ '%.1f' | format(w) }}" height="8" rx="4" fill="#eef1fb" opacity="{{ '.95' if k < i else '.2' }}"/>{% endfor %}</g>
   <text x="64" y="150" font-size="30" font-weight="600" letter-spacing="8" fill="#7aa2f7">ALLSKYHUB</text>
   <text x="1016" y="150" font-size="30" text-anchor="end" fill="#a7b0cc">{{ r.name | truncate(26, true, '…') }}</text>
 

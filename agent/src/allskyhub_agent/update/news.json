@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.18",
+    "de": [
+      "Import sicherer: Das tägliche Aufräumen löscht keine Nächte mehr, die ein Import gerade übernommen hat, auch ohne Neustart."
+    ],
+    "en": [
+      "Safer import: the daily cleanup no longer deletes nights an import has just taken over, even without a restart."
+    ]
+  },
+  {
     "version": "0.1.17",
     "de": [
       "Importierte Nächte mit Messwerten: Himmelshelligkeit, Bewölkung und Sternzahl aus dem alten Archiv gehen einmalig an den Hub. So zählen diese Nächte in der Statistik und im Jahresrückblick mit.",

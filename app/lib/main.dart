@@ -17,6 +17,7 @@ import 'screens/explore_screen.dart';
 import 'screens/join_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/sky_screen.dart';
+import 'year_review.dart';
 
 void main() {
   runApp(
@@ -39,6 +40,7 @@ class AllskyApp extends StatefulWidget {
     this.reminders,
     this.nightStore,
     this.nightPlace,
+    this.openLink = openInAppBrowser,
   });
 
   final SessionStore store;
@@ -52,6 +54,9 @@ class AllskyApp extends StatefulWidget {
   /// The red light (draft 3): its setting and where "automatisch" looks at the sun.
   final NightStore? nightStore;
   final NightPlace? nightPlace;
+
+  /// Opens the year in review from its notification; tests look at the address.
+  final OpenLink openLink;
 
   @override
   State<AllskyApp> createState() => _AllskyAppState();
@@ -101,8 +106,28 @@ class _AllskyAppState extends State<AllskyApp> {
       _loading = false;
     });
     // Keep this phone's push token fresh if permission was given before (never asks).
+    pushService.onOpened = _pushOpened;
     final client = _client;
     if (client != null) unawaited(pushService.register(client, ask: false));
+  }
+
+  /// A tapped notification. "Dein Allsky-Jahr ist da" opens the review; every other one
+  /// only brings the app to the front, as before.
+  Future<void> _pushOpened(Map<String, dynamic> data) async {
+    final client = _client;
+    final review = reviewOfPush(data);
+    if (client == null || review == null) return;
+    try {
+      await openYearReview(
+        client,
+        review.cameraId,
+        review.year,
+        open: widget.openLink,
+      );
+    } on Exception {
+      // Offline, or the camera is no longer this account's: the app is open, the
+      // review is one tap away on the camera's page.
+    }
   }
 
   Future<void> _signedIn(HubClient client) async {

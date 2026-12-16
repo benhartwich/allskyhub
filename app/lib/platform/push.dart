@@ -3,6 +3,7 @@
 // app registers with them at runtime and tells the hub its token (POST /push/tokens).
 // Nothing happens until the hub has push and the person switches a notification on.
 
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -18,10 +19,32 @@ abstract class PushService {
 
   /// On sign-out: the phone stops receiving this account's notifications.
   Future<void> unregister(HubClient client);
+
+  /// Called with a notification's data when the person taps it (also the one that
+  /// started the app). One handler, set before [register].
+  set onOpened(void Function(Map<String, dynamic> data)? handler);
 }
 
 class FirebasePush implements PushService {
   String? _token;
+  void Function(Map<String, dynamic> data)? _onOpened;
+  var _listening = false;
+
+  @override
+  set onOpened(void Function(Map<String, dynamic> data)? handler) =>
+      _onOpened = handler;
+
+  /// Taps on notifications, once Firebase runs: later ones and the one the app was
+  /// started with.
+  Future<void> _listen(FirebaseMessaging messaging) async {
+    if (_listening) return;
+    _listening = true;
+    FirebaseMessaging.onMessageOpenedApp.listen(
+      (message) => _onOpened?.call(message.data),
+    );
+    final first = await messaging.getInitialMessage();
+    if (first != null) _onOpened?.call(first.data);
+  }
 
   Future<FirebaseMessaging?> _messaging(HubClient client) async {
     final config = await client.pushConfig();
@@ -49,6 +72,7 @@ class FirebasePush implements PushService {
     try {
       final messaging = await _messaging(client);
       if (messaging == null) return false;
+      unawaited(_listen(messaging).catchError((Object _) {}));
       var settings = await messaging.getNotificationSettings();
       if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
         if (!ask) return false;
@@ -98,6 +122,13 @@ class FirebasePush implements PushService {
 /// For tests and platforms without push.
 class NoPush implements PushService {
   int registered = 0;
+
+  /// Tests tap a notification by calling this.
+  void Function(Map<String, dynamic> data)? opened;
+
+  @override
+  set onOpened(void Function(Map<String, dynamic> data)? handler) =>
+      opened = handler;
 
   @override
   Future<bool> register(HubClient client, {bool ask = true}) async {

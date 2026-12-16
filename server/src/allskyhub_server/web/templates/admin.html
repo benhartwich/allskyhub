@@ -84,6 +84,12 @@
     <button type="submit" class="secondary small">{{ t('Testmail an mich', 'Test mail to me') }}</button>
   </form>
   {% endif %}
+  {% if push_on %}
+  <form method="post" action="/admin/push-test" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary small">{{ t('Rückblick-Mitteilung an mich', 'Year-in-review notification to me') }}</button>
+  </form>
+  {% endif %}
 </section>
 <section class="card stack" id="sicherheit">
   <h2>{{ t('Sicherheitswarnung', 'Security notice') }}</h2>

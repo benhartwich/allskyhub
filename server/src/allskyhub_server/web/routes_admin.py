@@ -420,6 +420,38 @@ async def mail_test(
     return await page(request, db, session, notice=notice)
 
 
+@router.post("/admin/push-test")
+async def push_test(
+    request: Request, db: DbSession, session: CurrentSession, settings: SettingsDep
+) -> Response:
+    """The push of the year in review to the admin's own phones, to try the tap on it in
+    the app: the real one goes out once a year."""
+    admin_only(session, settings)
+    notifier: Notifier = request.app.state.notifier
+    if not notifier.enabled:
+        error = tr("Push ist nicht eingerichtet.", "Push is not set up.")
+        return await page(request, db, session, 400, error=error)
+    phones = await notifier.year_review_test(session.user.id)
+    if phones is None:
+        error = tr(
+            "Dein Konto hat keine Kamera mit einem Jahresrückblick.",
+            "Your account has no camera with a year in review.",
+        )
+        return await page(request, db, session, 400, error=error)
+    if not phones:
+        error = tr(
+            "Für dein Konto ist kein Handy angemeldet: in der App anmelden und Mitteilungen "
+            "erlauben.",
+            "No phone is registered for your account: sign in to the app and allow notifications.",
+        )
+        return await page(request, db, session, 400, error=error)
+    notice = tr(
+        f"Die Rückblick-Mitteilung ist an {phones} Handy(s) deines Kontos raus.",
+        f"The year-in-review notification went to {phones} phone(s) of your account.",
+    )
+    return await page(request, db, session, notice=notice)
+
+
 @router.post("/admin/security")
 async def security_notice(
     request: Request,

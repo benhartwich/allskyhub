@@ -8,7 +8,7 @@ import uuid
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_server.auth import handoff
@@ -21,6 +21,7 @@ from allskyhub_server.models import (
     MeteorPair,
     NightStat,
     Product,
+    PushToken,
     SkySample,
     User,
     WebHandoff,
@@ -31,8 +32,10 @@ from allskyhub_server.settings import Settings
 from allskyhub_server.web import templating
 from allskyhub_server.web.templating import UI_ZONE
 from tests.fake_device import FakeDevice
-from tests.helpers import make_account
+from tests.helpers import app_state, csrf_from, make_account
+from tests.test_admin import FakeGitHub
 from tests.test_app_manage import _camera  # pyright: ignore[reportPrivateUsage]
+from tests.test_push import FakeSender
 from tests.ws_helpers import paired_token
 
 YEAR = 2031  # for the announcement test
@@ -315,6 +318,85 @@ async def test_review_announced_once_on_15_december(
         notice = await db.get(YearReviewNotice, YEAR)
     assert notice is not None
     assert (notice.year, notice.recipients) == (YEAR, 1)
+
+
+async def test_admin_sends_the_push_to_their_own_phones(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    new_client: httpx.AsyncClient,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The admin page sends the push of the year in review once more, to try the tap on it
+    in the app: to the admin's phones alone, without e-mail, and the yearly one still goes."""
+    year = year_review.shown_year(dt.datetime.now(UI_ZONE).date())
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    other = FakeDevice()  # somebody else's camera and phone: not touched
+    await paired_token(new_client, other)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        owner = await db.get(User, (await db.get_one(Device, dev.device_id)).owner_id)
+        stranger = (await db.get_one(Device, other.device_id)).owner_id
+        assert owner is not None
+        await db.execute(update(User).where(User.id == owner.id).values(notify_by_mail=True))
+        db.add(PushToken(user_id=stranger, token="phone-other", platform="ios"))  # noqa: S106
+        for device in (dev, other):
+            for k in range(3):
+                db.add(NightStat(device_id=device.device_id, night_id=f"{year}06{10 + k}",
+                                 clear_hours=2.0, meteors=1, showers={}, aurora=0,
+                                 storms=0))  # fmt: skip
+        await db.commit()
+    monkeypatch.setitem(app_state(app), "github", FakeGitHub())
+    sender = FakeSender()
+    notifier: Notifier = app.state.notifier
+    monkeypatch.setattr(notifier, "_sender", None)
+    mailer: MemoryMailer = app.state.mailer
+    mails = len(mailer.sent)
+    async with maker() as db:
+        yearly = await db.get(YearReviewNotice, year)
+        before = yearly and yearly.sent_at
+
+    # Not an admin: as if the route did not exist.
+    csrf = csrf_from((await client.get("/account")).text)
+    r = await client.post("/admin/push-test", data={"csrf_token": csrf})
+    assert r.status_code == 404
+    monkeypatch.setattr(settings, "admin_emails", owner.email)
+    assert "/admin/push-test" not in (await client.get("/admin")).text  # push is off
+
+    notifier.set_sender(sender)
+    assert "/admin/push-test" in (await client.get("/admin")).text
+
+    async def post() -> httpx.Response:
+        return await client.post(
+            "/admin/push-test", data={"csrf_token": csrf}, follow_redirects=True
+        )
+
+    r = await post()
+    assert "kein Handy angemeldet" in r.text
+    async with maker() as db:
+        db.add(PushToken(user_id=owner.id, token="phone-own", platform="android"))  # noqa: S106
+        await db.commit()
+    r = await post()
+    assert "an 1 Handy(s)" in r.text
+    ((tokens, message),) = sender.sent[-1:]
+    assert tokens == ["phone-own"]
+    assert message.title == f"Dein Allsky-Jahr {year} ist da"
+    assert message.data["kind"] == "year_review"
+    assert message.data["path"] == f"/cameras/{dev.device_id}/jahr/{year}"
+    assert len(mailer.sent) == mails
+    async with maker() as db:
+        after = await db.get(YearReviewNotice, year)
+    assert (after and after.sent_at) == before  # the yearly one is not touched
+
+    # Without a camera that has a review there is nothing to open.
+    async with maker() as db:
+        await db.execute(delete(NightStat).where(NightStat.device_id == dev.device_id))
+        await db.commit()
+    sent = len(sender.sent)
+    r = await post()
+    assert "keine Kamera mit einem Jahresrückblick" in r.text
+    assert len(sender.sent) == sent
 
 
 async def test_admins_preview_the_running_year(

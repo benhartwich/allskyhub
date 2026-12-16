@@ -15,13 +15,13 @@
   {% endif %}
 </div>
 {% set tot = stats.total %}
-{% if tot.nights == 0 %}
+{% if tot.nights == 0 and not stats.has_estimates %}
 <div class="card empty"><h2>{{ t('Noch keine Nächte', 'No nights yet') }}</h2><p class="muted">{{ t('Die Statistik wächst mit jeder Nacht. Die Werte einer Nacht kommen am Morgen danach dazu.', 'The statistics grow with every night. A night is added the morning after.') }}</p></div>
 {% else %}
 <div class="stat-tiles">
   <div class="card"><small>{{ t('Nächte mit Daten', 'Nights with data') }}</small><strong>{{ tot.nights }}</strong></div>
-  <div class="card"><small>{{ t('Klare Nächte', 'Clear nights') }}</small><strong>{{ tot.clear_nights }}</strong><span class="muted">{{ t('mind. 2 h klar', 'at least 2 h clear') }}</span></div>
-  <div class="card"><small>{{ t('Klare Stunden', 'Clear hours') }}</small><strong>{{ '%.0f' | format(tot.clear_hours) }}</strong></div>
+  <div class="card"><small>{{ t('Klare Nächte', 'Clear nights') }}</small><strong>{{ tot.clear_nights }}</strong><span class="muted">{{ t('mind. 2 h klar', 'at least 2 h clear') }}{% if tot.estimated_clear_nights %} · + {{ tot.estimated_clear_nights }} {{ t('geschätzt', 'estimated') }}{% endif %}</span></div>
+  <div class="card"><small>{{ t('Klare Stunden', 'Clear hours') }}</small><strong>{{ '%.0f' | format(tot.clear_hours) }}</strong>{% if tot.estimated_nights %}<span class="muted">+ {{ '%.0f' | format(tot.estimated_hours) }} {{ t('geschätzt', 'estimated') }}</span>{% endif %}</div>
   <div class="card"><small>{{ t('Dunkelster Himmel', 'Darkest sky') }}</small><strong>{{ '%.2f' | format(tot.best_sqm) | replace('.', '.' if en else ',') if tot.best_sqm is not none else '–' }}</strong><span class="muted">mag/⁠″²</span></div>
   <div class="card"><small>{{ t('Meteore', 'Meteors') }}</small><strong>{{ tot.meteors }}</strong></div>
   <div class="card"><small>{{ t('Polarlicht · Gewitter', 'Aurora · thunderstorms') }}</small><strong>{{ tot.aurora }} · {{ tot.storms }}</strong></div>
@@ -31,20 +31,21 @@
   <h2>{{ t('Klare Stunden pro Monat', 'Clear hours per month') }}</h2>
   <ol class="month-bars" aria-label="{{ t('Klare Stunden pro Monat', 'Clear hours per month') }}">
     {% for m in stats.months %}
-    {% set level = ((m.clear_hours / stats.max_clear_hours) * 10) | round | int %}
-    <li class="h{{ level }}" title="{{ m.label }}: {{ '%.0f' | format(m.clear_hours) }} {{ t('h klar in', 'h clear in') }} {{ m.clear_nights }} {{ t('klaren Nächten', 'clear nights') }}"><span class="bar"></span><small>{{ m.label }}</small></li>
+    {% set level = (((m.clear_hours + m.estimated_hours) / stats.max_clear_hours) * 10) | round | int %}
+    <li class="h{{ level }}{{ ' estimated' if m.estimated_hours > m.clear_hours }}" title="{{ m.label }}: {{ '%.0f' | format(m.clear_hours) }} {{ t('h klar in', 'h clear in') }} {{ m.clear_nights }} {{ t('klaren Nächten', 'clear nights') }}{% if m.estimated_nights %}, {{ t('dazu', 'plus') }} {{ '%.0f' | format(m.estimated_hours) }} {{ t('h geschätzt in', 'h estimated in') }} {{ m.estimated_nights }} {{ t('Nächten ohne Messwerte', 'nights without measurements') }}{% endif %}"><span class="bar"></span><small>{{ m.label }}</small></li>
     {% endfor %}
   </ol>
+  {% if stats.has_estimates %}<p class="muted small">{{ t('Gestreifte Balken: überwiegend geschätzt. Für Nächte ohne Messwerte schätzt die Kamera die klaren Stunden aus den Sternen im Zeitraffer.', 'Striped bars: mostly estimated. For nights without measurements the camera estimates the clear hours from the stars in the timelapse.') }}</p>{% endif %}
 </section>
 
 <section class="card">
   <h2>{{ t('Monate', 'Months') }}</h2>
   <div class="table-scroll">
   <table class="stats">
-    <thead><tr><th>{{ t('Monat', 'Month') }}</th><th>{{ t('Nächte', 'Nights') }}</th><th>{{ t('klar', 'clear') }}</th><th>{{ t('Stunden klar', 'Hours clear') }}</th><th>{{ t('bester SQM', 'best SQM') }}</th>{% if stats.has_hfr %}<th title="{{ t('Median der Sterngröße in klaren Nächten, kleiner ist schärfer', 'Median star size on clear nights, smaller is sharper') }}">{{ t('Sternschärfe', 'Star sharpness') }}</th>{% endif %}<th>{{ t('Meteore', 'Meteors') }}</th><th>{{ t('Polarlicht', 'Aurora') }}</th><th>{{ t('Gewitter', 'Thunderstorms') }}</th></tr></thead>
+    <thead><tr><th>{{ t('Monat', 'Month') }}</th><th>{{ t('Nächte', 'Nights') }}</th><th>{{ t('klar', 'clear') }}</th><th>{{ t('Stunden klar', 'Hours clear') }}</th>{% if stats.has_estimates %}<th title="{{ t('Nächte ohne Messwerte: klare Stunden aus den Sternen im Zeitraffer geschätzt', 'Nights without measurements: clear hours estimated from the stars in the timelapse') }}">{{ t('Stunden klar, geschätzt', 'Hours clear, estimated') }}</th>{% endif %}<th>{{ t('bester SQM', 'best SQM') }}</th>{% if stats.has_hfr %}<th title="{{ t('Median der Sterngröße in klaren Nächten, kleiner ist schärfer', 'Median star size on clear nights, smaller is sharper') }}">{{ t('Sternschärfe', 'Star sharpness') }}</th>{% endif %}<th>{{ t('Meteore', 'Meteors') }}</th><th>{{ t('Polarlicht', 'Aurora') }}</th><th>{{ t('Gewitter', 'Thunderstorms') }}</th></tr></thead>
     <tbody>
-      {% for m in stats.months if m.nights %}
-      <tr><td>{{ m.label }}</td><td>{{ m.nights }}</td><td>{{ m.clear_nights }}</td><td>{{ '%.1f' | format(m.clear_hours) | replace('.', '.' if en else ',') }}</td><td>{{ '%.2f' | format(m.best_sqm) | replace('.', '.' if en else ',') if m.best_sqm is not none else '–' }}</td>{% if stats.has_hfr %}<td>{{ ('%.1f px' | format(m.hfr)) | replace('.', '.' if en else ',') if m.hfr is not none else '–' }}</td>{% endif %}<td>{{ m.meteors }}</td><td>{{ m.aurora }}</td><td>{{ m.storms }}</td></tr>
+      {% for m in stats.months if m.nights or m.estimated_nights or m.unjudged_nights %}
+      <tr><td>{{ m.label }}</td><td>{{ m.nights }}</td><td>{{ m.clear_nights if m.nights else '–' }}</td><td>{{ '%.1f' | format(m.clear_hours) | replace('.', '.' if en else ',') if m.nights else '–' }}</td>{% if stats.has_estimates %}<td>{% if m.estimated_nights %}{{ '%.1f' | format(m.estimated_hours) | replace('.', '.' if en else ',') }} <span class="muted small">({{ m.estimated_nights }} {{ t('Nächte', 'nights') }})</span>{% elif m.unjudged_nights %}{{ t('keine Angabe', 'no data') }}{% else %}–{% endif %}</td>{% endif %}<td>{{ '%.2f' | format(m.best_sqm) | replace('.', '.' if en else ',') if m.best_sqm is not none else '–' }}</td>{% if stats.has_hfr %}<td>{{ ('%.1f px' | format(m.hfr)) | replace('.', '.' if en else ',') if m.hfr is not none else '–' }}</td>{% endif %}<td>{{ m.meteors }}</td><td>{{ m.aurora }}</td><td>{{ m.storms }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

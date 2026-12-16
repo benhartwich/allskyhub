@@ -666,3 +666,21 @@ def test_sky_log() -> None:
                       transparency=0.123)  # fmt: skip
     big = SkyLog(night_id="20260901", samples=[full] * MAX_SKY_LOG_SAMPLES)
     assert len(Envelope.wrap(big, ts=at).model_dump_json()) < 256_000
+
+
+def test_night_estimate() -> None:
+    """SPEC §6.3 night_estimate: estimated clear hours of a past night, or null."""
+    from allskyhub_protocol import NightEstimate
+
+    at = datetime(2026, 9, 1, 21, 0, tzinfo=UTC)
+    estimate = NightEstimate(night_id="20260301", clear_hours=5.5, method="stars-1")
+    env = parse_envelope(Envelope.wrap(estimate, ts=at).model_dump_json())
+    assert env.type == "night_estimate"
+    assert env.body == estimate
+    assert NightEstimate(night_id="20260301", method="stars-1").clear_hours is None
+    for bad in (-0.1, 24.1):
+        with pytest.raises(ValidationError):
+            NightEstimate(night_id="20260301", clear_hours=bad, method="stars-1")
+    for method in ("", "Stars 1", "x" * 33):
+        with pytest.raises(ValidationError):
+            NightEstimate(night_id="20260301", clear_hours=1.0, method=method)

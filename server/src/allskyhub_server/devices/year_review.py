@@ -61,8 +61,9 @@ def linked_year(today: dt.date) -> int | None:
 @dataclass(frozen=True)
 class Bar:
     label: str
-    hours: float
+    hours: float  # measured and estimated
     height: float  # px on the card
+    measured: float = 0.0  # px of it from measurements; the rest is estimated (SPEC §6.7)
 
 
 @dataclass(frozen=True)
@@ -76,8 +77,8 @@ class Review:
     year: int
     name: str
     nights: int
-    clear_nights: int
-    clear_hours: float
+    clear_nights: int  # measured and estimated
+    clear_hours: float  # measured and estimated
     bars: list[Bar]
     clearest: str | None  # month label
     best_sqm: float | None
@@ -91,6 +92,9 @@ class Review:
     aurora_nights: int = 0
     storm_nights: int = 0
     cover: Picture | None = None
+    # SPEC §6.7 "Estimated nights": what of the sums above is estimated; the card says so.
+    estimated_clear_nights: int = 0
+    estimated_hours: float = 0.0
     cameras: int = 0  # cameras in the network with nights this year
     meteor_share: float | None = None  # this camera's part of the network's meteors, 0..1
 
@@ -157,12 +161,15 @@ async def build(
             )
         )
     )
-    tallest = max((m.clear_hours for m in s.months), default=0.0)
-    bars = [
-        Bar(m.label, m.clear_hours, 520.0 * m.clear_hours / tallest if tallest else 0.0)
-        for m in s.months
-    ]
-    clearest = max(s.months, key=lambda m: m.clear_hours).label if tallest else None
+
+    # Measured and estimated hours share a bar; the estimated part is drawn differently.
+    def hours(m: stats.Period) -> float:
+        return m.clear_hours + m.estimated_hours
+
+    tallest = max((hours(m) for m in s.months), default=0.0)
+    scale = 520.0 / tallest if tallest else 0.0
+    bars = [Bar(m.label, hours(m), scale * hours(m), scale * m.clear_hours) for m in s.months]
+    clearest = max(s.months, key=hours).label if tallest else None
     best = max(
         (n for n in rows if n.best_sqm is not None),
         key=lambda n: n.best_sqm or 0.0,
@@ -174,8 +181,10 @@ async def build(
         year=year,
         name=device.name or "Allsky",
         nights=nights,
-        clear_nights=total.clear_nights,
-        clear_hours=total.clear_hours,
+        clear_nights=total.clear_nights + total.estimated_clear_nights,
+        clear_hours=total.clear_hours + total.estimated_hours,
+        estimated_clear_nights=total.estimated_clear_nights,
+        estimated_hours=total.estimated_hours,
         bars=bars,
         clearest=clearest,
         best_sqm=best.best_sqm if best else None,

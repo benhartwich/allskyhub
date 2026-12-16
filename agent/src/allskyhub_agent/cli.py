@@ -65,7 +65,13 @@ from allskyhub_agent.hub.public import PublicPage
 from allskyhub_agent.hub.syncmark import SYNC_MARK_NAME, SyncMark
 from allskyhub_agent.importer import privileges
 from allskyhub_agent.importer.allsky import AllskyImporter, AllskySettings
-from allskyhub_agent.importer.backlog import BACKLOG_NAME, Backlog, queue_sky_logs
+from allskyhub_agent.importer.backlog import (
+    BACKLOG_NAME,
+    ESTIMATES_SENT_NAME,
+    Backlog,
+    EstimateQueue,
+    queue_sky_logs,
+)
 from allskyhub_agent.importer.common import ImportReport
 from allskyhub_agent.importer.indi_allsky import DEFAULT_DB as INDI_DB
 from allskyhub_agent.importer.indi_allsky import IndiAllskyImporter, IndiAllskySettings
@@ -924,6 +930,10 @@ def main(argv: list[str] | None = None) -> int:
             night_events=event_store.night_events,
             # SPEC §6.7: once, the sky logs of the nights before the hub got them this way.
             sky_backlog=queue_sky_logs(args.data, store.sky_nights(datetime.now(UTC))),
+            estimates=EstimateQueue(
+                Path(args.data) / ESTIMATES_SENT_NAME,
+                lambda: store.estimates(datetime.now(UTC)),
+            ),
             resend=lambda since: [
                 *labels.all(since),
                 *LocalArchive(store).deleted_nights(datetime.now(UTC)),

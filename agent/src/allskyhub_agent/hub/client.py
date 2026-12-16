@@ -29,7 +29,7 @@ from allskyhub_agent.hub.backoff import Backoff
 from allskyhub_agent.hub.identity import DeviceIdentity
 from allskyhub_agent.hub.pairing import PairingState
 from allskyhub_agent.hub.syncmark import SyncMark
-from allskyhub_agent.importer.backlog import Backlog
+from allskyhub_agent.importer.backlog import Backlog, EstimateQueue
 from allskyhub_agent.live import LiveState
 from allskyhub_agent.products.build import product_path
 from allskyhub_agent.runner import FOCUS_FRAME_NAME
@@ -55,6 +55,7 @@ from allskyhub_protocol import (
     HubKey,
     LocalAccessArgs,
     NightDeleted,
+    NightEstimate,
     Products,
     Purpose,
     RegisterRequest,
@@ -225,6 +226,8 @@ class HubSession:
         night_events: Callable[[str], list[Event]] | None = None,
         sky_backlog: Backlog | None = None,
         night_sky: Callable[[str], list[SkyMetrics]] | None = None,
+        estimates: EstimateQueue | None = None,
+        night_estimate: Callable[[str], NightEstimate | None] | None = None,
         resend: Callable[[datetime | None], list[EventLabel | NightDeleted]] | None = None,
         on_label: Callable[[EventLabel], bool] | None = None,
         synced: SyncMark | None = None,
@@ -243,6 +246,8 @@ class HubSession:
         self._night_events = night_events
         self._sky_backlog = sky_backlog
         self._night_sky = night_sky
+        self._estimates = estimates
+        self._night_estimate = night_estimate
         self._settings_schema = settings_schema
         self._local_access = local_access
         self._id = identity
@@ -453,7 +458,8 @@ class HubSession:
         | EventLabel
         | NightDeleted
         | Aircraft
-        | SkyLog,
+        | SkyLog
+        | NightEstimate,
     ) -> None:
         await ws.send(Envelope.wrap(body, ts=_now()).model_dump_json())
 
@@ -465,7 +471,8 @@ class HubSession:
         next_backlog = 0.0
         while True:
             now = self._monotonic()
-            if (self._backlog or self._sky_backlog) is not None and now >= next_backlog:
+            old_nights = (self._backlog, self._sky_backlog, self._estimates)
+            if any(q is not None for q in old_nights) and now >= next_backlog:
                 next_backlog = now + self._cfg.backlog_interval_s
                 await self._announce_old_night(ws)
             products, self._products = self._products, None
@@ -491,7 +498,8 @@ class HubSession:
     async def _announce_old_night(self, ws: WebSocketLike) -> None:
         """SPEC §6.7: one imported night per call, its products, events and sky log; the
         hub asks for the files it wants. Kept across reconnects until every night is
-        through. After those, the nights whose sky log alone is still to go."""
+        through. After those, the nights whose sky log alone is still to go, then the
+        estimated nights."""
         night = await asyncio.to_thread(self._backlog.next) if self._backlog else None
         if self._backlog is not None and night is not None:
             if self._night_products is not None:
@@ -504,12 +512,21 @@ class HubSession:
             await self._send_sky_log(ws, night)
             await asyncio.to_thread(self._backlog.done, night)
             return
-        if self._sky_backlog is None:
+        if self._sky_backlog is not None:
+            night = await asyncio.to_thread(self._sky_backlog.next)
+            if night is not None:
+                await self._send_sky_log(ws, night)
+                await asyncio.to_thread(self._sky_backlog.done, night)
+                return
+        if self._estimates is None or self._night_estimate is None:
             return
-        night = await asyncio.to_thread(self._sky_backlog.next)
+        # SPEC §6.7 "Estimated nights": last, one night per call like the others.
+        night = await asyncio.to_thread(self._estimates.next)
         if night is not None:
-            await self._send_sky_log(ws, night)
-            await asyncio.to_thread(self._sky_backlog.done, night)
+            estimate = await asyncio.to_thread(self._night_estimate, night)
+            if estimate is not None:
+                await self._send(ws, estimate)
+            await asyncio.to_thread(self._estimates.done, night)
 
     async def _send_sky_log(self, ws: WebSocketLike, night: str) -> None:
         """SPEC §6.7: the night's sky measurements, in messages the hub can read."""

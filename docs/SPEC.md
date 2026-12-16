@@ -370,6 +370,11 @@ the hub's gallery read it instead of decoding every image. A missing or damaged 
 skipped. Next to it, `sky.jsonl` keeps the `sky` measurement (§6.3) of every frame that
 has a cloud cover or sky brightness, for the local charts (§7).
 
+**Estimated clear hours.** A night without sky measurements can have an `estimate.json`
+next to its products: `{"clear_hours": 5.5, "method": "stars-1"}`. `clear_hours` is null
+when the night cannot be judged (snow on the dome, poor video, unreadable times). A night
+with a cloud cover in its `sky.jsonl` never gets one.
+
 ### 5.2 Night products
 
 At dawn, when the mode switches from night to day, the agent builds the night's products from
@@ -753,6 +758,10 @@ base64url-encoded without padding.
   works out the night's numbers from the measurements again; what a night already has
   counted from its events stays (they may have expired on the hub since). A hub that does
   not know the message ignores it.
+- `night_estimate` `{night_id, clear_hours, method}`: clear hours of a past night estimated
+  from its timelapse (§5.1), `clear_hours` 0 to 24 or null (cannot be judged), `method` a
+  short name of the procedure and its version. The hub stores it apart from measured
+  values, one per night, the newest wins. A hub that does not know the message ignores it.
 - `products`: the night and day products (§5.2) of one night id, `{night_id, products: [{kind,
   name, content_type, size, thumbnail, duration_s}]}` (`size` in bytes; `duration_s`
   only for the two timelapses, else null) with `kind` `keogram`, `startrails`,
@@ -1066,6 +1075,15 @@ them: nights imported before this rule and nights the camera spent offline reach
 hub's statistics too. The year in review counts a night of which the hub has only
 products (no measurement, no event) as a night recorded; its other numbers have
 nothing from it.
+
+**Estimated nights.** Estimates (§5.1) are sent once per night, like the sky logs of past
+nights (one night per second, across reconnects). Measured clear hours always take
+precedence: the hub shows an estimate only for a night without any. Wherever an estimate
+is shown or is part of a sum, it is marked "geschätzt" / "estimated", in the year in
+review, the statistics, the shared card, the app and exports. Estimates are never used in
+comparisons with other cameras, network figures, sky brightness trends or pushes. A night
+that cannot be judged shows "keine Angabe" / "no data" and adds nothing to a sum.
+(Benjamin, 2026-12-16)
 
 An import takes over one camera; if the other program's records hold several, the user
 picks one. A timelapse that is not H.264 MP4 (§5.2) is left out, not transcoded

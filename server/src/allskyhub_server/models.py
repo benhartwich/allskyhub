@@ -679,6 +679,26 @@ class NightStat(Base):
     )
 
 
+class EstimatedNight(Base):
+    """Clear hours of a night estimated by the camera from its timelapse (SPEC §6.3
+    ``night_estimate``, §6.7), for nights without measurements. Kept apart from
+    ``NightStat``: an estimate is only ever shown marked as one and never enters a
+    comparison between cameras, a network figure, a trend or a push. ``clear_hours`` is
+    None for a night that cannot be judged. Removed with the pairing."""
+
+    __tablename__ = "estimated_night"
+
+    device_id: Mapped[str] = mapped_column(
+        ForeignKey("device.id", ondelete="CASCADE"), primary_key=True
+    )
+    night_id: Mapped[str] = mapped_column(String(8), primary_key=True)
+    clear_hours: Mapped[float | None] = mapped_column(Float)
+    method: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        _tz(), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class RenderJob(Base):
     """A timelapse or a keogram over several nights, made on the hub from the archive's
     thumbnails (roadmap C8). The file lives with the camera's images."""

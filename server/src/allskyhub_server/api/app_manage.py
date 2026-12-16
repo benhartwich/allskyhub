@@ -170,6 +170,12 @@ class PeriodItem(BaseModel):
     meteors: int
     aurora: int
     storms: int
+    # SPEC §6.7 "Estimated nights": nights without measurements whose clear hours the
+    # camera estimated; never part of the fields above, always shown as "estimated".
+    estimated_nights: int = 0
+    estimated_clear_nights: int = 0
+    estimated_hours: float = 0.0
+    unjudged_nights: int = 0  # the camera could not judge them: "no data"
 
 
 class YearStats(BaseModel):

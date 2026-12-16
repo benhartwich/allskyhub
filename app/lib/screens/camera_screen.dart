@@ -6,6 +6,7 @@ import '../design.dart';
 
 import '../api/hub_client.dart';
 import '../l10n.dart';
+import '../year_review.dart';
 import '../night_mode.dart';
 import 'camera_sky.dart';
 import '../platform/location.dart';
@@ -29,6 +30,8 @@ class CameraScreen extends StatefulWidget {
     required this.client,
     required this.camera,
     this.widgetChannel,
+    this.today = DateTime.now,
+    this.openLink = openInAppBrowser,
   });
 
   final HubClient client;
@@ -36,6 +39,10 @@ class CameraScreen extends StatefulWidget {
 
   /// Roadmap N6; the platform's by default, a fake in tests.
   final SkyWidgetChannel? widgetChannel;
+
+  /// The day, for the pointer to the year in review; and how its page is opened.
+  final DateTime Function() today;
+  final OpenLink openLink;
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -50,6 +57,8 @@ class _CameraScreenState extends State<CameraScreen> {
   SkyOverlay? _overlay;
   DateTime? _overlayFor;
   DateTime? _overlayAsked;
+  int? _reviewYear;
+  var _openingReview = false;
 
   @override
   void initState() {
@@ -57,6 +66,52 @@ class _CameraScreenState extends State<CameraScreen> {
     _timer = Timer.periodic(_interval, (_) => _refresh());
     _loadOverview();
     _loadOverlay();
+    _loadReview();
+  }
+
+  /// From 15 December to the end of January: whether this camera has a year in review
+  /// (the statistics say so, as on their own page). Without it, nothing is shown.
+  Future<void> _loadReview() async {
+    final year = reviewSeason(widget.today());
+    if (year == null) return;
+    try {
+      final stats = await widget.client.stats(_camera.id, year: year);
+      if (mounted && stats.reviewYear == year) {
+        setState(() => _reviewYear = year);
+      }
+    } on Object {
+      // Offline or an answer the app cannot read: no pointer then; the statistics page
+      // still has the button.
+    }
+  }
+
+  Future<void> _review(int year) async {
+    setState(() => _openingReview = true);
+    try {
+      await openYearReview(
+        widget.client,
+        _camera.id,
+        year,
+        open: widget.openLink,
+      );
+    } on Exception catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is HubException
+                  ? e.message
+                  : tr(
+                      'Keine Verbindung zum Hub. Bitte später noch einmal versuchen.',
+                      'No connection to the hub. Please try again later.',
+                    ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingReview = false);
+    }
   }
 
   /// Draft 1: the layers for the latest picture; again for a newer picture, at most every
@@ -434,6 +489,18 @@ class _CameraScreenState extends State<CameraScreen> {
                 ),
               ),
           ],
+          if (_reviewYear case final year?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: FilledButton.icon(
+                key: const Key('camera-year-review'),
+                onPressed: _openingReview ? null : () => _review(year),
+                icon: const Icon(Icons.auto_awesome),
+                label: Text(
+                  tr('Mein Allsky-Jahr $year', 'My allsky year $year'),
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Wrap(

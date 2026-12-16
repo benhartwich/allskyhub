@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../api/hub_client.dart';
 import '../l10n.dart';
+import '../year_review.dart';
 
 /// Roadmap C7: clear nights, sky brightness and detections per month, like the web page.
 class StatsScreen extends StatefulWidget {
@@ -10,18 +9,14 @@ class StatsScreen extends StatefulWidget {
     super.key,
     required this.client,
     required this.camera,
-    this.open = _browser,
+    this.open = openInAppBrowser,
   });
 
   final HubClient client;
   final Camera camera;
 
   /// Opens the year in review; tests look at the address instead.
-  final Future<void> Function(Uri) open;
-
-  static Future<void> _browser(Uri uri) async {
-    await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
-  }
+  final OpenLink open;
 
   @override
   State<StatsScreen> createState() => _StatsScreenState();
@@ -64,8 +59,11 @@ class _StatsScreenState extends State<StatsScreen> {
   Future<void> _review(int year) async {
     setState(() => _opening = true);
     try {
-      await widget.open(
-        await widget.client.yearReviewLink(widget.camera.id, year),
+      await openYearReview(
+        widget.client,
+        widget.camera.id,
+        year,
+        open: widget.open,
       );
     } on Exception catch (e) {
       if (mounted) {

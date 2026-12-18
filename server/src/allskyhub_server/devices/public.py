@@ -26,7 +26,10 @@ from allskyhub_server.i18n import english, tr
 from allskyhub_server.models import Device, EventRecord, Frame, Product, StationSource
 
 # Products shown publicly as images; the night's timelapse comes separately (night_video).
-PUBLIC_PRODUCTS = ("keogram.jpg", "startrails.jpg")
+PUBLIC_PRODUCTS = ("keogram.jpg", "startrails.jpg", "deepstack.jpg")
+# What the app's guest view gets: releases up to 1.6.4 explain every picture that is not
+# the keogram as star trails, so the Milky Way image waits for an app that knows it.
+APP_PRODUCTS = ("keogram.jpg", "startrails.jpg")
 # How far back the hub fetches a timelapse by itself for a public page (like Allsky's
 # morning upload to its website); older ones only when the owner opens them.
 PUBLIC_VIDEO_DAYS = 2

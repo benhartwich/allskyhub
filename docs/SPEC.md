@@ -122,8 +122,8 @@ out of moon mode only moves the target; the damping above makes the change gradu
 Every frame carries: capture time (UTC), mode, exposure (µs), gain, measured mean,
 sun elevation, sensor temperature if available, the profile id, and `bad` (§4.9; null
 for a good frame, missing from older agents).
-A frame with a linear file (§4.15, draft) also carries `linear: true` and `linear_black`;
-both are missing for every other frame.
+A frame with a linear file (§4.15, draft) also carries `linear: true`, missing for every
+other frame.
 Frames fused with short exposures (§4.13) also carry `hdr`
 `{short_exposures_us: [..], short_gain, region_px}`; missing for every other frame.
 
@@ -370,31 +370,44 @@ faint Milky Way inside the rounding, and no development brings back what is not 
 (tried with bortle). In the hours that count for it the agent therefore keeps the
 sensor's own values next to the stored frame.
 
-**When.** A frame is taken *raw* while the mode is night, the sun is at or below −18°, the
-moon is below the horizon, the clock is trusted and `product_deepstack` is on. Clouds do
-not matter here: they are known only after the frame (§6.3 `sky`) and decide later
-which frames are stacked. Only cameras whose profile (§3) names a raw mode do this, at
-first `zwo-asi678mc` (RAW16); every other camera keeps the deep stack from its JPEGs.
+**When.** A camera whose profile (§3) names a raw mode, at first `zwo-asi678mc` (RAW16),
+takes every night frame raw; every other camera keeps the deep stack from its JPEGs. The
+image type changes only with the mode (§4.2), never within a night: a change resets the
+camera's region and start position, which are set again, and the first frame after it
+may be unusable on some models, so it is checked like any frame (§4.9). A *linear frame*
+(below) is written for a raw frame while the sun is at or below −18°, the moon is below
+the horizon, the clock is trusted and `product_deepstack` is on. Clouds do not matter
+here: they are known only after the frame (§6.3 `sky`) and decide later which frames are
+stacked.
 
 **The stored frame stays the same.** From the raw frame the agent itself makes the 8-bit
-RGB frame that the camera's own conversion gave before (demosaiced, with the white balance
-in force, §4.11), and everything after it (hot pixels, flat, denoising, auto exposure,
+RGB frame that the camera's own conversion gave before: demosaiced, with the white balance
+in force (§4.11, the camera's red and blue gains), the camera's gamma (linear at its
+default) and its step from the sensor's 12 bits to 8. So every night frame goes the same
+way, and dusk or moonrise leave no break in the timelapse. Everything after it (hot pixels, flat, denoising, auto exposure,
 detections, the JPEG, the hub's latest image, the other products) works on that frame as
 on any other. Cadence, exposure and gain do not change. Before a release with this
-section the two conversions are compared on the reference camera with the same exposure
-and gain: the frame means must agree within 2 % per channel, and the plate solve and the
-star count must not get worse.
+section the two conversions are compared on the reference camera by a script in `tools/`
+that takes the same exposure and gain first the old way, then raw: the frame means must
+agree within 2 % per channel, and the plate solve and the star count must not get worse.
+Star shapes are not compared; how the camera's own conversion demosaics is not known.
 
 **The linear frame.** Besides, the raw frame is written as
 `<data>/linear/<night-id>/<name>.png`, `<name>` being the stored frame's name without
 `.jpg`: a 16-bit RGB PNG at half the sensor's width and height, each pixel one Bayer cell
 (red, the mean of the two greens, blue), the values as the sensor gave them: no black
-level taken off, no white balance, no hot pixel map, no flat, no curve. About 8 to 12 MB
-a frame, at one frame a minute up to about 5 GB in a long winter night. The frame's
-index entry (§5.1) and its `frame` message (§6.3) carry `linear: true`; the black level
-(the camera's offset in the same units) is in `linear_black`.
+level taken off, no white balance, no hot pixel map, no flat, no curve; compressed
+lightly (level 1: the noise does not compress, and more costs seconds a frame on a Pi).
+About 8 to 12 MB a frame, at one frame a minute up to about 5 GB in a long winter night.
+The frame's index entry (§5.1) and its `frame` message (§6.3) carry `linear: true`. The
+black level is not sent: the camera's offset setting has no reliable relation to the
+sensor's values, so whoever stacks measures it per frame and channel from the darkest
+pixels outside the sky mask and the image circle.
 
-**Space.** Linear frames are the first to go: none is written while less than 15 % of
+**Space.** A card wears from writing: 5 GB a night, written and deleted, would be about
+1.5 TB a year. While the hub fetches (below), the linear frame is therefore held in
+memory and uploaded from there, and written to the card only if the hub has not fetched
+it within two minutes; at most three wait in memory. Linear frames are the first to go: none is written while less than 15 % of
 the disk is free, and the free-space rule of §4.5 removes the oldest linear frames, also
 the current night's, before it removes any night. A night's linear frames are deleted
 when its deep stack has been built from them on the camera, when the hub has fetched
@@ -403,7 +416,9 @@ them (§6.5), and in any case two days after the night.
 **Who stacks.** The hub decides by fetching (§6.5 `upload_frame` with `variant`
 `linear`): a camera whose hub fetches its linear frames uploads each one and deletes it
 after the hub's answer, and builds no deep stack of its own for that night; the hub
-builds it (§5.2). A camera whose hub fetched none of the night's linear frames by the
+builds it (§5.2). After a break the hub fetches the rest when the camera is back, and
+builds the stack once it holds every linear frame the night's `frame` messages named, or
+two days after the night from those it got (with fewer than 20, none). A camera whose hub fetched none of the night's linear frames by the
 time the night products are built (no hub, an older hub, the switch off, no connection
 all night) stacks them itself. The capture never waits for either (architecture rule 1):
 without a connection the files stay until the space rule above takes them.
@@ -478,9 +493,11 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   linear frames that pass the same tests (good, sun, moon, `cloud_cover`), the stack is
   built from those and not from the JPEGs, on the camera or on the hub, with the same
   code. What changes against the paragraph above:
-  the values are linear from the start (black level taken off, then the white balance of
-  that frame), at the linear frame's own size and at most 2048 px wide; what stands still
-  in the camera is the per-pixel median of up to 60 frames with the stars opened away (a
+  the values are linear from the start (the measured black level taken off, §4.15, then
+  the white balance of that frame), at the linear frame's own size and at most 2048 px wide; what stands still
+  in the camera (sky glow, vignetting, dark current and amplifier glow) is the per-pixel
+median of up to 60 frames spread evenly over the whole span (the sensor cools through the
+night) with the stars opened away (a
   9 px ellipse at a quarter of the size, then a Gaussian of σ 3 px there), so a star near
   the pole, which hardly moves, is not taken off with it; each frame is divided by that
   median normalised to its centre (vignetting multiplies, clamped at 0.3) after it was
@@ -491,8 +508,9 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   shown as a picture, for a development outside the camera) and `deepstack.jpg`,
   stretched from the sky's median (shown at 0.13 of white) to the 99.9th percentile with
   an arcsinh curve (softness 0.05) in place of the gamma. The worker logs one line for
-  every deep stack: how many frames, from when to when, whether from linear frames, and
-  the black and white values. On the hub the product is listed for the night like one
+  every deep stack, from linear frames or from JPEGs: how many frames, from when to
+  when, which of the two, whether the background was taken off, and the black and white
+  values. On the hub the product is listed for the night like one
   the camera sent; the hub keeps the night's linear frames until the stack is built and
   for 3 days after it, then deletes them.
 - **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default

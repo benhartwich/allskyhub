@@ -401,8 +401,11 @@ lightly (level 1: the noise does not compress, and more costs seconds a frame on
 About 8 to 12 MB a frame, at one frame a minute up to about 5 GB in a long winter night.
 The frame's index entry (§5.1) and its `frame` message (§6.3) carry `linear: true`. The
 black level is not sent: the camera's offset setting has no reliable relation to the
-sensor's values, so whoever stacks measures it per frame and channel from the darkest
-pixels outside the sky mask and the image circle.
+sensor's values, so whoever stacks measures it per frame and channel: the 1st percentile
+of the pixels outside the sky mask and the image circle (not their minimum or mean:
+amplifier glow sits at edges and corners), or, where fewer than 1 % of the pixels lie
+outside (the circle fills the sensor), the 0.1st percentile of the sky's pixels, which
+the log line (§5.2) then says.
 
 **Space.** A card wears from writing: 5 GB a night, written and deleted, would be about
 1.5 TB a year. While the hub fetches (below), the linear frame is therefore held in
@@ -496,8 +499,8 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   the values are linear from the start (the measured black level taken off, §4.15, then
   the white balance of that frame), at the linear frame's own size and at most 2048 px wide; what stands still
   in the camera (sky glow, vignetting, dark current and amplifier glow) is the per-pixel
-median of up to 60 frames spread evenly over the whole span (the sensor cools through the
-night) with the stars opened away (a
+  median of up to 60 frames spread evenly over the whole span (the sensor cools through the
+  night) with the stars opened away (a
   9 px ellipse at a quarter of the size, then a Gaussian of σ 3 px there), so a star near
   the pole, which hardly moves, is not taken off with it; each frame is divided by that
   median normalised to its centre (vignetting multiplies, clamped at 0.3) after it was

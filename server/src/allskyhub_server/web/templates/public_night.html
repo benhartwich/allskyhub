@@ -20,7 +20,7 @@
   {% endif %}
   <div class="public-products">
     {% for product in products %}
-    {% set product_name = {'keogram': t('Keogramm', 'Keogram'), 'deepstack': t('Milchstraße', 'Milky Way')}.get(product.kind, t('Sternspuren', 'Startrails')) %}
+    {% set product_name = t('Keogramm', 'Keogram') if product.kind == 'keogram' else t('Sternspuren', 'Startrails') %}
     <a href="/sky/{{ slug }}/products/{{ night_id }}/{{ product.name }}?full={{ 'true' if product.has_full else 'false' }}" data-lightbox="products" data-caption="{{ product_name }} · {{ night_id | night_title }}">
       <img src="/sky/{{ slug }}/products/{{ night_id }}/{{ product.name }}" alt="{{ t(product_name ~ ' der Nacht', product_name ~ ' of the night') }}" loading="lazy">
       <span class="muted">{{ product_name }}</span>

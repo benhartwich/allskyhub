@@ -49,7 +49,16 @@ async def _camera(app: FastAPI, client: httpx.AsyncClient, new_client: httpx.Asy
                     name="keogram.jpg", content_type="image/jpeg", size=len(JPEG),
                     thumbnail=True, has_thumb=True)
         )  # fmt: skip
+        # The Milky Way image exists too, with its file: only the owner sees it.
+        db.add(
+            Product(device_id=dev.device_id, night_id="20261007", kind="deepstack",
+                    name="deepstack.jpg", content_type="image/jpeg", size=len(JPEG),
+                    thumbnail=True, has_thumb=True)
+        )  # fmt: skip
         await db.commit()
+    store.product_path(dev.device_id, "20261007", "deepstack.jpg", FrameVariant.THUMB).write_bytes(
+        JPEG
+    )
     return dev.device_id
 
 
@@ -101,6 +110,8 @@ async def test_public_page_is_opt_in_and_shows_only_public_things(
     # The Milky Way image (SPEC §5.2 deep stack) stays with the owner until it is good
     # enough to show (Benjamin, 2026-12-18).
     assert (await new_client.get(f"/sky/{slug}/products/20261007/deepstack.jpg")).status_code == 404
+    assert "deepstack.jpg" not in anon.text
+    assert "deepstack.jpg" not in (await new_client.get(f"/sky/{slug}/nights/20261007")).text
     assert (await new_client.get(f"/sky/{slug}/products/20261007/timelapse.mp4")).status_code == 404
     assert (await new_client.get(f"/sky/{slug}/products/x/keogram.jpg")).status_code == 404
     # Public visitors do not switch on live view.

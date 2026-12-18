@@ -286,6 +286,11 @@ class _PublicCameraScreenState extends State<PublicCameraScreen> {
                   'Ein Keogramm ist die ganze Nacht in einem Bild: von jedem Foto ein Streifen von Nord nach Süd, nebeneinander. Wolken, Dämmerung und Polarlicht sieht man auf einen Blick.',
                   'A keogram is the whole night in one picture: a north-south strip from every photo, side by side. Clouds, twilight and aurora show at a glance.',
                 )
+              : p.key == 'deepstack.jpg'
+              ? tr(
+                  'Die Milchstraße: die dunkelsten Bilder der Nacht, mit den Sternen an einer Stelle übereinandergelegt. So wird sichtbar, was ein einzelnes Bild nicht zeigt.',
+                  'The Milky Way: the darkest pictures of the night, stacked with the stars held in place. That brings out what a single picture does not show.',
+                )
               : tr(
                   'Sternspuren: alle Bilder der Nacht übereinander. Weil sich die Erde dreht, ziehen die Sterne Kreise um den Himmelspol.',
                   'Star trails: all pictures of the night stacked. As the earth turns, the stars draw circles around the celestial pole.',

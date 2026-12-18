@@ -122,6 +122,8 @@ out of moon mode only moves the target; the damping above makes the change gradu
 Every frame carries: capture time (UTC), mode, exposure (µs), gain, measured mean,
 sun elevation, sensor temperature if available, the profile id, and `bad` (§4.9; null
 for a good frame, missing from older agents).
+A frame with a linear file (§4.15, draft) also carries `linear: true` and `linear_black`;
+both are missing for every other frame.
 Frames fused with short exposures (§4.13) also carry `hdr`
 `{short_exposures_us: [..], short_gain, region_px}`; missing for every other frame.
 
@@ -360,6 +362,52 @@ plate solve (§4.8, solved on the captured frame, not on the stored picture) do 
 with the setting. The stored frame, thumbnail, live image, the hub's latest image and the
 night products show the denoised picture.
 
+### 4.15 Linear frames for the deep stack (draft, Benjamin 2026-12-18)
+
+The deep stack (§5.2) from the stored JPEGs is not good enough to show (the first real
+ones, 2026-12-15): 8 bits, the JPEG compression and a gain near its maximum leave the
+faint Milky Way inside the rounding, and no development brings back what is not there
+(tried with bortle). In the hours that count for it the agent therefore keeps the
+sensor's own values next to the stored frame.
+
+**When.** A frame is taken *raw* while the mode is night, the sun is at or below −18°, the
+moon is below the horizon, the clock is trusted and `product_deepstack` is on. Clouds do
+not matter here: they are known only after the frame (§6.3 `sky`) and decide later
+which frames are stacked. Only cameras whose profile (§3) names a raw mode do this, at
+first `zwo-asi678mc` (RAW16); every other camera keeps the deep stack from its JPEGs.
+
+**The stored frame stays the same.** From the raw frame the agent itself makes the 8-bit
+RGB frame that the camera's own conversion gave before (demosaiced, with the white balance
+in force, §4.11), and everything after it (hot pixels, flat, denoising, auto exposure,
+detections, the JPEG, the hub's latest image, the other products) works on that frame as
+on any other. Cadence, exposure and gain do not change. Before a release with this
+section the two conversions are compared on the reference camera with the same exposure
+and gain: the frame means must agree within 2 % per channel, and the plate solve and the
+star count must not get worse.
+
+**The linear frame.** Besides, the raw frame is written as
+`<data>/linear/<night-id>/<name>.png`, `<name>` being the stored frame's name without
+`.jpg`: a 16-bit RGB PNG at half the sensor's width and height, each pixel one Bayer cell
+(red, the mean of the two greens, blue), the values as the sensor gave them: no black
+level taken off, no white balance, no hot pixel map, no flat, no curve. About 8 to 12 MB
+a frame, at one frame a minute up to about 5 GB in a long winter night. The frame's
+index entry (§5.1) and its `frame` message (§6.3) carry `linear: true`; the black level
+(the camera's offset in the same units) is in `linear_black`.
+
+**Space.** Linear frames are the first to go: none is written while less than 15 % of
+the disk is free, and the free-space rule of §4.5 removes the oldest linear frames, also
+the current night's, before it removes any night. A night's linear frames are deleted
+when its deep stack has been built from them on the camera, when the hub has fetched
+them (§6.5), and in any case two days after the night.
+
+**Who stacks.** The hub decides by fetching (§6.5 `upload_frame` with `variant`
+`linear`): a camera whose hub fetches its linear frames uploads each one and deletes it
+after the hub's answer, and builds no deep stack of its own for that night; the hub
+builds it (§5.2). A camera whose hub fetched none of the night's linear frames by the
+time the night products are built (no hub, an older hub, the switch off, no connection
+all night) stacks them itself. The capture never waits for either (architecture rule 1):
+without a connection the files stay until the space rule above takes them.
+
 ## 5. Products (M4)
 
 ### 5.1 Frame index
@@ -425,6 +473,28 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   median less half its spread, at least the 1st percentile) to its 99.9th percentile,
   with a gamma of 0.55 for the faint stars. The products message lists it as `deepstack`; a hub that does not know it skips it
   (§6.1).
+
+  **From linear frames** (§4.15, draft, Benjamin 2026-12-18). In a night with at least 20
+  linear frames that pass the same tests (good, sun, moon, `cloud_cover`), the stack is
+  built from those and not from the JPEGs, on the camera or on the hub, with the same
+  code. What changes against the paragraph above:
+  the values are linear from the start (black level taken off, then the white balance of
+  that frame), at the linear frame's own size and at most 2048 px wide; what stands still
+  in the camera is the per-pixel median of up to 60 frames with the stars opened away (a
+  9 px ellipse at a quarter of the size, then a Gaussian of σ 3 px there), so a star near
+  the pole, which hardly moves, is not taken off with it; each frame is divided by that
+  median normalised to its centre (vignetting multiplies, clamped at 0.3) after it was
+  subtracted; and each frame loses its own large-scale rest before it is turned (the
+  median of the sky in cells of 32 px, smoothed with a Gaussian of σ 6 cells), so no
+  steps stay where frames end. The result is kept twice: `deepstack-linear.tif` (32-bit
+  float RGB, not stretched, with the sky mask as alpha; kind `deepstack_linear`, never
+  shown as a picture, for a development outside the camera) and `deepstack.jpg`,
+  stretched from the sky's median (shown at 0.13 of white) to the 99.9th percentile with
+  an arcsinh curve (softness 0.05) in place of the gamma. The worker logs one line for
+  every deep stack: how many frames, from when to when, whether from linear frames, and
+  the black and white values. On the hub the product is listed for the night like one
+  the camera sent; the hub keeps the night's linear frames until the stack is built and
+  for 3 days after it, then deletes them.
 - **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default
   off): the horizon unwrapped as a 360° strip from 0° up to 40° altitude through the lens
   (§4.8), north at the left edge, east to its right, one video frame per night frame. Below
@@ -992,6 +1062,13 @@ answers `ack`. If the frame no longer exists (retention, §4.5) it answers `erro
 at most every few minutes, thumbnails for the app's gallery, and every frame in full
 while someone watches the live view. The device needs no upload policy of its own.
 
+With `variant` `linear` (§4.15, draft) it uploads the frame's linear file instead
+(`image/png`, streamed with `Content-Length`), deletes that file after the hub's 204 and
+then answers `ack`; `not_found` if the frame has no linear file (any more), and an older
+device answers `invalid_args`. A hub fetches linear frames only for cameras it was told
+to stack for (a switch per camera, at first set by the hub's admin), one at a time, and
+only frames whose `frame` message said `linear: true`.
+
 **`upload_product`** `{night_id, name, variant}`, `variant` as for `upload_frame`: the
 device uploads that night product (§5.2) with
 `PUT /device/v1/products/{night_id}/{name}?variant=<variant>`, streamed with
@@ -1041,7 +1118,7 @@ except the image upload.
 | `POST /device/v1/register` | signature (`register`) | `{public_key, profile, agent_version, nonce, signature}` → `{device_id, paired, pairing_code?, expires_in?}` |
 | `POST /device/v1/token` | signature (`token`) | `{device_id, nonce, signature}` → `{access_token, token_type: "bearer", expires_in, hub_keys}` |
 | `GET /device/v1/ws` | bearer | WebSocket (§6.1) |
-| `PUT /device/v1/frames/{night_id}/{name}?variant=` | bearer | `image/jpeg` → 204 |
+| `PUT /device/v1/frames/{night_id}/{name}?variant=` | bearer | `image/jpeg`, or `image/png` for `linear` (§4.15) → 204 |
 | `PUT /device/v1/products/{night_id}/{name}?variant=` | bearer | `image/jpeg` or `video/mp4` → 204 |
 | `PUT /device/v1/events/{night_id}/{event_id}?variant=` | bearer | `image/jpeg` → 204 |
 | `GET /device/v1/public` | bearer | → `{enabled, url, profile}` (§6.8) |

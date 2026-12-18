@@ -49,11 +49,6 @@ async def _camera(app: FastAPI, client: httpx.AsyncClient, new_client: httpx.Asy
                     name="keogram.jpg", content_type="image/jpeg", size=len(JPEG),
                     thumbnail=True, has_thumb=True)
         )  # fmt: skip
-        db.add(
-            Product(device_id=dev.device_id, night_id="20261007", kind="deepstack",
-                    name="deepstack.jpg", content_type="image/jpeg", size=len(JPEG),
-                    thumbnail=True, has_thumb=True)
-        )  # fmt: skip
         await db.commit()
     return dev.device_id
 
@@ -103,14 +98,9 @@ async def test_public_page_is_opt_in_and_shows_only_public_things(
     assert (await new_client.get(f"/sky/{slug}/latest.jpg?thumb=1")).content == b"thumb"
     keogram = await new_client.get(f"/sky/{slug}/products/20261007/keogram.jpg")
     assert keogram.content == JPEG
-    # The Milky Way image (SPEC §5.2 deep stack) is shown too, under its own name.
-    assert f"/sky/{slug}/products/20261007/deepstack.jpg" in anon.text
-    assert "Milchstraße" in anon.text
-    night = await new_client.get(f"/sky/{slug}/nights/20261007")
-    assert f"/sky/{slug}/products/20261007/deepstack.jpg" in night.text
-    # The app's guest view not yet: its releases would explain it as star trails.
-    guest = (await new_client.get(f"/api/v1/public/cameras/{slug}")).json()
-    assert [p["name"] for p in guest["products"]] == ["keogram.jpg"]
+    # The Milky Way image (SPEC §5.2 deep stack) stays with the owner until it is good
+    # enough to show (Benjamin, 2026-12-18).
+    assert (await new_client.get(f"/sky/{slug}/products/20261007/deepstack.jpg")).status_code == 404
     assert (await new_client.get(f"/sky/{slug}/products/20261007/timelapse.mp4")).status_code == 404
     assert (await new_client.get(f"/sky/{slug}/products/x/keogram.jpg")).status_code == 404
     # Public visitors do not switch on live view.

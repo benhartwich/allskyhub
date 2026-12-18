@@ -270,7 +270,6 @@ async def camera(request: Request, db: DbSession, slug: str) -> JSONResponse:
         products=[
             NightProduct(name=p.name, url=f"/sky/{slug}/products/{p.night_id}/{p.name}")
             for p in products
-            if p.name in public.APP_PRODUCTS
         ]
         if sections.archive
         else [],

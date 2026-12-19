@@ -635,7 +635,10 @@ def open_camera(
     if hint in ("auto", "zwo-asi678mc") and asi_sdk.exists():
         sdk = AsiSdk(asi_sdk)
         if sdk.num_cameras() > 0:
-            return ZwoCamera(sdk, settings=zwo), get_profile("zwo-asi678mc")
+            profile = get_profile("zwo-asi678mc")
+            unity_r, unity_b = profile.zwo_wb_unity
+            cfg = replace(zwo or ZwoSettings(), wb_unity_r=unity_r, wb_unity_b=unity_b)
+            return ZwoCamera(sdk, settings=cfg), profile
     if hint in ("auto", "rpi-hq") and list_cameras():
         return LibcameraCamera(), get_profile("rpi-hq")
     return None, get_profile("zwo-asi678mc" if hint == "auto" else hint)

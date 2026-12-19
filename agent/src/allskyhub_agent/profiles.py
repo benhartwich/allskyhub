@@ -23,6 +23,11 @@ class Profile:
     # SPEC §4.15: every night frame is taken raw (ZWO: RAW16) and the 8-bit picture made
     # from it; linear frames for the deep stack come from those.
     raw_night: bool = False
+    # SPEC §4.15, ZWO only: the white balance values (red, blue) at which the SDK's own
+    # conversion gives a gain of 1. The SDK's neutral point differs by channel and by
+    # model, so it is measured per profile with `tools/raw-compare.py`. For the ASI678MC:
+    # measured 2026-12-19 at the values in force at night (red 87, blue 99).
+    zwo_wb_unity: tuple[float, float] = (82.6, 103.4)
 
     @property
     def night_cap_us(self) -> int:

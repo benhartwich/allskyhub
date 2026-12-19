@@ -34,11 +34,11 @@ from allskyhub_agent.process.raw import develop
 
 log = logging.getLogger(__name__)
 
-# SPEC §4.15: what the SDK's own conversion (RGB24) does, to be rebuilt from RAW16. Both are
-# first assumptions until compared on the reference camera (`tools/raw-compare.py`, which
-# prints the measured ratios): a white balance value of 50 as gain 1, and a gamma of 50 as
-# a straight line.
-WB_UNITY = 50.0
+# SPEC §4.15: what the SDK's own conversion (RGB24) does, to be rebuilt from RAW16. Measured
+# on the reference camera with `tools/raw-compare.py`: the SDK leaves green as it is (so the
+# curve is a straight line and a gamma of 50 means none), does not touch raw values, and
+# gives red and blue a gain of about value / unity, with a unity of its own for each channel
+# and camera model. The unity values come with the profile (`ZwoSettings.wb_unity_*`).
 GAMMA_LINEAR = 50
 
 
@@ -47,6 +47,10 @@ class ZwoSettings:
     binning: int = 1
     wb_r: int | None = None  # None: keep the camera default
     wb_b: int | None = None
+    # SPEC §4.15: the white balance value at which the SDK's gain is 1, red and blue. From
+    # the profile; the defaults are the ASI678MC's (see `profiles.py`).
+    wb_unity_r: float = 82.6
+    wb_unity_b: float = 103.4
     offset: int | None = None
     bandwidth: int = 40  # USB bandwidth percent; low values are more robust on a Pi
     readout_timeout_s: float = 30.0
@@ -91,13 +95,15 @@ class ZwoCamera:
         }
         self._wb_now: dict[int, int] = {}
         self._set(Control.BANDWIDTHOVERLOAD, self._cfg.bandwidth)
-        for control, value in (
-            (Control.WB_R, self._cfg.wb_r),
-            (Control.WB_B, self._cfg.wb_b),
-            (Control.OFFSET, self._cfg.offset),
-        ):
-            if value is not None:
-                self._set(control, value)
+        # The camera keeps its controls from the process before (a learned night white
+        # balance, §4.11), so the normal values are written, not assumed: what `_wb_gain`
+        # takes for a raw frame (§4.15) is then what the SDK works with.
+        for control, base in self._wb_base.items():
+            if base is not None and control in self._writable:
+                self._set(control, base)
+                self._wb_now[control] = base
+        if self._cfg.offset is not None:
+            self._set(Control.OFFSET, self._cfg.offset)
         self._gamma = api.get_control(self._id, Control.GAMMA) if Control.GAMMA in caps else 50
         if self._gamma != GAMMA_LINEAR:
             log.warning("ZWO gamma is %d, not %d: raw frames are developed with a guessed "
@@ -129,7 +135,8 @@ class ZwoCamera:
     def _wb_gain(self, control: Control) -> float:
         """The white balance in force as a gain (SPEC §4.15)."""
         value = self._wb_now.get(control, self._wb_base.get(control))
-        return value / WB_UNITY if value else 1.0
+        unity = self._cfg.wb_unity_r if control == Control.WB_R else self._cfg.wb_unity_b
+        return value / unity if value and unity > 0 else 1.0
 
     def capture(self, req: CaptureRequest) -> Frame:
         kind = ImageType.RAW16 if req.raw and self._info.is_color else ImageType.RGB24

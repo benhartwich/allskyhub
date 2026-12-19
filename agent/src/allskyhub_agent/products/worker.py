@@ -19,6 +19,7 @@ from allskyhub_agent.products.build import (
 from allskyhub_agent.products.day import DayConfig, DuskDetector, build_day
 from allskyhub_agent.products.deepstack import Place
 from allskyhub_agent.store.images import ImageStore
+from allskyhub_agent.store.linear import LinearStore
 from allskyhub_protocol import FrameInfo, Mode
 
 log = logging.getLogger(__name__)
@@ -52,8 +53,10 @@ class ProductWorker:
         on_day_done: Callable[[str], None] | None = None,
         place: Callable[[], Place | None] | None = None,
         retention: Callable[[], tuple[int, int | None]] | None = None,
+        linear: LinearStore | None = None,
     ) -> None:
         self._store = store
+        self._linear = linear  # SPEC §4.15
         self._keep_days = keep_days
         self._keep_product_days = keep_product_days
         # Read at every cleanup: an import raises the retention while the agent runs, and
@@ -145,6 +148,12 @@ class ProductWorker:
                     log.info("removed old nights %s", removed)
             except Exception:  # unreadable settings must not stop the worker
                 log.exception("cleanup failed")
+        if self._linear is not None:
+            # SPEC §4.15: no linear frame stays longer than two days after its night.
+            try:
+                self._linear.cleanup(night)
+            except OSError:
+                log.exception("cleanup of linear frames failed")
         self._check_free()
 
     def _build_day(self, night: str) -> None:
@@ -160,6 +169,11 @@ class ProductWorker:
         if self._min_free_pct is None:
             return
         try:
+            if self._linear is not None:
+                # SPEC §4.15: linear frames go before any night.
+                gone = self._linear.make_room(self._min_free_pct)
+                if gone:
+                    log.warning("disk almost full: removed %d linear frames", gone)
             removed = self._store.ensure_free(datetime.now(UTC), self._min_free_pct)
         except OSError:
             log.exception("free-space check failed")

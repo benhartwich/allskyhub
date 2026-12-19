@@ -114,6 +114,7 @@ from allskyhub_agent.setup.controller import (
 from allskyhub_agent.setup.setup_file import DEFAULT_PATH as SETUP_FILE_PATH
 from allskyhub_agent.setup.setup_file import apply_once as apply_setup_file
 from allskyhub_agent.store.images import INDEX_NAME, ImageStore
+from allskyhub_agent.store.linear import LinearStore
 from allskyhub_agent.update.installer import Paths, Updater, read_request
 from allskyhub_agent.update.news import news_for
 from allskyhub_agent.update.reboot import STATE_NAME as SECURITY_REBOOT_NAME
@@ -1598,6 +1599,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     detect.start()
 
+    # SPEC §4.15: linear frames only from a camera with a raw mode and with the deep stack on.
+    linear = (
+        LinearStore(Path(args.data))
+        if profile.raw_night and load_settings().product_deepstack
+        else None
+    )
     runner = Runner(
         camera=camera,
         auto_exposure=AutoExposure(profile.exposure),
@@ -1633,6 +1640,9 @@ def main(argv: list[str] | None = None) -> int:
         if tuned.night_wb == "auto"
         else None,
         wb_hold=lambda: detect.aurora_ongoing or _cloudy(sky_meter.latest),
+        raw_night=profile.raw_night,
+        linear=linear,
+        time_trusted=trusted,
     )
 
     def announce_products(night: str) -> None:
@@ -1672,6 +1682,7 @@ def main(argv: list[str] | None = None) -> int:
         else None,
         local_tz=tz,
         on_day_done=announce_products,
+        linear=linear,
         # SPEC §5.2 deep stack and panorama: with an orientation and a trusted clock.
         place=lambda: (
             Place(sol, here.lat, here.lon, sky_mask.get)

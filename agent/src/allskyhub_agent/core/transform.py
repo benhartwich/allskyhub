@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from typing import TypeVar
+
 import numpy as np
 import numpy.typing as npt
 
 U8 = npt.NDArray[np.uint8]
+T = TypeVar("T", bound=np.generic)
 
 
-def turn(image: U8, flip: str = "none", rotate: int = 0) -> U8:
+def turn(image: npt.NDArray[T], flip: str = "none", rotate: int = 0) -> npt.NDArray[T]:
     """`flip` none/horizontal/vertical first, then `rotate` 0/90/180/270 clockwise."""
     out = image
     if flip == "horizontal":

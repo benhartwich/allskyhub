@@ -25,6 +25,7 @@ from allskyhub_agent.process.denoise import denoise
 from allskyhub_agent.process.flat import FlatField
 from allskyhub_agent.process.hotpixels import HotPixels
 from allskyhub_agent.process.livestack import LiveStack
+from allskyhub_agent.process.raw import linear_rgb
 from allskyhub_agent.process.skymask import SkyMask
 from allskyhub_agent.process.whitebalance import (
     Gains,
@@ -33,9 +34,10 @@ from allskyhub_agent.process.whitebalance import (
     inner_sky,
 )
 from allskyhub_agent.store.images import ImageStore, night_id
+from allskyhub_agent.store.linear import LinearStore
 from allskyhub_agent.waiting import WaitState
 from allskyhub_protocol import FrameInfo, HdrInfo, Mode
-from allskyhub_sky.astro import bright_moon_up
+from allskyhub_sky.astro import bright_moon_up, moon_altitude
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +46,8 @@ WB_SKY_FRAC = 0.78
 # Name reported for focus-mode frames, which are not stored (SPEC §7).
 FOCUS_FRAME_NAME = "focus.jpg"
 PAUSE_POLL_S = 2.0
+# SPEC §4.15: linear frames only in astronomical night.
+LINEAR_MAX_SUN_DEG = -18.0
 DAY_OFF_POLL_S = 60.0
 
 
@@ -94,6 +98,9 @@ class Runner:
         night_denoise: str = "off",
         moon_pixel: Callable[[datetime, int, int], moonhdr.Point | None] | None = None,
         waiting: WaitState | None = None,
+        raw_night: bool = False,
+        linear: LinearStore | None = None,
+        time_trusted: Callable[[], bool] = lambda: True,
     ) -> None:
         self._cam = camera
         self._ae = auto_exposure
@@ -136,6 +143,12 @@ class Runner:
         self._moon_pixel = moon_pixel or _unknown_moon
         self._hdr_next = False
         self._waiting = waiting  # SPEC §6.3: failures in a row, for `status.waiting`
+        # SPEC §4.15: every night frame raw (the image type changes only with the mode);
+        # `linear` keeps the linear frames, None when the deep stack is switched off.
+        self._raw_night = raw_night
+        self._linear = linear
+        self._time_trusted = time_trusted
+        self._linear_night: str | None = None  # the night whose first time was logged
 
     @property
     def mode(self) -> Mode | None:
@@ -167,7 +180,8 @@ class Runner:
             # SPEC §4.11: the learned gains at night, the normal ones by day.
             g = self._wb.gains if mode is Mode.NIGHT else Gains()
             self._cam.set_white_balance(g.red, g.blue)
-        frame = self._cam.capture(CaptureRequest(settings.exposure_us, settings.gain))
+        raw = self._raw_night and mode is Mode.NIGHT
+        frame = self._cam.capture(CaptureRequest(settings.exposure_us, settings.gain, raw))
         moon_up = mode is Mode.NIGHT and bright_moon_up(start, self._loc.lat, self._loc.lon)
         shorts = self._shorts() if self._hdr_next and moon_up and not focus else []
         # SPEC §4.1: turned before anything else sees the frame.
@@ -227,6 +241,25 @@ class Runner:
                 self._ephemeral = None
             if not keep:
                 self._ephemeral = (nid, name)
+        began = time.monotonic()
+        linear = (
+            frame.bayer is not None
+            and not focus
+            and self._linear is not None
+            and elevation <= LINEAR_MAX_SUN_DEG
+            and moon_altitude(start, self._loc.lat, self._loc.lon) < 0.0
+            and self._time_trusted()
+            # Turned like the stored frame, so the lens solution fits at half the size.
+            and self._linear.save(
+                nid,
+                name,
+                turn(linear_rgb(frame.bayer, frame.bayer_pattern), self._flip, self._rotate),
+            )
+        )
+        if linear and self._linear_night != nid:
+            # Once a night: it sits between the exposures, so the Pi's time is worth seeing.
+            self._linear_night = nid
+            log.info("linear frame: %.0f ms", (time.monotonic() - began) * 1000)
         self._moon = self._moon_mode and moon_up
         self._ae.update(mode, Exposure(frame.exposure_us, frame.gain), mean, focus, self._moon)
 
@@ -243,6 +276,7 @@ class Runner:
             profile=self._profile,
             bad=None if focus else self._quality.judge(mean),
             hdr=hdr,
+            linear=True if linear else None,
         )
         if not focus and keep:
             self._store.append_index(info)
@@ -271,7 +305,8 @@ class Runner:
         shortest first; none when one fails (the long frame is stored as it is)."""
         try:
             return [  # the profile's lowest gain, as for the twilight flat
-                self._cam.capture(CaptureRequest(us, self._flat_min_gain))
+                # Raw like the long frame: no change of the image type within a night.
+                self._cam.capture(CaptureRequest(us, self._flat_min_gain, self._raw_night))
                 for us in moonhdr.SHORT_US
             ]
         except CameraError as exc:

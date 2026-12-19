@@ -114,6 +114,7 @@ class CameraInfo:
     is_color: bool
     pixel_size_um: float
     bit_depth: int
+    bayer: int = 0  # ASI_BAYER_PATTERN: RG, BG, GR, GB
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,7 @@ class AsiSdk:
             is_color=bool(info.IsColorCam),
             pixel_size_um=float(info.PixelSize),
             bit_depth=int(info.BitDepth),
+            bayer=int(info.BayerPattern),
         )
 
     def open(self, camera_id: int) -> None:

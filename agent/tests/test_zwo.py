@@ -129,10 +129,14 @@ def test_capture_sets_manual_exposure_and_returns_rgb() -> None:
     assert ft.slept[0] == pytest.approx(1.9)
 
 
-def test_wb_only_set_when_configured() -> None:
+def test_open_writes_the_normal_white_balance() -> None:
+    """The camera keeps the last process's values (a learned night white balance, SPEC
+    §4.11): the camera's default is written at open, or the owner's values."""
     api = FakeAsi()
+    api.values[Control.WB_R] = 87  # left by the process before
     make(api)
-    assert not any(c == ("set", (Control.WB_R, v)) for c in api.calls for v in range(1000))
+    assert api.values[Control.WB_R] == 0  # the fake's default
+    assert ("set", (Control.WB_B, 0)) in api.calls
     api2 = FakeAsi()
     make(api2, ZwoSettings(wb_r=52, wb_b=95))
     assert ("set", (Control.WB_R, 52)) in api2.calls
@@ -198,7 +202,7 @@ class RawAsi(FakeAsi):
 
 def test_zwo_takes_a_raw_frame_and_makes_the_same_picture() -> None:
     api = RawAsi()
-    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50))
+    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50, wb_unity_r=50, wb_unity_b=50))
     plain = cam.capture(CaptureRequest(1_000_000, 100.0))
     assert plain.bayer is None
     frame = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
@@ -221,7 +225,24 @@ def test_zwo_changes_the_image_type_only_when_asked() -> None:
 
 def test_zwo_develops_with_the_white_balance_in_force() -> None:
     api = RawAsi()
-    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=100))
+    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=100, wb_unity_r=50, wb_unity_b=50))
     assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 2] == 20
     cam.set_white_balance(0.5, 1.0)  # SPEC §4.11: factors on the normal values
     assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 0] == 100
+
+
+def test_zwo_white_balance_gain_has_a_unity_per_channel() -> None:
+    """SPEC §4.15: the SDK's gain is 1 at another value for red than for blue."""
+    api = RawAsi()
+    cam, _ = make(api, ZwoSettings(wb_r=40, wb_b=100, wb_unity_r=80, wb_unity_b=100))
+    pixel = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10].tolist()
+    assert pixel == [100, 100, 10]  # raw 200, 100, 10: red halved, blue as it is
+
+
+def test_zwo_develops_with_the_values_written_at_open() -> None:
+    """Whatever the process before left in the camera does not reach the raw picture."""
+    api = RawAsi()
+    api.values[Control.WB_R] = 87
+    cam, _ = make(api, ZwoSettings(wb_unity_r=50, wb_unity_b=50))
+    cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
+    assert api.values[Control.WB_R] == 0  # the fake's default, as `_wb_gain` assumes

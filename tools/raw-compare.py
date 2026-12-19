@@ -12,8 +12,10 @@ must not get worse. Run it at night, with the agent stopped (the camera is exclu
 It takes the SDK's picture, the raw one and the SDK's again (the sky drifts a little), then
 two short raw frames with a different red white balance to see whether the SDK's white
 balance already sits in the raw values, and the SDK's picture at a few white balance values
-(`--sweep`) to learn which gain the SDK gives a value. The camera's white balance is put
-back at the end. Nothing is written but the pictures in `--out`.
+(`--sweep`) with a raw frame after them, to learn which gain the SDK gives a value. The
+agent sets the camera's normal white balance at open; `--wb-r`/`--wb-b` give the values in
+force at night instead. The camera's white balance is put back at the end. Nothing is
+written but the pictures in `--out`.
 """
 
 from __future__ import annotations
@@ -33,14 +35,13 @@ from allskyhub_agent.adapters.camera import CaptureRequest, Frame
 from allskyhub_agent.adapters.zwo import ZwoCamera, ZwoSettings
 from allskyhub_agent.core.metering import circle_mask
 from allskyhub_agent.process.raw import linear_rgb
+from allskyhub_agent.profiles import get_profile
 from allskyhub_solve.solve import detect, solve_verdict
 
 LIMIT_PCT = 2.0
 MAX_STARS = 5000
-MATCH_PX = 2
 SHOWN = (Control.WB_R, Control.WB_B, Control.GAMMA, Control.OFFSET, Control.GAIN)
 U8 = npt.NDArray[np.uint8]
-Points = npt.NDArray[np.float64]
 
 
 def means(image: U8, mask: npt.NDArray[np.bool_]) -> list[float]:
@@ -52,19 +53,6 @@ def gray(image: U8) -> U8:
     return out
 
 
-def points(image: U8) -> Points:
-    return np.asarray(detect(gray(image), MAX_STARS), dtype=np.float64)
-
-
-def matched(found: Points, reference: Points, shape: tuple[int, int]) -> int:
-    """How many of `found` have a star of `reference` within MATCH_PX pixels."""
-    near = np.zeros(shape, dtype=np.uint8)
-    near[reference[:, 1].astype(np.intp), reference[:, 0].astype(np.intp)] = 1
-    k = 2 * MATCH_PX + 1
-    near = np.asarray(cv2.dilate(near, np.ones((k, k), np.uint8)), dtype=np.uint8)
-    return int(near[found[:, 1].astype(np.intp), found[:, 0].astype(np.intp)].sum())
-
-
 def solved(image: U8, at: datetime, lat: float | None, lon: float | None) -> str:
     if lat is None or lon is None:
         return "no --lat/--lon: not solved"
@@ -74,12 +62,13 @@ def solved(image: U8, at: datetime, lat: float | None, lon: float | None) -> str
     return f"solved with {sol.stars} stars, rms {sol.rms_deg:.3f}°"
 
 
-def line_fit(xs: list[float], ys: list[float]) -> tuple[float, float]:
-    """Least squares for y = a + b·x."""
-    n, mx, my = len(xs), sum(xs) / len(xs), sum(ys) / len(ys)
-    sxx = sum((x - mx) ** 2 for x in xs)
-    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sxx if n > 1 else 0.0
-    return my - b * mx, b
+def raw_means(frame: Frame, pattern: int) -> list[float]:
+    """The raw values in the image circle as 8 bit, no gain: what the SDK's gains work on."""
+    if frame.bayer is None:
+        raise SystemExit("the camera gave no raw frame")
+    half = linear_rgb(frame.bayer, pattern)
+    mask = circle_mask(half.shape[0], half.shape[1], 0.48)
+    return [float(half[:, :, c][mask].mean()) / 256.0 for c in range(3)]
 
 
 def main() -> int:
@@ -91,19 +80,22 @@ def main() -> int:
     ap.add_argument("--lon", type=float)
     ap.add_argument("--wb-r", type=int, help="as in the agent's settings; default: the camera's")
     ap.add_argument("--wb-b", type=int)
-    ap.add_argument("--sweep", default="25,50,75", help="white balance values for the SDK's "
-                    "picture, one full exposure each; '' leaves the sweep out")  # fmt: skip
+    ap.add_argument("--sweep", default="62,75,87,99", help="white balance values for the "
+                    "SDK's picture, one exposure each and one more; '' leaves it out")  # fmt: skip
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     sweep = [int(v) for v in args.sweep.split(",") if v.strip()]
 
     args.out.mkdir(parents=True, exist_ok=True)
     api = AsiSdk(args.asi_sdk)
-    cam = ZwoCamera(api, settings=ZwoSettings(wb_r=args.wb_r, wb_b=args.wb_b))
+    unity_r, unity_b = get_profile("zwo-asi678mc").zwo_wb_unity
+    cam = ZwoCamera(api, settings=ZwoSettings(
+        wb_r=args.wb_r, wb_b=args.wb_b, wb_unity_r=unity_r, wb_unity_b=unity_b))  # fmt: skip
     cid = cam.info.camera_id
     caps = {c.control: c for c in api.controls(cid)}
     in_force = {c: api.get_control(cid, c) for c in SHOWN if c in caps}
     swept: list[tuple[int, list[float]]] = []
+    lin_after: list[float] | None = None
     try:
         us = round(args.exposure_s * 1e6)
         shots: list[tuple[str, Frame, datetime]] = []
@@ -133,6 +125,9 @@ def main() -> int:
             frame = cam.capture(CaptureRequest(us, args.gain))
             swept.append((got, means(frame.image, mask)))
             PILImage.fromarray(frame.image).save(args.out / f"sdk-wb{got}.jpg", quality=95)
+        if sweep:  # the sky's change over the sweep
+            lin_after = raw_means(cam.capture(CaptureRequest(us, args.gain, raw=True)),
+                                  cam.info.bayer)  # fmt: skip
     finally:
         for control in (Control.WB_R, Control.WB_B):
             if control in in_force and caps[control].writable:
@@ -155,37 +150,35 @@ def main() -> int:
     diff = [(o - s) / max(1e-6, s) * 100 for o, s in zip(own, sdk, strict=True)]
     print(f"  difference in %                 {diff[0]:+7.2f} {diff[1]:+7.2f} {diff[2]:+7.2f}")
     print(f"  drift between the two SDK frames {drift[0]:6.2f} {drift[1]:7.2f} {drift[2]:7.2f} %")
-    print(f"  ratio agent/SDK (for WB_UNITY)  {own[0] / max(1e-6, sdk[0]):7.3f} "
+    print(f"  ratio agent/SDK                 {own[0] / max(1e-6, sdk[0]):7.3f} "
           f"{own[1] / max(1e-6, sdk[1]):7.3f} {own[2] / max(1e-6, sdk[2]):7.3f}")  # fmt: skip
-    # The raw values themselves, as 8 bit: what the SDK's gains worked on.
-    bayer = shots[1][1].bayer
-    if bayer is None:
-        raise SystemExit("the camera gave no raw frame")
-    half = linear_rgb(bayer, cam.info.bayer)
-    half_mask = circle_mask(half.shape[0], half.shape[1], 0.48)
-    lin = [float(half[:, :, c][half_mask].mean()) / 256.0 for c in range(3)]
+    lin = raw_means(shots[1][1], cam.info.bayer)
     print(f"  raw values / 256, no gain       {lin[0]:7.2f} {lin[1]:7.2f} {lin[2]:7.2f}")
-    print(f"  the SDK's gain (SDK / raw)      {sdk[0] / max(1e-6, lin[0]):7.3f} "
-          f"{sdk[1] / max(1e-6, lin[1]):7.3f} {sdk[2] / max(1e-6, lin[2]):7.3f}")  # fmt: skip
-    if swept:
-        print("the SDK's picture by white balance value (WB_R = WB_B), gain = SDK / raw:")
+    gain = [sdk[c] / max(1e-6, lin[c]) for c in range(3)]
+    print(f"  the SDK's gain (SDK / raw)      {gain[0]:7.3f} {gain[1]:7.3f} {gain[2]:7.3f}")
+    # Divided by green's, which the SDK leaves alone: the sky's drift drops out.
+    for name, c, control in (("red", 0, Control.WB_R), ("blue", 2, Control.WB_B)):
+        if control in in_force and gain[c] > 0:
+            rel = gain[c] / max(1e-6, gain[1])
+            print(f"  {name}: gain / green's {rel:.3f} at value {in_force[control]}, "
+                  f"unity {in_force[control] / rel:.1f} (profile: "
+                  f"{unity_r if c == 0 else unity_b:g})")  # fmt: skip
+    if swept and lin_after is not None:
+        mid = [(a + b) / 2 for a, b in zip(lin, lin_after, strict=True)]
+        print(f"  raw values / 256 after the sweep {lin_after[0]:6.2f} {lin_after[1]:7.2f} "
+              f"{lin_after[2]:7.2f}")  # fmt: skip
+        print("the SDK's picture by white balance value (WB_R = WB_B); gain = SDK / raw (mean "
+              "of before and after), unity = value / (gain / green's):")  # fmt: skip
         for value, m in swept:
-            g = [m[c] / max(1e-6, lin[c]) for c in range(3)]
+            g = [m[c] / max(1e-6, mid[c]) for c in range(3)]
+            u = [value * g[1] / max(1e-6, g[c]) for c in (0, 2)]
             print(f"  value {value:3d}: mean {m[0]:7.2f} {m[1]:7.2f} {m[2]:7.2f}   "
-                  f"gain {g[0]:6.3f} {g[1]:6.3f} {g[2]:6.3f}")  # fmt: skip
-        xs = [float(value) for value, _ in swept]
-        for name, c in (("red", 0), ("blue", 2)):
-            a, b = line_fit(xs, [m[c] / max(1e-6, lin[c]) for _, m in swept])
-            unity = (1.0 - a) / b if b else float("nan")
-            print(f"  {name}: gain = {a:+.4f} {b:+.5f} x value  (gain 1 at value {unity:.1f})")
-    found = {label: points(frame.image) for label, frame, _ in shots}
+                  f"gain {g[0]:6.3f} {g[1]:6.3f} {g[2]:6.3f}   "
+                  f"unity red {u[0]:6.1f} blue {u[1]:6.1f}")  # fmt: skip
     for label, frame, at in shots:
-        n = len(found[label])
+        n = len(detect(gray(frame.image), MAX_STARS))
         capped = " (the cap)" if n >= MAX_STARS else ""
-        near = "" if label == "sdk-1" else (
-            f", {matched(found[label], found['sdk-1'], (h, w))} of them within "
-            f"{MATCH_PX} px of a star in sdk-1")  # fmt: skip
-        print(f"  {label}: {n} stars{capped}{near}; {solved(frame.image, at, args.lat, args.lon)}")
+        print(f"  {label}: {n} stars{capped}; {solved(frame.image, at, args.lat, args.lon)}")
     change = red[1] / max(1e-6, red[0])
     verdict = "the SDK applies it to raw values" if change > 1.2 else "raw values are untouched"
     print(f"raw red with the red white balance x1.4: x{change:.3f} ({verdict})")

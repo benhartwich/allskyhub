@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from allskyhub_agent.adapters.camera import CaptureRequest, Frame, Image
+from allskyhub_agent.adapters.camera import CaptureRequest, Frame, Image, RawImage
 from allskyhub_agent.core.clock import Clock
 
 
@@ -75,6 +75,10 @@ class SimCamera:
         if self._clock is not None:
             # A real camera blocks for exposure and readout; let simulated time pass the same way.
             self._clock.sleep(req.exposure_us / 1e6 + self._readout_s)
+        if req.raw:
+            # SPEC §4.15: a grey sky as an RGGB mosaic, the 8 bits in the upper byte.
+            bayer: RawImage = mono.astype(np.uint16) * np.uint16(256)
+            return Frame(rgb, req.exposure_us, req.gain, 20.0, bayer, 0)
         return Frame(image=rgb, exposure_us=req.exposure_us, gain=req.gain, sensor_temp_c=20.0)
 
     def close(self) -> None:

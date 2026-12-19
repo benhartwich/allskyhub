@@ -576,6 +576,8 @@ class FrameInfo(_Body):
     bad: Literal["dark", "bright"] | None = None
     # SPEC §4.13: fused with short exposures around the moon; None for every other frame.
     hdr: HdrInfo | None = None
+    # SPEC §4.15: the frame has a linear file for the deep stack; None for every other.
+    linear: bool | None = None
 
 
 class EventKind(StrEnum):

@@ -13,6 +13,7 @@ import numpy as np
 import numpy.typing as npt
 
 Image = npt.NDArray[np.uint8]
+RawImage = npt.NDArray[np.uint16]
 
 
 class CameraError(RuntimeError):
@@ -23,6 +24,8 @@ class CameraError(RuntimeError):
 class CaptureRequest:
     exposure_us: int
     gain: float
+    # SPEC §4.15: take the frame raw; a camera without a raw mode takes it as always.
+    raw: bool = False
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,10 @@ class Frame:
     exposure_us: int
     gain: float
     sensor_temp_c: float | None = None
+    # SPEC §4.15, only for a frame taken raw: the sensor's Bayer mosaic (H x W, 16 bit)
+    # and its pattern (`process.raw.Bayer`); `image` was made from it.
+    bayer: RawImage | None = None
+    bayer_pattern: int = 0
 
 
 class Camera(Protocol):

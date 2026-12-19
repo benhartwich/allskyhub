@@ -1,12 +1,14 @@
 """ZWO ASI camera adapter (SPEC §3, profile `zwo-asi678mc`).
 
 Uses snap mode (`ASIStartExposure`), which handles exposures from microseconds to many
-minutes, and reads RGB24 frames. Exposure and gain are always set manually: the agent's
-own controller decides them (architecture rule 4), never the camera's auto modes.
+minutes, and reads RGB24 frames, or RAW16 ones when a frame is asked for raw (SPEC §4.15).
+Exposure and gain are always set manually: the agent's own controller decides them
+(architecture rule 4), never the camera's auto modes.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,7 +23,23 @@ from allskyhub_agent.adapters.asi_sdk import (
     ExposureStatus,
     ImageType,
 )
-from allskyhub_agent.adapters.camera import CameraError, CaptureRequest, Frame, Image
+from allskyhub_agent.adapters.camera import (
+    CameraError,
+    CaptureRequest,
+    Frame,
+    Image,
+    RawImage,
+)
+from allskyhub_agent.process.raw import develop
+
+log = logging.getLogger(__name__)
+
+# SPEC §4.15: what the SDK's own conversion (RGB24) does, to be rebuilt from RAW16. Both are
+# first assumptions until compared on the reference camera (`tools/raw-compare.py`, which
+# prints the measured ratios): a white balance value of 50 as gain 1, and a gamma of 50 as
+# a straight line.
+WB_UNITY = 50.0
+GAMMA_LINEAR = 50
 
 
 @dataclass(frozen=True)
@@ -60,7 +78,8 @@ class ZwoCamera:
         # Width must be a multiple of 8 and height of 2 (SDK rule).
         self._w = (self._info.width // b) // 8 * 8
         self._h = (self._info.height // b) // 2 * 2
-        api.set_roi(self._id, self._w, self._h, b, ImageType.RGB24)
+        self._type = ImageType.RGB24
+        api.set_roi(self._id, self._w, self._h, b, self._type)
         caps = {c.control: c for c in api.controls(self._id)}
         self._writable = {k for k, c in caps.items() if c.writable}
         self._caps = caps
@@ -79,6 +98,10 @@ class ZwoCamera:
         ):
             if value is not None:
                 self._set(control, value)
+        self._gamma = api.get_control(self._id, Control.GAMMA) if Control.GAMMA in caps else 50
+        if self._gamma != GAMMA_LINEAR:
+            log.warning("ZWO gamma is %d, not %d: raw frames are developed with a guessed "
+                        "curve", self._gamma, GAMMA_LINEAR)  # fmt: skip
 
     @property
     def name(self) -> str:
@@ -103,7 +126,18 @@ class ZwoCamera:
                 self._set(control, value)
                 self._wb_now[control] = value
 
+    def _wb_gain(self, control: Control) -> float:
+        """The white balance in force as a gain (SPEC §4.15)."""
+        value = self._wb_now.get(control, self._wb_base.get(control))
+        return value / WB_UNITY if value else 1.0
+
     def capture(self, req: CaptureRequest) -> Frame:
+        kind = ImageType.RAW16 if req.raw and self._info.is_color else ImageType.RGB24
+        if kind is not self._type:
+            # Between exposures only. The region is the whole sensor, which the SDK centres
+            # itself, so there is no start position to set again (SPEC §4.15).
+            self._api.set_roi(self._id, self._w, self._h, self._cfg.binning, kind)
+            self._type = kind
         self._set(Control.GAIN, round(req.gain))
         self._set(Control.EXPOSURE, max(1, req.exposure_us))
         self._api.start_exposure(self._id)
@@ -122,14 +156,28 @@ class ZwoCamera:
                 raise CameraError("exposure did not finish in time")
             self._sleep(self._cfg.poll_s)
 
+        temp_of = lambda: self._api.get_control(self._id, Control.TEMPERATURE) / 10.0  # noqa: E731
+        if kind is ImageType.RAW16:
+            size = self._w * self._h * 2
+            data = self._api.read_data(self._id, size)
+            bayer: RawImage = np.ndarray(
+                (self._h, self._w), dtype=np.dtype("<u2"), buffer=data[:size]
+            ).astype(np.uint16)
+            image = develop(
+                bayer,
+                self._info.bayer,
+                self._wb_gain(Control.WB_R),
+                self._wb_gain(Control.WB_B),
+                GAMMA_LINEAR / self._gamma if self._gamma > 0 else 1.0,
+            )
+            return Frame(image, req.exposure_us, req.gain, temp_of(), bayer, self._info.bayer)
         size = self._w * self._h * 3
         data = self._api.read_data(self._id, size)
         # ndarray(buffer=...) instead of frombuffer(): numpy 2.5's frombuffer stub is partially
         # unknown to pyright strict.
         bgr = np.ndarray((self._h, self._w, 3), dtype=np.uint8, buffer=data[:size])
         rgb: Image = bgr[:, :, ::-1].copy()  # the SDK delivers BGR
-        temp = self._api.get_control(self._id, Control.TEMPERATURE) / 10.0
-        return Frame(image=rgb, exposure_us=req.exposure_us, gain=req.gain, sensor_temp_c=temp)
+        return Frame(image=rgb, exposure_us=req.exposure_us, gain=req.gain, sensor_temp_c=temp_of())
 
     def close(self) -> None:
         if self._open:

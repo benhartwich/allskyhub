@@ -169,3 +169,59 @@ def test_night_white_balance_scales_the_normal_values() -> None:
     assert len(asi.calls) == n  # unchanged: nothing sent
     cam.set_white_balance(30.0, 1.0)
     assert asi.values[Control.WB_R] == 1000  # the control's maximum
+
+
+# SPEC §4.15: raw frames.
+
+
+class RawAsi(FakeAsi):
+    """The fake SDK with a raw mode: RGGB, red 200, green 100, blue 10 in the upper byte."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.info = CameraInfo(0, "ZWO ASI678MC", 64, 36, True, 2.0, 12, 0)
+        self.values[Control.GAMMA] = 50
+        self.types: list[int] = []
+
+    def set_roi(self, camera_id: int, width: int, height: int, binning: int, img: int) -> None:
+        super().set_roi(camera_id, width, height, binning, img)
+        self.types.append(img)
+
+    def read_data(self, camera_id: int, size: int) -> bytes:
+        if self.roi[3] != ImageType.RAW16:
+            return super().read_data(camera_id, size)
+        raw = np.empty((self.roi[1], self.roi[0]), dtype="<u2")
+        raw[0::2, 0::2], raw[1::2, 1::2] = 200 << 8, 10 << 8
+        raw[0::2, 1::2], raw[1::2, 0::2] = 100 << 8, 100 << 8
+        return raw.tobytes()
+
+
+def test_zwo_takes_a_raw_frame_and_makes_the_same_picture() -> None:
+    api = RawAsi()
+    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50))
+    plain = cam.capture(CaptureRequest(1_000_000, 100.0))
+    assert plain.bayer is None
+    frame = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
+    assert api.roi == (64, 36, 1, ImageType.RAW16)
+    assert frame.bayer is not None
+    assert frame.bayer.shape == (36, 64)
+    assert frame.bayer_pattern == 0
+    # The SDK's own picture of this sky (FakeAsi) is red 200, blue 10.
+    assert frame.image[10, 10].tolist() == [200, 100, 10]
+    assert plain.image[10, 10, 0] == frame.image[10, 10, 0]
+
+
+def test_zwo_changes_the_image_type_only_when_asked() -> None:
+    api = RawAsi()
+    cam, _ = make(api)
+    for raw in (True, True, True, False, False):
+        cam.capture(CaptureRequest(1_000_000, 100.0, raw=raw))
+    assert api.types == [ImageType.RGB24, ImageType.RAW16, ImageType.RGB24]
+
+
+def test_zwo_develops_with_the_white_balance_in_force() -> None:
+    api = RawAsi()
+    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=100))
+    assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 2] == 20
+    cam.set_white_balance(0.5, 1.0)  # SPEC §4.11: factors on the normal values
+    assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 0] == 100

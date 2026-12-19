@@ -1,0 +1,256 @@
+"""Raw frames and linear frames for the deep stack (SPEC §4.15)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pytest
+
+from allskyhub_agent.adapters.camera import CaptureRequest
+from allskyhub_agent.adapters.sim import SimCamera, sky_radiance
+from allskyhub_agent.core.clock import SimClock
+from allskyhub_agent.core.exposure import AutoExposure
+from allskyhub_agent.core.sun import sun_elevation
+from allskyhub_agent.process.raw import (
+    U16,
+    Bayer,
+    decode_png,
+    develop,
+    encode_png,
+    linear_rgb,
+)
+from allskyhub_agent.products.worker import ProductWorker
+from allskyhub_agent.profiles import get_profile
+from allskyhub_agent.runner import Location, LoopConfig, Runner
+from allskyhub_agent.store.images import ImageStore
+from allskyhub_agent.store.linear import LinearStore
+from allskyhub_protocol import FrameInfo, Mode
+
+LOC = Location(50.04, 10.39)
+TZ = ZoneInfo("Europe/Vienna")
+# Astronomical night at LOC: the moon far below the horizon, and 23° above it.
+DARK = datetime(2026, 10, 6, 22, 0, tzinfo=UTC)
+MOONLIT = datetime(2026, 10, 1, 22, 0, tzinfo=UTC)
+
+
+def mosaic(pattern: Bayer, red: int, green: int, blue: int, h: int = 8, w: int = 16) -> U16:
+    """A flat colour as the sensor would give it."""
+    value = {"R": red, "G": green, "B": blue}
+    raw: U16 = np.empty((h, w), dtype=np.uint16)
+    first, second = pattern.name
+    other = {"RG": "GB", "BG": "GR", "GR": "BG", "GB": "RG"}[pattern.name]
+    raw[0::2, 0::2], raw[0::2, 1::2] = value[first], value[second]
+    raw[1::2, 0::2], raw[1::2, 1::2] = value[other[0]], value[other[1]]
+    return raw
+
+
+@pytest.mark.parametrize("pattern", list(Bayer))
+def test_develop_gives_the_colour_for_every_pattern(pattern: Bayer) -> None:
+    raw = mosaic(pattern, 200 << 8, 100 << 8, 20 << 8)
+    image = develop(raw, pattern)
+    assert image.shape == (8, 16, 3)
+    assert image[4, 8].tolist() == [200, 100, 20]  # the upper 8 bits, linear
+
+
+def test_develop_applies_white_balance_and_clips() -> None:
+    raw = mosaic(Bayer.RG, 100 << 8, 100 << 8, 200 << 8)
+    image = develop(raw, Bayer.RG, red=1.5, blue=2.0)
+    assert image[4, 8].tolist() == [150, 100, 255]
+    darker = develop(raw, Bayer.RG, gamma=2.0)[4, 8]
+    assert darker[1] < 100  # an exponent above 1 darkens the mid-tones
+
+
+@pytest.mark.parametrize("pattern", list(Bayer))
+def test_linear_rgb_is_one_pixel_per_cell_untouched(pattern: Bayer) -> None:
+    raw = mosaic(pattern, 40000, 1000, 7)
+    raw[0, 0 if pattern.name[0] == "G" else 1] += 3  # one of the two greens of the first cell
+    linear = linear_rgb(raw, pattern)
+    assert linear.shape == (4, 8, 3)
+    assert linear.dtype == np.uint16
+    assert linear[1, 1].tolist() == [40000, 1000, 7]
+    assert linear[0, 0].tolist() == [40000, 1002, 7]  # the mean of 1000 and 1003, rounded
+
+
+def test_png_keeps_all_16_bits() -> None:
+    rng = np.random.default_rng(3)
+    rgb: U16 = rng.integers(0, 65536, (6, 10, 3)).astype(np.uint16)
+    assert bool((decode_png(encode_png(rgb)) == rgb).all())
+    with pytest.raises(ValueError, match="not a linear frame"):
+        decode_png(b"no png")
+
+
+def runner_at(
+    tmp_path: Path, start: datetime, linear: LinearStore | None, trusted: bool = True
+) -> tuple[Runner, SimClock, SimCamera]:
+    clock = SimClock(start)
+    profile = get_profile("sim")
+    camera = SimCamera(
+        lambda: sky_radiance(sun_elevation(clock.now(), LOC.lat, LOC.lon)),
+        width=160,
+        height=90,
+        clock=clock,
+    )
+    runner = Runner(
+        camera=camera,
+        auto_exposure=AutoExposure(profile.exposure),
+        store=ImageStore(tmp_path, TZ),
+        clock=clock,
+        location=LOC,
+        profile=profile.id,
+        loop=LoopConfig(day_delay_s=60.0, night_delay_s=30.0),
+        mask_radius_frac=profile.image_circle_frac,
+        raw_night=True,
+        linear=linear,
+        time_trusted=lambda: trusted,
+        rotate=180,
+    )
+    return runner, clock, camera
+
+
+def test_dark_moonless_frames_get_a_linear_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    linear = LinearStore(tmp_path)
+    runner, clock, _ = runner_at(tmp_path, DARK, linear)
+    with caplog.at_level("INFO", logger="allskyhub_agent.runner"):
+        info = runner.step()
+        clock.sleep(runner.delay())
+        assert runner.step().linear is True
+    # The time it takes is logged once a night.
+    assert sum("linear frame:" in r.message for r in caplog.records) == 1
+    assert info.mode is Mode.NIGHT
+    assert info.linear is True
+    path = linear.path_for(info.night_id, info.name)
+    assert path is not None
+    assert path.parent == tmp_path / "linear" / info.night_id
+    assert path.name == info.name.replace(".jpg", ".png")
+    data = decode_png(path.read_bytes())
+    assert data.shape == (45, 80, 3)  # half the frame
+    assert info.name in linear.names(info.night_id)
+    # The index and the message carry the mark; a frame without it has no such field.
+    stored = ImageStore(tmp_path, TZ).read_index(info.night_id)
+    assert stored[0].linear is True
+    assert "linear" not in FrameInfo.model_validate(info.model_dump(exclude={"linear"})).model_dump(
+        exclude_none=True
+    )
+
+
+def test_no_linear_file_with_the_moon_up_an_untrusted_clock_or_the_stack_off(
+    tmp_path: Path,
+) -> None:
+    for start, store, trusted in (
+        (MOONLIT, LinearStore(tmp_path / "a"), True),
+        (DARK, LinearStore(tmp_path / "b"), False),
+        (DARK, None, True),
+    ):
+        runner, _, _ = runner_at(tmp_path / "x", start, store, trusted)
+        info = runner.step()
+        assert info.mode is Mode.NIGHT
+        assert info.linear is None
+    assert not (tmp_path / "a" / "linear").exists()
+    assert not (tmp_path / "b" / "linear").exists()
+
+
+def test_raw_only_at_night_and_never_in_twilight_files(tmp_path: Path) -> None:
+    asked: list[bool] = []
+    linear = LinearStore(tmp_path)
+    # 2026-10-06 16:30 UTC: the sun about 1° up; run through dusk into the night.
+    runner, clock, camera = runner_at(tmp_path, datetime(2026, 10, 6, 16, 30, tzinfo=UTC), linear)
+    take = camera.capture
+
+    def capture(req: CaptureRequest):
+        asked.append(req.raw)
+        return take(req)
+
+    camera.capture = capture  # type: ignore[method-assign]
+    infos: list[FrameInfo] = []
+    while clock.now() < datetime(2026, 10, 6, 18, 0, tzinfo=UTC):
+        infos.append(runner.step())
+        clock.sleep(runner.delay())
+    assert [i.mode is Mode.NIGHT for i in infos] == asked  # raw exactly in night mode
+    assert asked[0] is False
+    assert asked[-1] is True
+    assert all(i.linear is None for i in infos)  # the sun is still above -18°
+    assert infos[-1].sun_elevation > -18.0
+
+
+def test_no_linear_file_under_15_percent_free_and_capture_goes_on(tmp_path: Path) -> None:
+    linear = LinearStore(tmp_path, usage=lambda _p: (1000, 149))
+    runner, _, _ = runner_at(tmp_path, DARK, linear)
+    info = runner.step()
+    assert info.linear is None
+    assert info.name.endswith(".jpg")
+    assert linear.names(info.night_id) == []
+
+
+def filled(tmp_path: Path, usage: list[int]) -> LinearStore:
+    store = LinearStore(tmp_path, usage=lambda _p: (1000, usage[0]))
+    frame: U16 = np.zeros((4, 6, 3), dtype=np.uint16)
+    for night in ("20261003", "20261004", "20261006"):
+        for name in ("image-1.jpg", "image-2.jpg"):
+            assert store.save(night, name, frame)
+    return store
+
+
+def test_linear_frames_go_two_days_after_their_night(tmp_path: Path) -> None:
+    store = filled(tmp_path, [500])
+    assert store.cleanup("20261006") == ["20261003", "20261004"]
+    assert store.names("20261006") == ["image-1.jpg", "image-2.jpg"]
+    assert not (tmp_path / "linear" / "20261004").exists()
+    assert store.cleanup("20261007") == []  # last night's stay one more day
+
+
+def test_make_room_removes_the_oldest_first_also_the_current_night(tmp_path: Path) -> None:
+    usage = [500]
+    store = filled(tmp_path, usage)
+    usage[0] = 50
+    seen: list[int] = []
+
+    def measure(_p: Path) -> tuple[int, int]:
+        seen.append(1)
+        return (1000, 50 if len(seen) <= 3 else 200)  # room after three files went
+
+    store = LinearStore(tmp_path, usage=measure)
+    assert store.make_room(10.0) == 3
+    assert store.names("20261003") == []
+    assert store.names("20261004") == ["image-2.jpg"]
+    assert not (tmp_path / "linear" / "20261003").exists()
+    # Still short: everything goes, the newest night too.
+    assert LinearStore(tmp_path, usage=lambda _p: (1000, 50)).make_room(10.0) == 3
+    assert store.names("20261006") == []
+
+
+def test_path_for_takes_only_plain_names(tmp_path: Path) -> None:
+    store = filled(tmp_path, [500])
+    assert store.path_for("20261006", "image-1.jpg") is not None
+    assert store.path_for("20261006", "../20261004/image-1.jpg") is None
+    assert store.path_for("../x", "image-1.jpg") is None
+    assert store.path_for("20261006", "image-9.jpg") is None
+
+
+def test_worker_frees_linear_frames_before_any_night(tmp_path: Path) -> None:
+    images = ImageStore(tmp_path, TZ)
+    for night in ("20261004", "20261005"):
+        images.night_dir(night).mkdir(parents=True)
+    filled(tmp_path, [500])
+    free = [50]
+    linear = LinearStore(tmp_path, usage=lambda _p: (1000, free[0]))
+    worker = ProductWorker(images, linear=linear, min_free_pct=10.0)
+    linear_dir = tmp_path / "linear"
+
+    def usage(_p: Path) -> tuple[int, int]:
+        return (1000, 500)  # room again once the linear frames are gone
+
+    from allskyhub_agent.store import images as images_mod
+
+    original = images_mod._disk_usage  # pyright: ignore[reportPrivateUsage]
+    images_mod._disk_usage = usage  # pyright: ignore[reportPrivateUsage]
+    try:
+        worker._check_free()  # pyright: ignore[reportPrivateUsage]
+    finally:
+        images_mod._disk_usage = original  # pyright: ignore[reportPrivateUsage]
+    assert not any(linear_dir.rglob("*.png"))
+    assert images.night_dir("20261004").is_dir()

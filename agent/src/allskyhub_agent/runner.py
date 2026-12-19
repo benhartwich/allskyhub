@@ -148,6 +148,7 @@ class Runner:
         self._raw_night = raw_night
         self._linear = linear
         self._time_trusted = time_trusted
+        self._linear_night: str | None = None  # the night whose first time was logged
 
     @property
     def mode(self) -> Mode | None:
@@ -240,6 +241,7 @@ class Runner:
                 self._ephemeral = None
             if not keep:
                 self._ephemeral = (nid, name)
+        began = time.monotonic()
         linear = (
             frame.bayer is not None
             and not focus
@@ -254,6 +256,10 @@ class Runner:
                 turn(linear_rgb(frame.bayer, frame.bayer_pattern), self._flip, self._rotate),
             )
         )
+        if linear and self._linear_night != nid:
+            # Once a night: it sits between the exposures, so the Pi's time is worth seeing.
+            self._linear_night = nid
+            log.info("linear frame: %.0f ms", (time.monotonic() - began) * 1000)
         self._moon = self._moon_mode and moon_up
         self._ae.update(mode, Exposure(frame.exposure_us, frame.gain), mean, focus, self._moon)
 

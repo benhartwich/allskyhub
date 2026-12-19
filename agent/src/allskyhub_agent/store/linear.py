@@ -2,6 +2,10 @@
 
 They are the first to go when space runs short: none is written under 15 % free disk, the
 oldest are removed before any night, and none stays longer than two days after its night.
+
+TODO(#626): while the hub fetches, a linear frame is to be held in memory and uploaded from
+there, and written to the card only after two minutes (SPEC §4.15, card wear). Until then
+every one is written here, so no profile may switch `raw_night` on.
 """
 
 from __future__ import annotations

@@ -110,10 +110,17 @@ def runner_at(
     return runner, clock, camera
 
 
-def test_dark_moonless_frames_get_a_linear_file(tmp_path: Path) -> None:
+def test_dark_moonless_frames_get_a_linear_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     linear = LinearStore(tmp_path)
-    runner, _, _ = runner_at(tmp_path, DARK, linear)
-    info = runner.step()
+    runner, clock, _ = runner_at(tmp_path, DARK, linear)
+    with caplog.at_level("INFO", logger="allskyhub_agent.runner"):
+        info = runner.step()
+        clock.sleep(runner.delay())
+        assert runner.step().linear is True
+    # The time it takes is logged once a night.
+    assert sum("linear frame:" in r.message for r in caplog.records) == 1
     assert info.mode is Mode.NIGHT
     assert info.linear is True
     path = linear.path_for(info.night_id, info.name)
@@ -122,7 +129,7 @@ def test_dark_moonless_frames_get_a_linear_file(tmp_path: Path) -> None:
     assert path.name == info.name.replace(".jpg", ".png")
     data = decode_png(path.read_bytes())
     assert data.shape == (45, 80, 3)  # half the frame
-    assert linear.names(info.night_id) == [info.name]
+    assert info.name in linear.names(info.night_id)
     # The index and the message carry the mark; a frame without it has no such field.
     stored = ImageStore(tmp_path, TZ).read_index(info.night_id)
     assert stored[0].linear is True

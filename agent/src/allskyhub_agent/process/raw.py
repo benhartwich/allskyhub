@@ -34,6 +34,13 @@ _DEMOSAIC = {
     Bayer.GR: cv2.COLOR_BayerGRBG2RGB,
     Bayer.GB: cv2.COLOR_BayerGBRG2RGB,
 }
+# Edge-aware: interpolates along edges, not across them. Slower; for comparisons.
+_DEMOSAIC_EA = {
+    Bayer.RG: cv2.COLOR_BayerRGGB2RGB_EA,
+    Bayer.BG: cv2.COLOR_BayerBGGR2RGB_EA,
+    Bayer.GR: cv2.COLOR_BayerGRBG2RGB_EA,
+    Bayer.GB: cv2.COLOR_BayerGBRG2RGB_EA,
+}
 # (row, column) of red, the two greens and blue in a cell.
 _CELL = {
     Bayer.RG: ((0, 0), (0, 1), (1, 0), (1, 1)),
@@ -54,10 +61,19 @@ def _curve(gain: float, gamma: float) -> U8:
     return out
 
 
-def develop(raw: U16, pattern: int, red: float = 1.0, blue: float = 1.0, gamma: float = 1.0) -> U8:
-    """The 8-bit RGB picture of a raw frame (SPEC §4.15): demosaiced, the white balance as
-    gains on red and blue, the curve (`gamma` 1: linear), and the upper 8 bits."""
-    rgb: U16 = np.asarray(cv2.cvtColor(raw, _DEMOSAIC[Bayer(pattern)]), dtype=np.uint16)
+def develop(
+    raw: U16,
+    pattern: int,
+    red: float = 1.0,
+    blue: float = 1.0,
+    gamma: float = 1.0,
+    edge_aware: bool = False,
+) -> U8:
+    """The 8-bit RGB picture of a raw frame (SPEC §4.15): demosaiced (bilinear, or
+    `edge_aware`), the white balance as gains on red and blue, the curve (`gamma` 1:
+    linear), and the upper 8 bits."""
+    code = (_DEMOSAIC_EA if edge_aware else _DEMOSAIC)[Bayer(pattern)]
+    rgb: U16 = np.asarray(cv2.cvtColor(raw, code), dtype=np.uint16)
     out: U8 = np.empty(rgb.shape, dtype=np.uint8)
     for channel, gain in enumerate((red, 1.0, blue)):
         out[:, :, channel] = _curve(round(gain, 4), round(gamma, 4))[rgb[:, :, channel]]

@@ -9,7 +9,8 @@ must not get worse. Run it at night, with the agent stopped (the camera is exclu
         --exposure-s 30 --gain 250 --lat 50.04 --lon 10.39 --out /tmp/raw-compare
     sudo systemctl start allskyhub-agent
 
-It takes the SDK's picture, the raw one and the SDK's again (the sky drifts a little), then
+It takes the SDK's picture and the raw one in turn (`--pairs`, ending with the SDK's: the
+sky drifts, and a star count is only worth something against its neighbours), then
 two short raw frames with a different red white balance to see whether the SDK's white
 balance already sits in the raw values, and the SDK's picture at a few white balance values
 (`--sweep`) with a raw frame after them, to learn which gain the SDK gives a value. The
@@ -23,6 +24,7 @@ from __future__ import annotations
 import argparse
 import sys
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -34,7 +36,8 @@ from allskyhub_agent.adapters.asi_sdk import AsiSdk, Control
 from allskyhub_agent.adapters.camera import CaptureRequest, Frame
 from allskyhub_agent.adapters.zwo import ZwoCamera, ZwoSettings
 from allskyhub_agent.core.metering import circle_mask
-from allskyhub_agent.process.raw import linear_rgb
+from allskyhub_agent.detect.hfr import HfrConfig, star_hfr
+from allskyhub_agent.process.raw import develop, linear_rgb
 from allskyhub_agent.profiles import get_profile
 from allskyhub_solve.solve import detect, solve_verdict
 
@@ -51,6 +54,15 @@ def means(image: U8, mask: npt.NDArray[np.bool_]) -> list[float]:
 def gray(image: U8) -> U8:
     out: U8 = np.asarray(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY), dtype=np.uint8)
     return out
+
+
+def star_line(image: U8) -> tuple[int, str]:
+    """The star count (SPEC §4.15: must not get worse) and how sharp the stars are."""
+    g = gray(image)
+    n = len(detect(g, MAX_STARS))
+    hfr = star_hfr(g, HfrConfig(max_stars=200))
+    sharp = f"HFR {hfr.hfr:.2f} px of {hfr.stars}" if hfr is not None else "HFR -"
+    return n, f"{n:5d} stars{' (the cap)' if n >= MAX_STARS else ''}, {sharp}"
 
 
 def solved(image: U8, at: datetime, lat: float | None, lon: float | None) -> str:
@@ -82,6 +94,8 @@ def main() -> int:
     ap.add_argument("--wb-b", type=int)
     ap.add_argument("--sweep", default="62,75,87,99", help="white balance values for the "
                     "SDK's picture, one exposure each and one more; '' leaves it out")  # fmt: skip
+    ap.add_argument("--pairs", type=int, default=3, help="raw frames, each between two of "
+                    "the SDK's")  # fmt: skip
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     sweep = [int(v) for v in args.sweep.split(",") if v.strip()]
@@ -95,15 +109,21 @@ def main() -> int:
     caps = {c.control: c for c in api.controls(cid)}
     in_force = {c: api.get_control(cid, c) for c in SHOWN if c in caps}
     swept: list[tuple[int, list[float]]] = []
+    pairs = max(1, args.pairs)
     lin_after: list[float] | None = None
     try:
         us = round(args.exposure_s * 1e6)
         shots: list[tuple[str, Frame, datetime]] = []
-        for label, raw in (("sdk-1", False), ("raw", True), ("sdk-2", False)):
+        order = [(f"sdk-{i + 1}", False) for i in range(pairs + 1)]
+        for i in range(pairs):
+            order.insert(2 * i + 1, (f"raw-{i + 1}", True))
+        for label, raw in order:
             at = datetime.now(UTC)
             frame = cam.capture(CaptureRequest(us, args.gain, raw))
             shots.append((label, frame, at))
             PILImage.fromarray(frame.image).save(args.out / f"{label}.jpg", quality=95)
+            if frame.bayer is not None:  # for a look at it later, off the camera
+                cv2.imwrite(str(args.out / f"{label}-bayer.png"), frame.bayer)
         # Does the SDK's white balance already sit in the raw values? Two short frames.
         short = CaptureRequest(max(1, us // 10), args.gain, raw=True)
         red: list[float] = []
@@ -135,24 +155,27 @@ def main() -> int:
         cam.close()
 
     by_label = {label: means(frame.image, mask) for label, frame, _ in shots}
-    sdk = [(a + b) / 2 for a, b in zip(by_label["sdk-1"], by_label["sdk-2"], strict=True)]
-    own = by_label["raw"]
-    drift = [abs(a - b) / max(1e-6, (a + b) / 2) * 100 for a, b
-             in zip(by_label["sdk-1"], by_label["sdk-2"], strict=True)]  # fmt: skip
+    sdks = [m for label, m in by_label.items() if label.startswith("sdk")]
+    raws = [m for label, m in by_label.items() if label.startswith("raw")]
+    sdk = [sum(m[c] for m in sdks) / len(sdks) for c in range(3)]
+    own = [sum(m[c] for m in raws) / len(raws) for c in range(3)]
+    drift = [(max(m[c] for m in sdks) - min(m[c] for m in sdks)) / max(1e-6, sdk[c]) * 100
+             for c in range(3)]  # fmt: skip
     print(f"{w}x{h}, {args.exposure_s:g} s, gain {args.gain:g}, Bayer pattern {cam.info.bayer}")
     print("controls in force (min..max, default):")
     for control, value in in_force.items():
         cap = caps[control]
         print(f"  {control.name:6s} {value:5d}   ({cap.min_value}..{cap.max_value}, {cap.default})")
     print("mean in the image circle (0..255)   red     green   blue")
-    print(f"  SDK (RGB24), mean of two        {sdk[0]:7.2f} {sdk[1]:7.2f} {sdk[2]:7.2f}")
-    print(f"  agent (from RAW16)              {own[0]:7.2f} {own[1]:7.2f} {own[2]:7.2f}")
+    print(f"  SDK (RGB24), mean of them       {sdk[0]:7.2f} {sdk[1]:7.2f} {sdk[2]:7.2f}")
+    print(f"  agent (from RAW16), mean        {own[0]:7.2f} {own[1]:7.2f} {own[2]:7.2f}")
     diff = [(o - s) / max(1e-6, s) * 100 for o, s in zip(own, sdk, strict=True)]
     print(f"  difference in %                 {diff[0]:+7.2f} {diff[1]:+7.2f} {diff[2]:+7.2f}")
-    print(f"  drift between the two SDK frames {drift[0]:6.2f} {drift[1]:7.2f} {drift[2]:7.2f} %")
+    print(f"  spread of the SDK frames        {drift[0]:7.2f} {drift[1]:7.2f} {drift[2]:7.2f} %")
     print(f"  ratio agent/SDK                 {own[0] / max(1e-6, sdk[0]):7.3f} "
           f"{own[1] / max(1e-6, sdk[1]):7.3f} {own[2] / max(1e-6, sdk[2]):7.3f}")  # fmt: skip
-    lin = raw_means(shots[1][1], cam.info.bayer)
+    lins = [raw_means(f, cam.info.bayer) for _, f, _ in shots if f.bayer is not None]
+    lin = [sum(m[c] for m in lins) / len(lins) for c in range(3)]
     print(f"  raw values / 256, no gain       {lin[0]:7.2f} {lin[1]:7.2f} {lin[2]:7.2f}")
     gain = [sdk[c] / max(1e-6, lin[c]) for c in range(3)]
     print(f"  the SDK's gain (SDK / raw)      {gain[0]:7.3f} {gain[1]:7.3f} {gain[2]:7.3f}")
@@ -175,10 +198,29 @@ def main() -> int:
             print(f"  value {value:3d}: mean {m[0]:7.2f} {m[1]:7.2f} {m[2]:7.2f}   "
                   f"gain {g[0]:6.3f} {g[1]:6.3f} {g[2]:6.3f}   "
                   f"unity red {u[0]:6.1f} blue {u[1]:6.1f}")  # fmt: skip
+    # SPEC §4.15: the star count must not get worse. In the order taken, so the sky's
+    # change shows; then each raw frame once more with the edge-aware demosaic.
+    print("stars, in the order taken:")
+    counts: dict[str, int] = {}
     for label, frame, at in shots:
-        n = len(detect(gray(frame.image), MAX_STARS))
-        capped = " (the cap)" if n >= MAX_STARS else ""
-        print(f"  {label}: {n} stars{capped}; {solved(frame.image, at, args.lat, args.lon)}")
+        counts[label], text = star_line(frame.image)
+        print(f"  {label:6s} {text}; {solved(frame.image, at, args.lat, args.lon)}")
+    wb = [in_force.get(Control.WB_R, 0) / unity_r or 1.0,
+          in_force.get(Control.WB_B, 0) / unity_b or 1.0]  # fmt: skip
+    for label, frame, _ in shots:
+        if frame.bayer is not None:
+            again = develop(frame.bayer, cam.info.bayer, wb[0], wb[1], edge_aware=True)
+            print(f"  {label:6s} {star_line(again)[1]} (edge-aware demosaic)")
+    rel: list[float] = []
+    for i in range(1, pairs + 1):
+        around = (counts[f"sdk-{i}"] + counts[f"sdk-{i + 1}"]) / 2
+        rel.append((counts[f"raw-{i}"] - around) / max(1.0, around) * 100)
+    sdk_n = [counts[f"sdk-{i}"] for i in range(1, pairs + 2)]
+    step = max(abs(a - b) / max(1.0, (a + b) / 2) * 100 for a, b in pairwise(sdk_n))
+    print("  raw against the mean of the SDK frames before and after: "
+          + ", ".join(f"{r:+.1f} %" for r in rel)
+          + f"; mean {sum(rel) / len(rel):+.1f} %; largest step between two SDK frames "
+          f"{step:.1f} %")  # fmt: skip
     change = red[1] / max(1e-6, red[0])
     verdict = "the SDK applies it to raw values" if change > 1.2 else "raw values are untouched"
     print(f"raw red with the red white balance x1.4: x{change:.3f} ({verdict})")

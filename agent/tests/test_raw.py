@@ -427,6 +427,7 @@ def test_the_camera_stacks_its_linear_frames_and_removes_them(tmp_path: Path) ->
     folder = store.night_dir(night)
     assert (folder / DEEPSTACK).is_file()
     assert (folder / DEEPSTACK_LINEAR).is_file()
+    assert (folder / "deepstack-rest.jpg").is_file()
     assert linear.names(night) == []  # gone once the stack was built from them
 
 
@@ -435,11 +436,15 @@ def test_the_camera_leaves_the_stack_to_a_hub_that_fetched(tmp_path: Path) -> No
     first = linear.names(night)[0]
     linear.fetched(night, first)
     assert linear.hub_fetched(night)
+    mark = tmp_path / "linear" / f"{night}.fetched"
+    written = mark.stat().st_mtime_ns
+    linear.fetched(night, linear.names(night)[0])  # the mark is written once a night
+    assert mark.stat().st_mtime_ns == written
     result = build_night(
         store, night, ProductConfig(keogram=False, startrails=False, timelapse=False), place, linear
     )
     assert result.skipped[DEEPSTACK] == "the hub builds it from the linear frames"
-    assert len(linear.names(night)) == 21  # they wait for the hub
+    assert len(linear.names(night)) == 20  # they wait for the hub
     assert LinearStore(tmp_path).hub_fetched(night)  # also after a restart
     later = (datetime.strptime(night, "%Y%m%d") + timedelta(days=3)).strftime("%Y%m%d")  # noqa: DTZ007
     linear.cleanup(later)

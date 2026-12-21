@@ -68,6 +68,9 @@ class LinearStack:
     sky: Mask  # where the stack has sky
     image: U8  # stretched, for `deepstack.jpg`
     frames: int
+    # The large-scale rest taken off the middle frame, as a picture (dark to bright over
+    # its own range): to see on a real night whether it takes the Milky Way's glow too.
+    rest: U8 | None = None
 
 
 def usable(frames: list[FrameInfo]) -> list[FrameInfo]:
@@ -248,18 +251,41 @@ def stack(
         del samples
     flat = _flat(still) if still is not None else None
     ref = frames[len(frames) // 2].captured_at
+    sampled = sky[:: ds.SAMPLE, :: ds.SAMPLE]
+    seen: dict[str, U8] = {}
 
     def warped() -> Iterator[tuple[F32, F32]]:
         for f, img in prepared(frames):
             if still is not None and flat is not None:
                 # In this frame's own brightness, as for the JPEGs: the sky's level drifts.
+                # Over the sky only: the black outside the image circle says nothing.
                 for c in range(3):
-                    level = float(np.median(still[:: ds.SAMPLE, :: ds.SAMPLE, c]))
-                    here = float(np.median(img[:: ds.SAMPLE, :: ds.SAMPLE, c]))
+                    level = float(np.median(still[:: ds.SAMPLE, :: ds.SAMPLE, c][sampled]))
+                    here = float(np.median(img[:: ds.SAMPLE, :: ds.SAMPLE, c][sampled]))
                     gain = here / level if level > 1e-6 else 1.0
                     img[..., c] -= still[..., c] * min(max(gain, 0.5), 2.0)
                 img /= flat
-            img -= _rest(img, sky)
+            rest = _rest(img, sky)
+            if f.captured_at == ref and sky.any():
+                # Kept once, for the eye and the log: how large the rest is against the
+                # sky's own noise in this frame.
+                values = rest[sky]
+                lo, hi = float(values.min()), float(values.max())
+                left = (img - rest)[..., 1][sky]
+                noise = 1.4826 * float(np.median(np.abs(left - np.median(left))))
+                seen["rest"] = np.asarray(
+                    cv2.resize(
+                        np.where(sky[..., None], (rest - lo) / max(hi - lo, 1e-6) * 255.0, 0.0),
+                        (max(w // 4, 1), max(h // 4, 1)),
+                        interpolation=cv2.INTER_AREA,
+                    ),
+                    dtype=np.uint8,
+                )
+                if "logged" not in seen:
+                    seen["logged"] = np.zeros(0, np.uint8)
+                    log.info("deep stack rest: taken off the middle frame, %.4g to %.4g "
+                             "(the sky's noise there: %.4g)", lo, hi, noise)  # fmt: skip
+            img -= rest
             mx, my = turn.maps((f.captured_at - ref).total_seconds())
             moved = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
                               borderValue=0)  # fmt: skip
@@ -312,7 +338,7 @@ def stack(
         levels,
         ", black level from the sky's darkest pixels" if prepare.from_sky else "",
     )
-    return LinearStack(result, covered, image, used)
+    return LinearStack(result, covered, image, used, seen.get("rest"))
 
 
 def save_tiff(path: Path, stacked: LinearStack) -> None:

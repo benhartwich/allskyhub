@@ -138,10 +138,12 @@ class TokenResponse(_Model):
 
 
 class FrameVariant(StrEnum):
-    """Which image of a frame to upload (SPEC §6.5)."""
+    """Which image of a frame to upload (SPEC §6.5). `linear` is the frame's linear file
+    (§4.15), for `upload_frame` only."""
 
     FULL = "full"
     THUMB = "thumb"
+    LINEAR = "linear"
 
 
 class EventVariant(StrEnum):

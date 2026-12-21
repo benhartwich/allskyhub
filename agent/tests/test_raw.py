@@ -254,3 +254,96 @@ def test_worker_frees_linear_frames_before_any_night(tmp_path: Path) -> None:
         images_mod._disk_usage = original  # pyright: ignore[reportPrivateUsage]
     assert not any(linear_dir.rglob("*.png"))
     assert images.night_dir("20261004").is_dir()
+
+
+# SPEC §4.15 Space: held in memory while the hub fetches (#626).
+
+
+class Tick:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def _held_store(tmp_path: Path) -> tuple[LinearStore, Tick, U16]:
+    tick = Tick()
+    store = LinearStore(tmp_path, usage=lambda _: (100, 80), monotonic=tick)
+    rgb = np.full((4, 6, 3), 700, dtype=np.uint16)
+    return store, tick, rgb
+
+
+def test_linear_frame_goes_to_the_card_while_the_hub_does_not_fetch(tmp_path: Path) -> None:
+    store, _, rgb = _held_store(tmp_path)
+    assert store.save("20261007", "a.jpg", rgb)
+    assert store.path_for("20261007", "a.jpg") is not None
+
+
+def test_linear_frame_waits_in_memory_while_the_hub_fetches(tmp_path: Path) -> None:
+    store, tick, rgb = _held_store(tmp_path)
+    store.save("20261007", "a.jpg", rgb)
+    data = store.read("20261007", "a.jpg")
+    assert data is not None
+    assert (decode_png(data) == rgb).all()
+    store.fetched("20261007", "a.jpg")  # the hub's 204: gone from the card
+    assert store.read("20261007", "a.jpg") is None
+
+    tick.t += 60
+    assert store.save("20261007", "b.jpg", rgb)
+    assert store.path_for("20261007", "b.jpg") is None  # not on the card
+    assert store.names("20261007") == ["b.jpg"]
+    assert store.read("20261007", "b.jpg") is not None
+    store.fetched("20261007", "b.jpg")
+    assert store.names("20261007") == []
+    assert not (tmp_path / "linear" / "20261007" / "b.png").exists()
+
+
+def test_linear_frame_is_written_after_two_minutes_in_memory(tmp_path: Path) -> None:
+    store, tick, rgb = _held_store(tmp_path)
+    store.fetched("20261007", "none.jpg")
+    store.save("20261007", "a.jpg", rgb)
+    tick.t += 119
+    assert store.flush() == 0
+    assert store.path_for("20261007", "a.jpg") is None
+    tick.t += 1
+    assert store.flush() == 1
+    assert store.path_for("20261007", "a.jpg") is not None
+    assert store.read("20261007", "a.jpg") is not None  # still there for a late fetch
+
+
+def test_at_most_three_linear_frames_wait_in_memory(tmp_path: Path) -> None:
+    store, tick, rgb = _held_store(tmp_path)
+    store.fetched("20261007", "none.jpg")
+    for name in ("a.jpg", "b.jpg", "c.jpg", "d.jpg"):
+        tick.t += 20
+        store.save("20261007", name, rgb)
+    assert store.path_for("20261007", "a.jpg") is not None  # the oldest went to the card
+    assert [store.path_for("20261007", n) for n in ("b.jpg", "c.jpg", "d.jpg")] == [None] * 3
+    assert store.names("20261007") == ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+
+
+def test_the_hub_no_longer_fetches_after_five_minutes(tmp_path: Path) -> None:
+    store, tick, rgb = _held_store(tmp_path)
+    store.fetched("20261007", "none.jpg")
+    tick.t += 301
+    store.save("20261007", "a.jpg", rgb)
+    assert store.path_for("20261007", "a.jpg") is not None
+
+
+def test_flush_everything_writes_what_waits(tmp_path: Path) -> None:
+    store, _, rgb = _held_store(tmp_path)
+    store.fetched("20261007", "none.jpg")
+    store.save("20261007", "a.jpg", rgb)
+    assert store.flush(everything=True) == 1
+    assert store.path_for("20261007", "a.jpg") is not None
+
+
+def test_held_linear_frame_is_dropped_when_the_disk_is_full(tmp_path: Path) -> None:
+    tick = Tick()
+    store = LinearStore(tmp_path, usage=lambda _: (100, 10), monotonic=tick)
+    store.fetched("20261007", "none.jpg")
+    assert store.save("20261007", "a.jpg", np.zeros((2, 2, 3), dtype=np.uint16))  # in memory
+    tick.t += 120
+    assert store.flush() == 1
+    assert store.read("20261007", "a.jpg") is None

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -348,3 +350,32 @@ def test_held_linear_frame_is_dropped_when_the_disk_is_full(tmp_path: Path) -> N
     tick.t += 120
     assert store.flush() == 1
     assert store.read("20261007", "a.jpg") is None
+
+
+def test_a_fetch_during_the_write_leaves_no_file_behind(tmp_path: Path) -> None:
+    """A frame the hub fetches while it goes from memory to the card must not stay on the
+    card (it would be fetched or stacked twice), and is found the whole time."""
+    store, tick, rgb = _held_store(tmp_path)
+    store.fetched("20261007", "none.jpg")
+    store.save("20261007", "a.jpg", rgb)
+    tick.t += 120
+    seen: list[bytes | None] = []
+
+    def fetch() -> None:
+        seen.append(store.read("20261007", "a.jpg"))
+        store.fetched("20261007", "a.jpg")
+
+    hub = threading.Thread(target=fetch)
+    write = store._write  # pyright: ignore[reportPrivateUsage]
+
+    def slow_write(key: tuple[str, str], data: bytes) -> bool:
+        hub.start()  # the hub's thread comes while the file is being written
+        time.sleep(0.05)
+        return write(key, data)
+
+    store._write = slow_write  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+    assert store.flush() == 1
+    hub.join(5)
+    assert seen[0] is not None
+    assert store.read("20261007", "a.jpg") is None
+    assert not (tmp_path / "linear" / "20261007" / "a.png").exists()

@@ -22,6 +22,7 @@ from allskyhub_protocol import (
     CloseCode,
     EventVariant,
     FrameVariant,
+    ProductKind,
     SetSettingsArgs,
     invalid_settings,
 )
@@ -644,6 +645,8 @@ async def products(
             pending=registry.is_pending(device.id, night_id, p.name, FrameVariant.FULL, "product"),
         )
         for p in await archive.night_products(db, device.id, night_id)
+        # The stack before stretching is a 32-bit TIFF: no app shows it (SPEC §5.2).
+        if p.kind != ProductKind.DEEPSTACK_LINEAR.value
     ]
 
 

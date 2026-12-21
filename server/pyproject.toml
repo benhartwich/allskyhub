@@ -14,6 +14,8 @@ dependencies = [
   # Their meteors (SPEC §10.3, §10.7): the camera's detection of one frame and its
   # neighbours, shared in the workspace (GPL-3, like the solver).
   "allskyhub-detect",
+  # SPEC §5.2: the deep stack from linear frames, the code the camera uses.
+  "allskyhub-stack",
   "fastapi>=0.118",
   "uvicorn[standard]>=0.37",
   "sqlalchemy[asyncio]>=2.0.43",
@@ -52,6 +54,7 @@ allskyhub-design = { workspace = true }
 allskyhub-sky = { workspace = true }
 allskyhub-solve = { workspace = true }
 allskyhub-detect = { workspace = true }
+allskyhub-stack = { workspace = true }
 
 [project.scripts]
 allskyhub-server = "allskyhub_server.cli:main"

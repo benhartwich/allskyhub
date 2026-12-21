@@ -65,6 +65,7 @@ from allskyhub_server.devices.discord import Discord, Poster
 from allskyhub_server.devices.domains import HostMap
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.linear_fetch import LinearFetch
+from allskyhub_server.devices.linear_stack import LinearStacker
 from allskyhub_server.devices.map_tiles import MapTiles
 from allskyhub_server.devices.renders import Renderer
 from allskyhub_server.devices.satellite_match import SatelliteCatalogue
@@ -320,6 +321,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tasks = [
             cleanup,
             asyncio.create_task(app.state.renderer.run_forever()),
+            asyncio.create_task(
+                LinearStacker(app.state.sessionmaker, app.state.images).run_forever()
+            ),
             asyncio.create_task(
                 domains.run_forever(app.state.sessionmaker, settings.data_dir, app.state.hosts)
             ),

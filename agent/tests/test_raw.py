@@ -29,6 +29,7 @@ from allskyhub_agent.products.build import (
     DEEPSTACK_LINEAR,
     ProductConfig,
     build_night,
+    night_products,
 )
 from allskyhub_agent.products.worker import ProductWorker
 from allskyhub_agent.profiles import get_profile
@@ -429,6 +430,16 @@ def test_the_camera_stacks_its_linear_frames_and_removes_them(tmp_path: Path) ->
     assert (folder / DEEPSTACK_LINEAR).is_file()
     assert (folder / "deepstack-rest.jpg").is_file()
     assert linear.names(night) == []  # gone once the stack was built from them
+    # SPEC §5.2: the stack before stretching is announced too (kind deepstack_linear, no
+    # thumbnail); a hub that does not know the kind skips the entry (§6.1).
+    announced = night_products(store, night)
+    assert announced is not None
+    kept = {p.kind.value: p for p in announced.products}["deepstack_linear"]
+    assert (kept.name, kept.content_type, kept.thumbnail) == (
+        DEEPSTACK_LINEAR,
+        "image/tiff",
+        False,
+    )
 
 
 def test_the_camera_leaves_the_stack_to_a_hub_that_fetched(tmp_path: Path) -> None:

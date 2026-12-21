@@ -341,6 +341,16 @@ def stack(
     return LinearStack(result, covered, image, used, seen.get("rest"))
 
 
+def decode(data: bytes) -> U16:
+    """A linear frame's PNG (SPEC §4.15: 16-bit RGB) as an array."""
+    buf = np.ndarray((len(data),), dtype=np.uint8, buffer=data)
+    bgr = cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)
+    if bgr is None or bgr.dtype != np.uint16 or bgr.ndim != 3:  # pyright: ignore[reportUnnecessaryComparison]
+        raise ValueError("not a linear frame")
+    out: U16 = np.asarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), dtype=np.uint16)
+    return out
+
+
 def save_tiff(path: Path, stacked: LinearStack) -> None:
     """`deepstack-linear.tif` (SPEC §5.2): 32-bit float RGB, not stretched, the sky mask as
     alpha (1 where the stack has sky). A plain TIFF, uncompressed, in one strip, written

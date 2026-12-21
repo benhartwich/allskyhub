@@ -68,6 +68,7 @@ PRODUCT_TITLES = {
     "day_timelapse": "Zeitraffer am Tag",
     "day_keogram": "Keogramm am Tag",
     "deepstack": "Milchstraße (Tiefenstapel)",
+    "deepstack_linear": "Tiefenstapel, ungestreckt (TIFF)",
     "panorama": "Panorama",
     "starogram": "Sternspuren-Video",
 }
@@ -78,6 +79,7 @@ PRODUCT_TITLES_EN = {
     "day_timelapse": "Daytime timelapse",
     "day_keogram": "Daytime keogram",
     "deepstack": "Milky Way (deep stack)",
+    "deepstack_linear": "Deep stack, not stretched (TIFF)",
     "panorama": "Panorama",
     "starogram": "Star trails video",
 }

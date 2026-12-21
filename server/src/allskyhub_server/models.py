@@ -709,6 +709,23 @@ class EstimatedNight(Base):
     )
 
 
+class LinearNight(Base):
+    """What became of a night's linear frames on the hub (SPEC §4.15, §5.2): a deep stack
+    ("built") or none; the frames go three days after ``built_at`` (``cleared_at``)."""
+
+    __tablename__ = "linear_night"
+
+    device_id: Mapped[str] = mapped_column(
+        ForeignKey("device.id", ondelete="CASCADE"), primary_key=True
+    )
+    night_id: Mapped[str] = mapped_column(String(8), primary_key=True)
+    state: Mapped[str] = mapped_column(String(8))
+    frames: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(String(128))
+    built_at: Mapped[dt.datetime] = mapped_column(_tz())
+    cleared_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+
+
 class RenderJob(Base):
     """A timelapse or a keogram over several nights, made on the hub from the archive's
     thumbnails (roadmap C8). The file lives with the camera's images."""

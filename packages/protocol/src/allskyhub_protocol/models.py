@@ -682,6 +682,8 @@ class ProductKind(StrEnum):
     DEEPSTACK = "deepstack"  # SPEC §5.2 (roadmap R6)
     PANORAMA = "panorama"  # SPEC §5.2 (roadmap R7)
     STAROGRAM = "starogram"  # SPEC §5.2 (roadmap R7)
+    # SPEC §5.2 "From linear frames": the stack before stretching, never shown as a picture.
+    DEEPSTACK_LINEAR = "deepstack_linear"
 
 
 PRODUCT_NAMES: dict[ProductKind, tuple[str, str]] = {
@@ -693,6 +695,7 @@ PRODUCT_NAMES: dict[ProductKind, tuple[str, str]] = {
     ProductKind.DEEPSTACK: ("deepstack.jpg", "image/jpeg"),
     ProductKind.PANORAMA: ("panorama.mp4", "video/mp4"),
     ProductKind.STAROGRAM: ("starogram.mp4", "video/mp4"),
+    ProductKind.DEEPSTACK_LINEAR: ("deepstack-linear.tif", "image/tiff"),
 }
 
 
@@ -703,7 +706,7 @@ class ProductFile(BaseModel):
 
     kind: ProductKind
     name: str
-    content_type: Literal["image/jpeg", "video/mp4"]
+    content_type: Literal["image/jpeg", "video/mp4", "image/tiff"]
     size: int = Field(ge=0)
     thumbnail: bool
     duration_s: float | None = Field(default=None, ge=0)

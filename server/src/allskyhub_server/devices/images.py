@@ -37,6 +37,13 @@ class ImageStore:
         """``night_id`` and ``name`` are validated by the API (no path separators)."""
         return self._inside(device_id, self.root / device_id / night_id / variant.value / name)
 
+    def linear_path(self, device_id: str, night_id: str, name: str) -> Path:
+        """A frame's linear file (SPEC §4.15), a PNG next to the other variants."""
+        png = Path(name).stem + ".png"
+        return self._inside(
+            device_id, self.root / device_id / night_id / FrameVariant.LINEAR.value / png
+        )
+
     def save_frame(
         self,
         device_id: str,
@@ -149,7 +156,10 @@ class ImageStore:
 
     def delete_frame(self, device_id: str, night_id: str, name: str, variant: FrameVariant) -> None:
         try:
-            path = self.frame_path(device_id, night_id, name, variant)
+            if variant is FrameVariant.LINEAR:
+                path = self.linear_path(device_id, night_id, name)
+            else:
+                path = self.frame_path(device_id, night_id, name, variant)
         except ValueError:  # a name that never was a file of this camera: nothing to delete
             return
         path.unlink(missing_ok=True)

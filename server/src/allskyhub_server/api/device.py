@@ -73,6 +73,7 @@ from allskyhub_server.devices.connections import Connection, ConnectionRegistry
 from allskyhub_server.devices.discord import Discord
 from allskyhub_server.devices.events import dismissed, has_frame, image_rev
 from allskyhub_server.devices.images import JPEG_MAGIC, ImageStore, jpeg_size
+from allskyhub_server.devices.linear_fetch import LinearFetch
 from allskyhub_server.devices.space_weather import KpCache
 from allskyhub_server.models import (
     Device,
@@ -255,6 +256,8 @@ async def upload_frame(
     # be retried within the window.
     if not registry.is_requested(info.device_id, night_id, name, variant):
         raise HTTPException(404, "Upload was not requested")
+    if variant is FrameVariant.LINEAR:
+        return await _upload_linear(request, db, settings, info.device_id, night_id, name)
     data = await _read_jpeg(request, settings)
     if not registry.take_upload(info.device_id, night_id, name, variant):
         raise HTTPException(404, "Upload was not requested")  # taken by a parallel upload
@@ -286,6 +289,61 @@ async def upload_frame(
             .where(Device.id == info.device_id)
             .values({"latest_image_at": _now()} if full else {"latest_thumb_at": _now()})
         )
+    await db.commit()
+    return Response(status_code=204)
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+async def _upload_linear(
+    request: Request,
+    db: AsyncSession,
+    settings: Settings,
+    device_id: str,
+    night_id: str,
+    name: str,
+) -> Response:
+    """SPEC §6.5, §4.15: a frame's linear file (``image/png``), streamed to disk. A
+    rejected upload keeps the request, so the device can retry."""
+    if request.headers.get("content-type", "").split(";")[0].strip() != "image/png":
+        raise HTTPException(400, "Content-Type must be image/png")
+    limit = settings.max_linear_mb * 1024 * 1024
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(413, "Linear frame too large")
+    registry: ConnectionRegistry = request.app.state.connections
+    store: ImageStore = request.app.state.images
+    target = store.linear_path(device_id, night_id, name)
+    await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".part")
+    tmp = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            size, head, buffer = 0, b"", bytearray()
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, "Linear frame too large")
+                if len(head) < len(PNG_MAGIC):
+                    head = (head + chunk)[: len(PNG_MAGIC)]
+                buffer.extend(chunk)
+                if len(buffer) >= 1024 * 1024:
+                    await asyncio.to_thread(fh.write, bytes(buffer))
+                    buffer.clear()
+            await asyncio.to_thread(fh.write, bytes(buffer))
+        if head != PNG_MAGIC:
+            raise HTTPException(400, "Not a PNG image")
+        if not registry.take_upload(device_id, night_id, name, FrameVariant.LINEAR):
+            raise HTTPException(404, "Upload was not requested")
+        await asyncio.to_thread(tmp.replace, target)
+    finally:
+        await asyncio.to_thread(tmp.unlink, missing_ok=True)
+    await db.execute(
+        update(Frame)
+        .where(Frame.device_id == device_id, Frame.night_id == night_id, Frame.name == name)
+        .values(has_linear=True)
+    )
     await db.commit()
     return Response(status_code=204)
 
@@ -440,6 +498,7 @@ async def device_ws(websocket: WebSocket) -> None:
                 await websocket.close(code)
 
     kp: KpCache = websocket.app.state.kp
+    linear_fetch: LinearFetch = websocket.app.state.linear_fetch
     conn = Connection(info.device_id, send_text, close)
     old = await registry.attach(conn)
 
@@ -507,7 +566,9 @@ async def device_ws(websocket: WebSocket) -> None:
                 )
             try:
                 await bucket.take()  # a flooding device is slowed down, nothing is lost
-                await _handle(raw, conn, maker, settings, registry, notifier, store, kp)
+                await _handle(
+                    raw, conn, maker, settings, registry, notifier, store, kp, linear_fetch
+                )
             finally:
                 took = time.monotonic() - started
                 if slow is not None:
@@ -687,6 +748,7 @@ async def _handle(
     notifier: Notifier,
     store: ImageStore,
     kp: KpCache,
+    linear_fetch: LinearFetch,
 ) -> None:
     try:
         env = parse_envelope(raw)
@@ -712,6 +774,8 @@ async def _handle(
         _background(local_access.deliver(maker, registry, conn.device_id))
         # SPEC §6.4 Labels: labels set on the hub until the camera acknowledges them.
         _background(labels.deliver(maker, registry, conn.device_id))
+        # SPEC §4.15: linear frames the hub missed while the camera was away.
+        await linear_fetch.restart(conn.device_id)
     elif isinstance(body, Status):
         last = await _last_status(maker, conn.device_id)
         before = _safe(last)
@@ -740,7 +804,7 @@ async def _handle(
             )
             _background(notifier.aurora(conn.device_id, kp))
     elif isinstance(body, FrameInfo):
-        await _on_frame(body, conn, maker, settings, registry)
+        await _on_frame(body, conn, maker, settings, registry, linear_fetch)
     elif isinstance(body, Products):
         await _on_products(body, conn, maker, registry)
     elif isinstance(body, Event):
@@ -776,6 +840,7 @@ async def _on_frame(
     maker: async_sessionmaker[AsyncSession],
     settings: Settings,
     registry: ConnectionRegistry,
+    linear_fetch: LinearFetch,
 ) -> None:
     """SPEC §6.5: the hub decides what to fetch.
 
@@ -812,7 +877,10 @@ async def _on_frame(
         wished = not bad and registry.take_wish(conn.device_id)
         want_full = (full_due and not bad) or wished or registry.is_live(conn.device_id)
         want_thumb = (thumb_due or want_full) and not bad
-        if want_thumb or want_full:
+        # SPEC §4.15: the hub stacks for this camera, so it keeps and fetches every frame
+        # that has a linear file.
+        want_linear = bool(frame.linear) and device.stack_linear
+        if want_thumb or want_full or want_linear:
             await db.execute(
                 pg_insert(Frame)
                 .values(
@@ -826,10 +894,15 @@ async def _on_frame(
                     mean=frame.mean,
                     sun_elevation=frame.sun_elevation,
                     hdr=frame.hdr.model_dump(mode="json") if frame.hdr else None,
+                    bad=frame.bad,
+                    linear=bool(frame.linear),
+                    wb=frame.wb.model_dump(mode="json") if frame.wb else None,
                 )
                 .on_conflict_do_nothing(index_elements=["device_id", "night_id", "name"])
             )
         await db.commit()
+    if want_linear:
+        linear_fetch.kick(conn.device_id)
     if want_full:
         await registry.request_upload(conn.device_id, frame.night_id, frame.name, FrameVariant.FULL)
     if want_thumb:

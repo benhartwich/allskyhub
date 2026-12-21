@@ -363,6 +363,38 @@ async def grow_storage(
     )  # fmt: skip
 
 
+@router.post("/admin/stack-linear")
+async def stack_linear(
+    request: Request,
+    db: DbSession,
+    session: CurrentSession,
+    settings: SettingsDep,
+    device_id: Annotated[str, Form(max_length=26)],
+    on: Annotated[bool, Form()] = False,
+) -> Response:
+    """SPEC §4.15 "Who stacks": the hub fetches this camera's linear frames and builds its
+    deep stack, or leaves that to the camera again."""
+    admin_only(session, settings)
+    device = await db.get(Device, device_id.strip().lower())
+    if device is None or device.owner_id is None or device.kind == "station":
+        error = tr("Keine gekoppelte Kamera mit dieser ID.", "No paired camera with this ID.")
+        return await page(request, db, session, 400, error=error)
+    device.stack_linear = on
+    await db.commit()
+    name = device.name or device.id
+    if on:
+        request.app.state.linear_fetch.kick(device.id)
+        notice = tr(
+            f"Der Hub stapelt jetzt für „{name}“ und holt die linearen Aufnahmen.",
+            f'The hub now stacks for "{name}" and fetches its linear frames.',
+        )
+    else:
+        notice = tr(
+            f"„{name}“ stapelt wieder selbst.", f'"{name}" builds its deep stack itself again.'
+        )
+    return await page(request, db, session, notice=notice)
+
+
 @router.post("/admin/plus")
 async def gift_plus(
     request: Request,

@@ -64,6 +64,7 @@ from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.discord import Discord, Poster
 from allskyhub_server.devices.domains import HostMap
 from allskyhub_server.devices.images import ImageStore
+from allskyhub_server.devices.linear_fetch import LinearFetch
 from allskyhub_server.devices.map_tiles import MapTiles
 from allskyhub_server.devices.renders import Renderer
 from allskyhub_server.devices.satellite_match import SatelliteCatalogue
@@ -302,6 +303,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.base_url,
         )
         app.state.renderer = Renderer(app.state.sessionmaker, app.state.images, settings)
+        app.state.linear_fetch = LinearFetch(app.state.sessionmaker, app.state.connections)
         adsb_client = httpx.AsyncClient(headers={"User-Agent": f"allskyhub ({settings.base_url})"})
         quota = aircraft.Quota()
         app.state.aircraft = aircraft.Watch(
@@ -374,6 +376,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            await app.state.linear_fetch.stop()
             await adsb_client.aclose()
             if li_store is not None:
                 await li_store.client.aclose()

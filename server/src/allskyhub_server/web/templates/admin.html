@@ -142,7 +142,7 @@
   <p class="muted small">{{ camera_rows | selectattr('online') | list | length }} von {{ camera_rows | length }} online · {{ own | length }} allskyhub-{{ 'Kamera' if own | length == 1 else 'Kameras' }}, {{ camera_rows | length - own | length }} SharedSky-{{ 'Station' if camera_rows | length - own | length == 1 else 'Stationen' }}. Ohne Bilder: private Kameras öffnen nur ihre Besitzer.</p>
   {% endif %}
   <div class="table-scroll"><table class="stats">
-    <thead><tr><th>{{ t('Kamera', 'Camera') }}</th><th>{{ t('Konto', 'Account') }}</th><th>{{ t('Art', 'Kind') }}</th><th>Version</th><th>{{ t('Zuletzt', 'Last seen') }}</th><th>{{ t('Bild', 'Image') }}</th><th>{{ t('Sterne', 'Stars') }}</th></tr></thead>
+    <thead><tr><th>{{ t('Kamera', 'Camera') }}</th><th>{{ t('Konto', 'Account') }}</th><th>{{ t('Art', 'Kind') }}</th><th>Version</th><th>{{ t('Zuletzt', 'Last seen') }}</th><th>{{ t('Bild', 'Image') }}</th><th>{{ t('Sterne', 'Stars') }}</th><th>{{ t('Tiefenstapel', 'Deep stack') }}</th></tr></thead>
     <tbody>
     {% for c in camera_rows %}
     <tr>
@@ -153,10 +153,18 @@
       <td>{% if c.online %}online{% elif c.device.last_seen_at %}<span class="warn">{{ c.device.last_seen_at | localtime }}</span>{% else %}<span class="muted">{{ t('nie', 'never') }}</span>{% endif %}</td>
       <td>{% if c.waiting %}<span class="warn">{{ c.waiting }}</span>{% elif c.silent %}<span class="warn">{{ t('noch nichts gesendet', 'nothing sent yet') }}</span>{% elif c.picture_at %}{{ c.picture_at | age }}{% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{% if c.stars is not none %}{{ c.stars }} <span class="muted small">{{ c.stars_at | age }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td>{% if c.device.kind != 'station' %}
+        <form method="post" action="/admin/stack-linear" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="device_id" value="{{ c.device.id }}">
+          {% if c.device.stack_linear %}{{ t('Hub', 'hub') }} <button type="submit" class="secondary small">{{ t('Kamera stapelt', 'Camera stacks') }}</button>
+          {% else %}{{ t('Kamera', 'camera') }} <input type="hidden" name="on" value="true"><button type="submit" class="secondary small">{{ t('Hub stapelt', 'Hub stacks') }}</button>{% endif %}
+        </form>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
+  <p class="muted small">{{ t('Tiefenstapel: Stapelt der Hub, holt er in klaren, dunklen Nächten jede lineare Aufnahme der Kamera (16-Bit-PNG, 8 bis 12 MB) und baut den Stapel selbst; die Kamera baut dann keinen. Nur für Kameras, die lineare Aufnahmen schreiben.', 'Deep stack: when the hub stacks, it fetches every linear frame of the camera on clear dark nights (16-bit PNG, 8 to 12 MB) and builds the stack itself; the camera then builds none. Only for cameras that write linear frames.') }}</p>
   {% else %}
   <p class="muted">{{ t('Noch keine gekoppelte Kamera.', 'No paired camera yet.') }}</p>
   {% endif %}

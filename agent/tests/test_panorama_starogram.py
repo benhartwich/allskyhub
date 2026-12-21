@@ -24,10 +24,10 @@ from allskyhub_agent.products.build import (
     build_night,
     night_products,
 )
-from allskyhub_agent.products.deepstack import Place
 from allskyhub_agent.store.images import ImageStore
 from allskyhub_protocol import FrameInfo, Mode, ProductKind
 from allskyhub_solve.solve import Solution
+from allskyhub_stack.deepstack import Place
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None
 needs_ffmpeg = pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg not installed")

@@ -17,10 +17,10 @@ from allskyhub_agent.products.build import (
     build_night,
 )
 from allskyhub_agent.products.day import DayConfig, DuskDetector, build_day
-from allskyhub_agent.products.deepstack import Place
 from allskyhub_agent.store.images import ImageStore
 from allskyhub_agent.store.linear import LinearStore
 from allskyhub_protocol import FrameInfo, Mode
+from allskyhub_stack.deepstack import Place
 
 log = logging.getLogger(__name__)
 

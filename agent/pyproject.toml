@@ -10,6 +10,7 @@ dependencies = [
   "allskyhub-protocol",
   "allskyhub-sky",
   "allskyhub-solve",
+  "allskyhub-stack",
   "cryptography>=46",  # Argon2id.verify_phc_encoded (SPEC §7.4)
   "httpx>=0.27",
   "ifaddr>=0.2",
@@ -31,6 +32,7 @@ allskyhub-detect = { workspace = true }
 allskyhub-protocol = { workspace = true }
 allskyhub-sky = { workspace = true }
 allskyhub-solve = { workspace = true }
+allskyhub-stack = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

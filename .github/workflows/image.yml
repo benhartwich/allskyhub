@@ -17,6 +17,7 @@ on:
       - "packages/sky/**"
       - "packages/solve/**"
       - "packages/detect/**"
+      - "packages/stack/**"
       - "uv.lock"
       - ".github/workflows/image.yml"
       - "tools/e2e/**"

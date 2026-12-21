@@ -17,6 +17,7 @@ members = [
     "allskyhub-server",
     "allskyhub-sky",
     "allskyhub-solve",
+    "allskyhub-stack",
 ]
 
 [manifest.dependency-groups]
@@ -53,6 +54,7 @@ dependencies = [
     { name = "allskyhub-protocol" },
     { name = "allskyhub-sky" },
     { name = "allskyhub-solve" },
+    { name = "allskyhub-stack" },
     { name = "cryptography" },
     { name = "gpiod" },
     { name = "httpx" },
@@ -73,6 +75,7 @@ requires-dist = [
     { name = "allskyhub-protocol", editable = "packages/protocol" },
     { name = "allskyhub-sky", editable = "packages/sky" },
     { name = "allskyhub-solve", editable = "packages/solve" },
+    { name = "allskyhub-stack", editable = "packages/stack" },
     { name = "cryptography", specifier = ">=46" },
     { name = "gpiod", specifier = ">=2.2" },
     { name = "httpx", specifier = ">=0.27" },
@@ -200,6 +203,30 @@ dependencies = [
 requires-dist = [
     { name = "numpy", specifier = ">=1.24" },
     { name = "opencv-python-headless", specifier = ">=4.8" },
+]
+
+[[package]]
+name = "allskyhub-stack"
+version = "0.1.0"
+source = { editable = "packages/stack" }
+dependencies = [
+    { name = "allskyhub-protocol" },
+    { name = "allskyhub-sky" },
+    { name = "allskyhub-solve" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "opencv-python-headless" },
+    { name = "pillow" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "allskyhub-protocol", editable = "packages/protocol" },
+    { name = "allskyhub-sky", editable = "packages/sky" },
+    { name = "allskyhub-solve", editable = "packages/solve" },
+    { name = "numpy", specifier = ">=1.24" },
+    { name = "opencv-python-headless", specifier = ">=4.8" },
+    { name = "pillow", specifier = ">=9.4" },
 ]
 
 [[package]]

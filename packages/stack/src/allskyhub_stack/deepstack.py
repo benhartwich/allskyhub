@@ -276,7 +276,33 @@ def stack(
         kept += keep
     result = np.where(kept > 0, total / np.maximum(kept, 1.0), mean)
     result[~covered] = 0.0
-    return _stretch(result, covered)
+    out, levels = _stretch(result, covered)
+    log_line(used, frames[0].captured_at, frames[-1].captured_at, "JPEGs",
+             background is not None, levels)  # fmt: skip
+    return out
+
+
+def log_line(
+    used: int,
+    first: datetime,
+    last: datetime,
+    source: str,
+    background: bool,
+    levels: list[tuple[float, float]],
+    note: str = "",
+) -> None:
+    """SPEC §5.2: one line for every deep stack, from linear frames or from JPEGs."""
+    log.info(
+        "deep stack: %d frames, %s to %s UTC, from %s, background %s, black %s, white %s%s",
+        used,
+        first.strftime("%Y-%m-%d %H:%M"),
+        last.strftime("%H:%M"),
+        source,
+        "taken off" if background else "not taken off",
+        "/".join(f"{lo:.4g}" for lo, _ in levels),
+        "/".join(f"{hi:.4g}" for _, hi in levels),
+        note,
+    )
 
 
 def _background(
@@ -307,21 +333,23 @@ def _background(
     return np.asarray(cv2.resize(smooth, size, interpolation=cv2.INTER_LINEAR), np.float32)
 
 
-def _stretch(image: F32, sky: npt.NDArray[np.bool_]) -> U8:
+def _stretch(image: F32, sky: npt.NDArray[np.bool_]) -> tuple[U8, list[tuple[float, float]]]:
     """Per channel from just below the sky's background (its median less half its
     spread, at least the 1st percentile) to the 99.9th percentile, with a gamma that lifts
     the faint: the background ends dark and neutral, and what is left of an uneven sky
-    is not stretched into view."""
+    is not stretched into view. Also the black and white value of each channel."""
     out = np.zeros(image.shape, dtype=np.uint8)
+    levels: list[tuple[float, float]] = []
     if not sky.any():
-        return out
+        return out, levels
     for c in range(3):
         values = image[..., c][sky]
         low, mid, hi = (float(v) for v in np.percentile(values, [LOW_PCT, 50.0, HIGH_PCT]))
         spread = 1.4826 * float(np.median(np.abs(values - mid)))
         lo = max(low, mid - BLACK_SPREADS * spread)
         span = max(hi - lo, MIN_SPAN_SPREADS * spread, 1e-3)
+        levels.append((lo, lo + span))
         scaled = np.minimum(np.maximum((image[..., c] - lo) / span, 0.0), 1.0)
         out[..., c] = (np.power(scaled, GAMMA) * 255.0).astype(np.uint8)
     out[~sky] = 0
-    return out
+    return out, levels

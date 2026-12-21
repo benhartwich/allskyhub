@@ -122,8 +122,9 @@ out of moon mode only moves the target; the damping above makes the change gradu
 Every frame carries: capture time (UTC), mode, exposure (µs), gain, measured mean,
 sun elevation, sensor temperature if available, the profile id, and `bad` (§4.9; null
 for a good frame, missing from older agents).
-A frame with a linear file (§4.15, draft) also carries `linear: true`, missing for every
-other frame.
+A frame with a linear file (§4.15, draft) also carries `linear: true` and `wb`
+`{red, blue}`, the gains on red and blue that made its stored frame (green is 1); both
+missing for every other frame.
 Frames fused with short exposures (§4.13) also carry `hdr`
 `{short_exposures_us: [..], short_gain, region_px}`; missing for every other frame.
 
@@ -399,7 +400,11 @@ Star shapes are not compared; how the camera's own conversion demosaics is not k
 level taken off, no white balance, no hot pixel map, no flat, no curve; compressed
 lightly (level 1: the noise does not compress, and more costs seconds a frame on a Pi).
 About 8 to 12 MB a frame, at one frame a minute up to about 5 GB in a long winter night.
-The frame's index entry (§5.1) and its `frame` message (§6.3) carry `linear: true`. The
+The frame's index entry (§5.1) and its `frame` message (§6.3) carry `linear: true` and
+`wb` `{red, blue}`: the white balance in force as gains on red and blue (§4.11; what the
+camera's control values mean differs by model, so the gains are sent, not the values).
+Whoever stacks multiplies with them; a linear frame without `wb` (none should exist) is
+stacked with the gains of the nearest frame that has them, or left out when none has. The
 black level is not sent: the camera's offset setting has no reliable relation to the
 sensor's values, so whoever stacks measures it per frame and channel: the 1st percentile
 of the pixels outside the sky mask and the image circle (not their minimum or mean:

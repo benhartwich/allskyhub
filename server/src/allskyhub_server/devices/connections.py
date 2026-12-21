@@ -154,6 +154,20 @@ class ConnectionRegistry:
         finally:
             conn.replies.pop(env.id, None)
 
+    async def fetch_linear(
+        self, device_id: str, night_id: str, name: str, wait_s: float
+    ) -> Ack | ErrorReply:
+        """SPEC §6.5: ``upload_frame`` with ``variant: linear``, and the device's answer
+        after its upload. Raises like ``command``."""
+        args = UploadFrameArgs(night_id=night_id, name=name, variant=FrameVariant.LINEAR)
+        cmd = Command(name=CommandName.UPLOAD_FRAME, args=args.model_dump(mode="json"))
+        key: UploadKey = ("frame", night_id, name, FrameVariant.LINEAR)
+        self._requested.setdefault(device_id, {})[key] = _now() + dt.timedelta(seconds=wait_s)
+        try:
+            return await self.command(device_id, cmd, wait_s)
+        finally:
+            self._requested.get(device_id, {}).pop(key, None)
+
     def resolve(self, device_id: str, reply: Ack | ErrorReply) -> None:
         """An ``ack``/``error`` arrived; wake whoever waits for it (others are ignored)."""
         conn = self._conns.get(device_id)

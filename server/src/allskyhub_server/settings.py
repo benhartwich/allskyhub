@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     # Replies to mails that ask for feedback (the contact address of the imprint).
     mail_reply_to: str = "support@webinx.eu"
     max_image_mb: int = Field(default=25, ge=1)
+    # A linear frame (SPEC §4.15): a 16-bit PNG at half the sensor's size, 8 to 12 MB.
+    max_linear_mb: int = Field(default=64, ge=1)
+    # The last resort for linear frames no stack ever took (SPEC §5.2: they go three days
+    # after the stack, which is built two days after the night at the latest).
+    keep_linear_days: int = Field(default=7, ge=1)
     # Admin page (/admin): comma-separated e-mail addresses of accounts that may see the
     # server's state and start a deploy. Empty: no admin page.
     admin_emails: str = ""

@@ -300,6 +300,9 @@ class Device(Base):
     discord_night: Mapped[str | None] = mapped_column(String(8))
     # Roadmap H9 (SPEC §7.8 By day): list the aircraft crossing the sky by day.
     day_aircraft: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # SPEC §4.15 "Who stacks": the hub fetches this camera's linear frames and builds its
+    # deep stack. Set by the hub's admin.
+    stack_linear: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Roadmap H5: the owner's YouTube channel (devices/youtube.py): refresh token, privacy.
     youtube: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Roadmap #17: the public page under the owner's own domain, set up by a root helper
@@ -481,6 +484,13 @@ class Frame(Base):
     has_thumb: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # SPEC §4.4 `hdr`: what the frame was fused from (§4.13 moon HDR); null for the others.
     hdr: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # SPEC §4.9 `bad`; null for a good frame and for rows from before 2026-12-21.
+    bad: Mapped[str | None] = mapped_column(String(8))
+    # SPEC §4.15: the camera has a linear file for this frame (`linear`, with the white
+    # balance `wb` {red, blue} to stack it with), and the hub holds it (`has_linear`).
+    linear: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    has_linear: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    wb: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Retention counts from here, not from the device clock (SPEC §4.4: it may be wrong).
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now(), index=True)
 

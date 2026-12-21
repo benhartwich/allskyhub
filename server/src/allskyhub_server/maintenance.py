@@ -179,6 +179,19 @@ async def _purge_frames(
     await db.execute(
         update(Frame).where(Frame.has_full.is_(True), old_full_frame).values(has_full=False)
     )
+    old_linear_frame = Frame.created_at < now - dt.timedelta(days=settings.keep_linear_days)
+    old_linear = (
+        await db.execute(
+            select(Frame.device_id, Frame.night_id, Frame.name).where(
+                Frame.has_linear.is_(True), old_linear_frame
+            )
+        )
+    ).all()
+    for device_id, night_id, name in old_linear:
+        await asyncio.to_thread(store.delete_frame, device_id, night_id, name, FrameVariant.LINEAR)
+    await db.execute(
+        update(Frame).where(Frame.has_linear.is_(True), old_linear_frame).values(has_linear=False)
+    )
     old = (
         await db.execute(select(Frame.device_id, Frame.night_id, Frame.name).where(old_frame))
     ).all()

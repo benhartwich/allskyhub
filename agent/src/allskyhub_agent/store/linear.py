@@ -10,7 +10,8 @@ fetched one within the last five minutes. The first frame of a night, and every 
 camera whose hub does not fetch, goes to the card at once.
 
 The capture thread saves, the hub's thread reads and removes: one lock guards the frames in
-memory.
+memory and the step from there to the card, so a frame is always found in one of the two,
+and one the hub has fetched meanwhile is not written after it.
 """
 
 from __future__ import annotations
@@ -88,14 +89,12 @@ class LinearStore:
         with self._lock:
             fetching = self._fetched_at is not None and now - self._fetched_at <= FETCH_WINDOW_S
             if not fetching:
-                over = None
-            else:
-                self._held[key] = (now, data)
-                over = [(k, self._held.pop(k)[1]) for k in list(self._held)[:-MAX_HELD]]
-        if over is None:
-            return self._write(key, data)
-        for old, png in over:  # more than three wait: the oldest go to the card
-            self._write(old, png)
+                return self._write(key, data)
+            self._held[key] = (now, data)
+            for old in list(self._held)[:-MAX_HELD]:
+                # More than three wait: the oldest go to the card.
+                self._write(old, self._held[old][1])
+                del self._held[old]
         return True
 
     def _write(self, key: tuple[str, str], data: bytes) -> bool:
@@ -124,10 +123,12 @@ class LinearStore:
         now = self._monotonic()
         with self._lock:
             due = [k for k, (since, _) in self._held.items() if everything or now - since >= HOLD_S]
-            out = [(k, self._held.pop(k)[1]) for k in due]
-        for key, data in out:
-            self._write(key, data)
-        return len(out)
+            for key in due:
+                # Written before it leaves the memory, and under the lock: `read` finds it
+                # in one of the two, and `fetched` cannot remove the file before it is there.
+                self._write(key, self._held[key][1])
+                del self._held[key]
+        return len(due)
 
     def read(self, night: str, name: str) -> bytes | None:
         """The linear frame's PNG, from memory or the card; None if there is none."""
@@ -136,13 +137,13 @@ class LinearStore:
             return None
         with self._lock:
             held = self._held.get(key)
-        if held is not None:
-            return held[1]
-        path = self.path_for(night, name)
-        try:
-            return path.read_bytes() if path is not None else None
-        except OSError:
-            return None
+            if held is not None:
+                return held[1]
+            path = self.path_for(night, name)
+            try:
+                return path.read_bytes() if path is not None else None
+            except OSError:
+                return None
 
     def fetched(self, night: str, name: str) -> None:
         """SPEC §6.5: the hub has it, so it goes, and the next ones wait in memory."""
@@ -151,7 +152,7 @@ class LinearStore:
             self._fetched_at = self._monotonic()
             if key is not None:
                 self._held.pop(key, None)
-        self.remove(night, name)
+            self.remove(night, name)
 
     def path_for(self, night: str, name: str) -> Path | None:
         """The linear file of the stored frame `name`; None if there is none (any more)."""

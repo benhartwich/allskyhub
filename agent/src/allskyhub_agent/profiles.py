@@ -46,10 +46,9 @@ PROFILES: dict[str, Profile] = {
     "sim": Profile(
         "sim", "sim", _limits(60_000_000, 400.0, 0.1), night_exposure_cap_us=300_000_000
     ),
-    # SPEC §4.15 names RAW16 for this profile. `raw_night` stays off until the agent's own
-    # 8-bit picture has been compared with the SDK's on the reference camera
-    # (`tools/raw-compare.py`), as the section asks before a release, and until linear
-    # frames are uploaded from memory (#626): written to the card each, they wear it.
+    # SPEC §4.15 names RAW16 for this profile. `raw_night` stays off until the star count of
+    # the agent's own picture is shown not to be worse than the SDK's
+    # (`tools/raw-compare.py`; the channel means agree since #628).
     "zwo-asi678mc": Profile(
         "zwo-asi678mc", "zwo", _limits(60_000_000, 400.0, 0.1), night_exposure_cap_us=300_000_000
     ),

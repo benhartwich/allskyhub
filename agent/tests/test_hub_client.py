@@ -31,6 +31,7 @@ from allskyhub_agent.hub.syncmark import MARGIN, SyncMark
 from allskyhub_agent.live import LiveState
 from allskyhub_agent.products.build import newest_products
 from allskyhub_agent.store.images import ImageStore
+from allskyhub_agent.store.linear import LinearStore
 from allskyhub_agent.web.server import WebServer
 from allskyhub_protocol import (
     Ack,
@@ -1105,3 +1106,52 @@ def test_estimated_nights_reach_the_hub_once(tmp_path: Path) -> None:
     second = FakeHub(register_unpaired=0)
     asyncio.run(scenario(second, again))
     assert sent(second) == [(clear, 6.25)]
+
+
+def test_linear_frame_is_uploaded_and_deleted(tmp_path: Path) -> None:
+    """SPEC §6.5, §4.15: `variant: linear` uploads the linear file as PNG and deletes it
+    after the hub's answer; the next one then waits in memory and is uploaded from there.
+    A product has no linear variant."""
+    store, night, name = _store_with_frame(tmp_path)
+    linear = LinearStore(tmp_path / "data")
+    rgb = np.full((4, 6, 3), 700, dtype=np.uint16)
+    assert linear.save(night, name, rgb)  # the hub has not fetched yet: on the card
+    on_card = linear.read(night, name)
+    assert on_card is not None
+    identity = DeviceIdentity.load_or_create(tmp_path / "device.key")
+    hub = FakeHub(register_unpaired=0, close_code=1000)
+    args = {"night_id": night, "name": name, "variant": "linear"}
+    hub.commands = [
+        Command(name=CommandName.UPLOAD_FRAME, args=args),
+        Command(name=CommandName.UPLOAD_FRAME, args=args),  # gone by now
+        Command(name=CommandName.UPLOAD_PRODUCT, args={**args, "name": "keogram.jpg"}),
+    ]
+
+    async def scenario() -> None:
+        async with serve(hub.ws_handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            cfg = HubConfig(hub_url=f"http://127.0.0.1:{port}", register_interval_s=0.01)
+            pairing = PairingState(identity.device_id, cfg.hub_url, "sim", "0.1.0")
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(hub.handle), base_url=cfg.hub_url
+            ) as http:
+                session = HubSession(
+                    cfg, identity, pairing, store, LiveState(), "sim", "0.1.0", lambda: None,
+                    http, linear=linear,
+                )  # fmt: skip
+                stop = asyncio.Event()
+                task = asyncio.create_task(session.run(stop))
+                await asyncio.wait_for(hub.done.wait(), 10)
+                stop.set()
+                await asyncio.wait_for(task, 10)
+
+    asyncio.run(scenario())
+    kinds = [(r.TYPE, getattr(r, "code", None)) if r else None for r in hub.reply_order]
+    assert kinds == [("ack", None), ("error", "not_found"), ("error", "invalid_args")]
+    assert hub.uploads == [(f"/device/v1/frames/{night}/{name}", "linear", on_card)]
+    assert hub.upload_headers[0]["content-type"] == "image/png"
+    assert hub.upload_headers[0]["content-length"] == str(len(on_card))
+    assert linear.path_for(night, name) is None
+    # The hub fetches now: the next frame waits in memory, not on the card.
+    assert linear.save(night, "next.jpg", rgb)
+    assert linear.path_for(night, "next.jpg") is None

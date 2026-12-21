@@ -34,6 +34,7 @@ from allskyhub_agent.live import LiveState
 from allskyhub_agent.products.build import product_path
 from allskyhub_agent.runner import FOCUS_FRAME_NAME
 from allskyhub_agent.store.images import ImageStore
+from allskyhub_agent.store.linear import LinearStore
 from allskyhub_protocol import (
     MAX_SKY_LOG_SAMPLES,
     Ack,
@@ -231,8 +232,10 @@ class HubSession:
         resend: Callable[[datetime | None], list[EventLabel | NightDeleted]] | None = None,
         on_label: Callable[[EventLabel], bool] | None = None,
         synced: SyncMark | None = None,
+        linear: LinearStore | None = None,
     ) -> None:
         self._cfg = cfg
+        self._linear = linear  # SPEC §4.15: the linear frames the hub may fetch
         # SPEC §6.4 Labels, §7: the owner's labels and deleted nights, sent again after
         # every hello (the hub keeps the newest); `on_label` stores one from the hub and says
         # whether the event is known.
@@ -624,23 +627,36 @@ class HubSession:
             args = UploadFrameArgs.model_validate(cmd.args)
         except ValidationError:
             return ErrorReply(ref=ref, code=ErrorCode.INVALID_ARGS)
-        path = self._store.path_for(
-            args.night_id, args.name, thumbnail=args.variant is FrameVariant.THUMB
-        )
-        if path is None:
+        linear = self._linear if args.variant is FrameVariant.LINEAR else None
+        if args.variant is FrameVariant.LINEAR:
+            # SPEC §4.15: from memory while it waits there, else from the card.
+            data = (
+                await asyncio.to_thread(linear.read, args.night_id, args.name)
+                if linear is not None
+                else None
+            )
+        else:
+            path = self._store.path_for(
+                args.night_id, args.name, thumbnail=args.variant is FrameVariant.THUMB
+            )
+            data = await asyncio.to_thread(path.read_bytes) if path is not None else None
+        if data is None:
             return ErrorReply(ref=ref, code=ErrorCode.NOT_FOUND)
-        data = await asyncio.to_thread(path.read_bytes)
+        media = "image/png" if linear is not None else "image/jpeg"
         try:
             r = await self._http.put(
                 f"/device/v1/frames/{args.night_id}/{args.name}",
                 params={"variant": args.variant.value},
                 content=data,
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "image/jpeg"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": media},
                 timeout=httpx.Timeout(self._cfg.http_timeout_s, write=None),
             )
         except httpx.HTTPError as exc:
             return ErrorReply(ref=ref, code=ErrorCode.FAILED, message=str(exc)[:200])
         if r.is_success:
+            if linear is not None:
+                # SPEC §6.5: deleted after the hub's answer, then the ack.
+                await asyncio.to_thread(linear.fetched, args.night_id, args.name)
             return Ack(ref=ref)
         return ErrorReply(ref=ref, code=ErrorCode.FAILED, message=f"HTTP {r.status_code}")
 
@@ -681,6 +697,8 @@ class HubSession:
         try:
             args = UploadProductArgs.model_validate(cmd.args)
         except ValidationError:
+            return ErrorReply(ref=ref, code=ErrorCode.INVALID_ARGS)
+        if args.variant is FrameVariant.LINEAR:  # for frames only (SPEC §6.5)
             return ErrorReply(ref=ref, code=ErrorCode.INVALID_ARGS)
         thumb = args.variant is FrameVariant.THUMB
         path = product_path(self._store, args.night_id, args.name, thumbnail=thumb)

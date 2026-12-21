@@ -21,6 +21,7 @@ from allskyhub_agent.live import LiveState
 from allskyhub_agent.products.build import newest_products, night_products
 from allskyhub_agent.settings import AgentSettings
 from allskyhub_agent.store.images import ImageStore
+from allskyhub_agent.store.linear import LinearStore
 from allskyhub_protocol import (
     Aircraft,
     Event,
@@ -59,8 +60,10 @@ class HubManager:
         resend: Callable[[datetime | None], list[EventLabel | NightDeleted]] | None = None,
         on_label: Callable[[EventLabel], bool] | None = None,
         synced: SyncMark | None = None,
+        linear: LinearStore | None = None,
     ) -> None:
         self._synced = synced
+        self._linear = linear
         self._night_events = night_events
         self._resend = resend
         self._on_label = on_label
@@ -110,6 +113,7 @@ class HubManager:
                 resend=self._resend,
                 on_label=self._on_label,
                 synced=self._synced,
+                linear=self._linear,
             )
 
         client = HubClient(make_session, cfg)

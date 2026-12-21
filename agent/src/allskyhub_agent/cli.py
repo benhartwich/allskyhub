@@ -736,6 +736,10 @@ def main(argv: list[str] | None = None) -> int:
     pairing: PairingState | None = None
     local_auth: LocalAuth | None = None
     hub: HubManager | None = None
+    # SPEC §4.15: the linear frames, on the card or waiting in memory for the hub. The hub's
+    # connection is made before the camera is known, so the store is there for every camera;
+    # only one with a raw mode fills it.
+    linear_store = LinearStore(Path(args.data))
     setup: SetupController | None = None
     stop_bg = threading.Event()
     restart_requested = threading.Event()
@@ -943,6 +947,7 @@ def main(argv: list[str] | None = None) -> int:
                 *LocalArchive(store).deleted_nights(datetime.now(UTC)),
             ],
             on_label=label_from_hub,
+            linear=linear_store,
             synced=synced,
         )
         hub.start(hub_url)
@@ -1166,6 +1171,7 @@ def main(argv: list[str] | None = None) -> int:
             web.stop()
         if hub is not None:
             hub.stop()
+        linear_store.flush(everything=True)  # SPEC §4.15: what waited in memory
 
     # Location and time zone: the command line wins; in product mode they come from setup
     # (SPEC §7.1, §7.3) and capture waits until they are known (SPEC §4.2).
@@ -1603,11 +1609,7 @@ def main(argv: list[str] | None = None) -> int:
     detect.start()
 
     # SPEC §4.15: linear frames only from a camera with a raw mode and with the deep stack on.
-    linear = (
-        LinearStore(Path(args.data))
-        if profile.raw_night and load_settings().product_deepstack
-        else None
-    )
+    linear = linear_store if profile.raw_night and load_settings().product_deepstack else None
     runner = Runner(
         camera=camera,
         auto_exposure=AutoExposure(profile.exposure),

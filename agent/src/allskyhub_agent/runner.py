@@ -242,6 +242,8 @@ class Runner:
             if not keep:
                 self._ephemeral = (nid, name)
         began = time.monotonic()
+        if self._linear is not None:
+            self._linear.flush()  # SPEC §4.15: what waited two minutes goes to the card
         linear = (
             frame.bayer is not None
             and not focus

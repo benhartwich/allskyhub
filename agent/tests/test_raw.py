@@ -53,6 +53,7 @@ def test_develop_gives_the_colour_for_every_pattern(pattern: Bayer) -> None:
     image = develop(raw, pattern)
     assert image.shape == (8, 16, 3)
     assert image[4, 8].tolist() == [200, 100, 20]  # the upper 8 bits, linear
+    assert develop(raw, pattern, edge_aware=True)[4, 8].tolist() == [200, 100, 20]
 
 
 def test_develop_applies_white_balance_and_clips() -> None:

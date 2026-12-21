@@ -167,12 +167,26 @@ async def test_missed_frames_are_fetched_when_the_camera_is_back(
         await send(ws, Hello(device_id=dev.device_id, profile=dev.profile, agent_version="0.9"))
         ref, args = await linear_request(ws)
         assert args.name == "image-20261006200100.jpg"
+        # The upload fails three times: the hub gives the frame up and goes on.
+        for _ in range(2):
+            failed = ErrorReply(ref=ref, code=ErrorCode.FAILED, message="timeout")
+            await ws.send(Envelope.wrap(failed, ts=TS).model_dump_json())
+            await app.state.linear_fetch.idle(dev.device_id)
+            await send(ws, linear_frame(2))  # the next frame starts it again
+            ref, args = await linear_request(ws)
+            assert args.name == "image-20261006200100.jpg"
+        failed = ErrorReply(ref=ref, code=ErrorCode.FAILED, message="timeout")
+        await ws.send(Envelope.wrap(failed, ts=TS).model_dump_json())
+        ref, args = await linear_request(ws)
+        assert args.name == "image-20261006200200.jpg"
         # An older agent does not know the variant: the hub stops asking on this connection.
         old = ErrorReply(ref=ref, code=ErrorCode.INVALID_ARGS, message="unknown variant")
         await ws.send(Envelope.wrap(old, ts=TS).model_dump_json())
         await app.state.linear_fetch.idle(dev.device_id)
         await no_linear_request(ws)
-    assert (await rows(app, dev.device_id))["image-20261006200100.jpg"].linear
+    found = await rows(app, dev.device_id)
+    assert not found["image-20261006200100.jpg"].linear
+    assert found["image-20261006200200.jpg"].linear
 
 
 async def test_admin_switches_who_stacks(

@@ -22,11 +22,12 @@ import numpy.typing as npt
 from PIL import Image as PILImage
 
 from allskyhub_agent import system
-from allskyhub_agent.products import deepstack, panorama, starogram
+from allskyhub_agent.products import panorama, starogram
 from allskyhub_agent.products.video import BACKGROUND_NICE as BACKGROUND_NICE
 from allskyhub_agent.products.video import background, encoder_threads
 from allskyhub_agent.store.images import THUMB_WIDTH, ImageStore
 from allskyhub_protocol import PRODUCT_NAMES, FrameInfo, Mode, ProductFile, ProductKind, Products
+from allskyhub_stack import deepstack
 
 log = logging.getLogger(__name__)
 

@@ -96,7 +96,6 @@ from allskyhub_agent.products.build import (
     night_products,
 )
 from allskyhub_agent.products.day import MINI, DayConfig, MiniTimelapse
-from allskyhub_agent.products.deepstack import Place
 from allskyhub_agent.products.worker import ProductWorker
 from allskyhub_agent.profiles import Profile, get_profile, with_night_limits
 from allskyhub_agent.rain import RainConfig, RainSensor
@@ -160,6 +159,7 @@ from allskyhub_protocol import (
 )
 from allskyhub_sky.astro import moon_altitude, moon_illumination, moon_radec
 from allskyhub_solve.solve import alt_az, sidereal_deg
+from allskyhub_stack.deepstack import Place
 
 log = logging.getLogger(__name__)
 # A camera that does not open is tried this often, 30 s apart, before systemd restarts us.

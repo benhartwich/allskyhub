@@ -96,7 +96,7 @@ Full guide: **[docs/install.md](docs/install.md)**. You can also run your own hu
 |---|---|---|
 | `agent/` | Camera agent on the Pi: capture, detection, products, local web UI | GPL-3.0-or-later |
 | `packages/protocol`, `design`, `sky` | Device protocol, shared design, sky calculations | Apache-2.0 |
-| `packages/detect`, `solve` | Detection and plate solving | GPL-3.0-or-later |
+| `packages/detect`, `solve`, `stack` | Detection, plate solving and the deep stack | GPL-3.0-or-later |
 | `integrations/` | Home Assistant, Allsky module for SharedSky | see `REUSE.toml` |
 | `server/` | Hub: pairing, live image, public pages, alerts | AGPL-3.0-or-later |
 | `app/` | Android and iOS app (Flutter) | Apache-2.0 |

@@ -12,9 +12,9 @@ import numpy.typing as npt
 import pytest
 from PIL import Image
 
-from allskyhub_agent.products import deepstack as ds
 from allskyhub_protocol import FrameInfo, Mode, SkyMetrics
 from allskyhub_solve.solve import STARS_MAG4, Solution, alt_az, sidereal_deg
+from allskyhub_stack import deepstack as ds
 
 W = H = 400
 SOL = Solution(cx=200.0, cy=200.0, a1=190.0, a3=0.0, rot=20.0, flip=-1.0, tilt_east=0.0,
@@ -75,7 +75,10 @@ def test_pick_takes_only_clear_dark_moonless_good_frames() -> None:
     assert ds.pick([full_moon], moon_sky, LAT, LON) == []
 
 
-def test_the_stars_stay_still_and_a_plane_drops_out(tmp_path: Path) -> None:
+def test_the_stars_stay_still_and_a_plane_drops_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
     frames = [_frame(i) for i in range(24)]  # over 2.3 hours the sky turns 35°
     for i, f in enumerate(frames):
         Image.fromarray(_render(f.captured_at, plane=i == 5)).save(tmp_path / f.name, quality=95)
@@ -83,6 +86,10 @@ def test_the_stars_stay_still_and_a_plane_drops_out(tmp_path: Path) -> None:
     out = ds.stack(frames, tmp_path, PLACE)
     assert out is not None
     assert out.shape == (H, W, 3)
+    # SPEC §5.2: one line for every deep stack.
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("deep stack"))
+    assert "24 frames" in line
+    assert "from JPEGs, background not taken off, black " in line
     # Vega where it stood at the middle frame: a sharp, bright point.
     ref = frames[len(frames) // 2].captured_at + timedelta(seconds=15)
     x, y = _vega(ref)

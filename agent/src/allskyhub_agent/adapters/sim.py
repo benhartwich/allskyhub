@@ -78,7 +78,7 @@ class SimCamera:
         if req.raw:
             # SPEC §4.15: a grey sky as an RGGB mosaic, the 8 bits in the upper byte.
             bayer: RawImage = mono.astype(np.uint16) * np.uint16(256)
-            return Frame(rgb, req.exposure_us, req.gain, 20.0, bayer, 0)
+            return Frame(rgb, req.exposure_us, req.gain, 20.0, bayer, 0, (1.0, 1.0))
         return Frame(image=rgb, exposure_us=req.exposure_us, gain=req.gain, sensor_temp_c=20.0)
 
     def close(self) -> None:

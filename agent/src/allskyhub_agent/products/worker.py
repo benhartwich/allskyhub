@@ -133,7 +133,7 @@ class ProductWorker:
             self._build_day(night)
             return
         try:
-            result = build_night(self._store, night, self._cfg, self._place())
+            result = build_night(self._store, night, self._cfg, self._place(), self._linear)
             log.info("night %s: built %s from %d frames", night, result.built, result.frames)
             if self._on_done is not None:
                 self._on_done(result)

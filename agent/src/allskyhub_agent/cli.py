@@ -1674,6 +1674,7 @@ def main(argv: list[str] | None = None) -> int:
             keogram=night_cfg.product_keogram,
             startrails=night_cfg.product_startrails,
             deepstack=night_cfg.product_deepstack,
+            image_circle_frac=profile.image_circle_frac,
             timelapse=night_cfg.product_timelapse,
             panorama=night_cfg.product_panorama,
             starogram=night_cfg.product_starogram,

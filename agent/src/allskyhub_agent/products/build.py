@@ -26,8 +26,10 @@ from allskyhub_agent.products import panorama, starogram
 from allskyhub_agent.products.video import BACKGROUND_NICE as BACKGROUND_NICE
 from allskyhub_agent.products.video import background, encoder_threads
 from allskyhub_agent.store.images import THUMB_WIDTH, ImageStore
+from allskyhub_agent.store.linear import LinearStore
 from allskyhub_protocol import PRODUCT_NAMES, FrameInfo, Mode, ProductFile, ProductKind, Products
 from allskyhub_stack import deepstack
+from allskyhub_stack import linear as linear_stack
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +37,7 @@ MANIFEST = "products.json"
 KEOGRAM = "keogram.jpg"
 STARTRAILS = "startrails.jpg"
 DEEPSTACK = "deepstack.jpg"
+DEEPSTACK_LINEAR = linear_stack.LINEAR_NAME
 PANORAMA = "panorama.mp4"
 STAROGRAM = "starogram.mp4"
 TIMELAPSE = "timelapse.mp4"
@@ -67,6 +70,7 @@ class ProductConfig:
     keogram: bool = True
     startrails: bool = True
     deepstack: bool = True  # SPEC §5.2 (roadmap R6), needs `place`
+    image_circle_frac: float = 0.48  # the profile's (SPEC §3), for a linear frame's black level
     timelapse: bool = True
     panorama: bool = False  # SPEC §5.2 (roadmap R7), needs `place`
     starogram: bool = False  # SPEC §5.2 (roadmap R7)
@@ -225,11 +229,44 @@ def memory_total() -> int | None:
     return mem["total"] if mem else None
 
 
+def _deep_stack(
+    chosen: list[FrameInfo],
+    folder: Path,
+    place: deepstack.Place,
+    cfg: ProductConfig,
+    night: str,
+    linear: LinearStore | None,
+) -> tuple[U8 | None, str]:
+    """The deep stack's picture, or why there is none (SPEC §5.2, §4.15 "Who stacks")."""
+    if linear is not None and linear.hub_fetched(night):
+        # The hub fetched linear frames of this night: it builds the stack.
+        return None, "the hub builds it from the linear frames"
+    with_linear = linear_stack.usable(chosen) if linear is not None else []
+    if linear is not None and len(with_linear) >= deepstack.MIN_FRAMES:
+        store = linear
+        stacked = linear_stack.stack(
+            with_linear,
+            lambda f: store.read_rgb(night, f.name),
+            place,
+            cfg.image_circle_frac,
+            memory_total(),
+        )
+        if stacked is not None:
+            linear_stack.save_tiff(folder / DEEPSTACK_LINEAR, stacked)
+            # SPEC §4.15: a night's linear frames go when its stack was built from them.
+            linear.remove_night(night)
+            return stacked.image, ""
+    deep = deepstack.stack(chosen, folder, place, memory_total=memory_total())
+    few = f"fewer than {deepstack.MIN_FRAMES} clear, dark, moonless frames"
+    return deep, "" if deep is not None else few
+
+
 def build_night(
     store: ImageStore,
     night: str,
     cfg: ProductConfig | None = None,
     place: deepstack.Place | None = None,
+    linear: LinearStore | None = None,
 ) -> NightProducts:
     """Build keogram, startrails, timelapse, the starogram and, with an orientation
     (`place`), the deep stack and the panorama of a night's good night-mode frames
@@ -285,11 +322,9 @@ def build_night(
         result.skipped[DEEPSTACK] = "no orientation"
     else:
         chosen = deepstack.pick(frames, store.read_sky(night), place.lat, place.lon)
-        deep = deepstack.stack(chosen, folder, place, memory_total=memory_total())
+        deep, why = _deep_stack(chosen, folder, place, cfg, night, linear)
         if deep is None:
-            result.skipped[DEEPSTACK] = (
-                f"fewer than {deepstack.MIN_FRAMES} clear, dark, moonless frames"
-            )
+            result.skipped[DEEPSTACK] = why
         else:
             save_jpeg(deep, folder / DEEPSTACK)
             thumbnail(deep, thumbs / DEEPSTACK)

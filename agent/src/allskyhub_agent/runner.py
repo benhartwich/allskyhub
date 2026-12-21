@@ -36,7 +36,7 @@ from allskyhub_agent.process.whitebalance import (
 from allskyhub_agent.store.images import ImageStore, night_id
 from allskyhub_agent.store.linear import LinearStore
 from allskyhub_agent.waiting import WaitState
-from allskyhub_protocol import FrameInfo, HdrInfo, Mode
+from allskyhub_protocol import FrameInfo, HdrInfo, Mode, WhiteBalance
 from allskyhub_sky.astro import bright_moon_up, moon_altitude
 
 log = logging.getLogger(__name__)
@@ -279,6 +279,9 @@ class Runner:
             bad=None if focus else self._quality.judge(mean),
             hdr=hdr,
             linear=True if linear else None,
+            wb=WhiteBalance(red=round(frame.wb[0], 4), blue=round(frame.wb[1], 4))
+            if linear and frame.wb is not None
+            else None,
         )
         if not focus and keep:
             self._store.append_index(info)

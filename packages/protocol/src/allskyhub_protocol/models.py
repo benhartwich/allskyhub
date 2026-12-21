@@ -558,6 +558,15 @@ class HdrInfo(BaseModel):
     region_px: int = Field(ge=0)
 
 
+class WhiteBalance(BaseModel):
+    """The gains on red and blue that made a frame's stored picture; green is 1 (SPEC §4.4,
+    §4.15)."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+    red: float = Field(gt=0)
+    blue: float = Field(gt=0)
+
+
 class FrameInfo(_Body):
     """Metadata of one captured frame (SPEC §4.4)."""
 
@@ -578,6 +587,8 @@ class FrameInfo(_Body):
     hdr: HdrInfo | None = None
     # SPEC §4.15: the frame has a linear file for the deep stack; None for every other.
     linear: bool | None = None
+    # SPEC §4.15: with a linear file, the white balance whoever stacks it puts on.
+    wb: WhiteBalance | None = None
 
 
 class EventKind(StrEnum):

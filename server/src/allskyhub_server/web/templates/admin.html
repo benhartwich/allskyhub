@@ -164,7 +164,7 @@
     {% endfor %}
     </tbody>
   </table></div>
-  <p class="muted small">{{ t('Tiefenstapel: Stapelt der Hub, holt er in klaren, dunklen Nächten jede lineare Aufnahme der Kamera (16-Bit-PNG, 8 bis 12 MB) und baut den Stapel selbst; die Kamera baut dann keinen. Nur für Kameras, die lineare Aufnahmen schreiben.', 'Deep stack: when the hub stacks, it fetches every linear frame of the camera on clear dark nights (16-bit PNG, 8 to 12 MB) and builds the stack itself; the camera then builds none. Only for cameras that write linear frames.') }}</p>
+  <p class="muted small">{{ t('Tiefenstapel: Stapelt der Hub, holt er in klaren, dunklen Nächten jede lineare Aufnahme der Kamera (16-Bit-PNG, 8 bis 12 MB) und baut den Stapel selbst; die Kamera baut dann keinen. Nur für Kameras, die lineare Aufnahmen schreiben. Rechne mit etwa 12 GB je Kamera und klarer Winternacht (rund 1200 Aufnahmen bei 30 s Belichtung), also knapp 3 Mbit/s Upload die ganze Nacht und bis zu 80 GB je Kamera auf dem Hub.', 'Deep stack: when the hub stacks, it fetches every linear frame of the camera on clear dark nights (16-bit PNG, 8 to 12 MB) and builds the stack itself; the camera then builds none. Only for cameras that write linear frames. Expect about 12 GB per camera and clear winter night (some 1200 frames at 30 s exposures), so nearly 3 Mbit/s of upload all night and up to 80 GB per camera on the hub.') }}</p>
   {% else %}
   <p class="muted">{{ t('Noch keine gekoppelte Kamera.', 'No paired camera yet.') }}</p>
   {% endif %}

@@ -27,8 +27,13 @@ log = logging.getLogger(__name__)
 
 # The camera keeps a linear frame two days after its night (SPEC §4.15); older ones are gone.
 KEPT = dt.timedelta(days=3)
-# An upload of about 10 MB over a slow line, and the camera's answer after it.
-WAIT_S = 300.0
+# The camera uploads pictures one at a time and gives each up after 300 s with `failed`
+# (agent: `picture_timeout_s`), so a linear frame may wait behind one live frame. The hub
+# waits longer than both: asking again earlier would queue a second upload of the same
+# frame behind the first.
+WAIT_S = 660.0
+# A frame the camera cannot deliver (a broken file) must not hold up all later ones.
+MAX_FAILED = 3
 
 
 class LinearFetch:
@@ -38,6 +43,8 @@ class LinearFetch:
         self._maker = maker
         self._registry = registry
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # (device, night, name) → how often the camera answered `failed` for it.
+        self._failed: dict[tuple[str, str, str], int] = {}
 
     def kick(self, device_id: str) -> None:
         """Fetch what is missing for this camera, unless that already runs."""
@@ -90,7 +97,12 @@ class LinearFetch:
         async with self._maker() as db:
             await db.execute(
                 update(Frame)
-                .where(Frame.device_id == device_id, Frame.night_id == night_id, Frame.name == name)
+                .where(
+                    Frame.device_id == device_id,
+                    Frame.night_id == night_id,
+                    Frame.name == name,
+                    Frame.has_linear.is_(False),  # not one that arrived after all
+                )
                 .values(linear=False)
             )
             await db.commit()
@@ -103,11 +115,27 @@ class LinearFetch:
                     reply = await self._registry.fetch_linear(device_id, night_id, name, WAIT_S)
                 except (DeviceOfflineError, TimeoutError):
                     return  # the next frame or connection starts it again
+                key = (device_id, night_id, name)
                 if isinstance(reply, Ack):
+                    self._failed.pop(key, None)
                     continue
                 if reply.code == ErrorCode.NOT_FOUND:
+                    self._failed.pop(key, None)
                     await self._gone(device_id, night_id, name)
                     continue
+                if reply.code == ErrorCode.FAILED:
+                    self._failed[key] = self._failed.get(key, 0) + 1
+                    if self._failed[key] >= MAX_FAILED:
+                        del self._failed[key]
+                        log.warning(
+                            "linear frame given up after %d failed uploads: %s/%s",
+                            MAX_FAILED,
+                            night_id,
+                            name,
+                            extra={"device_id": device_id},
+                        )
+                        await self._gone(device_id, night_id, name)
+                        continue
                 # `invalid_args`: an older device; `failed`: the upload did not get through.
                 log.info(
                     "linear frame not fetched: %s",

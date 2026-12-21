@@ -95,9 +95,13 @@ def test_the_stars_stay_still_in_linear_values(caplog: pytest.LogCaptureFixture)
     # SPEC §5.2: the sky's median is shown at 0.13 of white.
     assert int(np.median(out.image[..., 1][out.sky])) == pytest.approx(0.13 * 255, abs=3)
     assert not out.image[~out.sky].any()
-    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("deep stack"))
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("deep stack:"))
     assert "24 frames" in line
     assert "from linear frames, background not taken off" in line
+    # The rest taken off the middle frame is kept as a small picture and logged.
+    assert out.rest is not None
+    assert out.rest.shape == (HH // 4, HW // 4, 3)
+    assert "deep stack rest: taken off the middle frame" in caplog.text
 
 
 def test_what_stands_still_in_the_camera_is_taken_off(caplog: pytest.LogCaptureFixture) -> None:

@@ -38,6 +38,7 @@ KEOGRAM = "keogram.jpg"
 STARTRAILS = "startrails.jpg"
 DEEPSTACK = "deepstack.jpg"
 DEEPSTACK_LINEAR = linear_stack.LINEAR_NAME
+DEEPSTACK_REST = "deepstack-rest.jpg"
 PANORAMA = "panorama.mp4"
 STAROGRAM = "starogram.mp4"
 TIMELAPSE = "timelapse.mp4"
@@ -253,6 +254,9 @@ def _deep_stack(
         )
         if stacked is not None:
             linear_stack.save_tiff(folder / DEEPSTACK_LINEAR, stacked)
+            if stacked.rest is not None:
+                # Not a product: a look at what was taken off the middle frame.
+                save_jpeg(stacked.rest, folder / DEEPSTACK_REST)
             # SPEC §4.15: a night's linear frames go when its stack was built from them.
             linear.remove_night(night)
             return stacked.image, ""

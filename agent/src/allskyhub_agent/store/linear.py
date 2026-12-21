@@ -154,9 +154,11 @@ class LinearStore:
                 self._held.pop(key, None)
             self.remove(night, name)
         if key is not None:
-            try:  # for `hub_fetched`, also after a restart
-                self._dir.mkdir(parents=True, exist_ok=True)
-                (self._dir / f"{night}.fetched").touch()
+            mark = self._dir / f"{night}.fetched"
+            try:  # for `hub_fetched`, also after a restart; once a night, the card wears
+                if not mark.is_file():
+                    self._dir.mkdir(parents=True, exist_ok=True)
+                    mark.touch()
             except OSError as exc:
                 log.warning("linear frames: cannot note the hub's fetch of %s: %s", night, exc)
 

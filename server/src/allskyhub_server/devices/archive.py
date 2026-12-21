@@ -87,8 +87,8 @@ async def night_frames(db: AsyncSession, device_id: str, night_id: str) -> list[
 
 # The night's own products first, then the day's after it (SPEC §5.2).
 PRODUCT_ORDER = (
-    "keogram", "startrails", "deepstack", "timelapse", "panorama", "starogram", "day_keogram",
-    "day_timelapse",
+    "keogram", "startrails", "deepstack", "deepstack_linear", "timelapse", "panorama",
+    "starogram", "day_keogram", "day_timelapse",
 )  # fmt: skip
 
 

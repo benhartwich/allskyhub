@@ -1,6 +1,11 @@
 {%- set file = "/cameras/" ~ device.id ~ "/products/" ~ night_id ~ "/" ~ product.name ~ "/file" -%}
 {% if state == "ready" %}
-  {% if product.content_type == "video/mp4" %}
+  {% if product.content_type == "image/tiff" %}
+  <div class="card stack">
+    <p>{{ t('Der Stapel vor dem Strecken: 32-Bit-Float-RGB, die Himmelsmaske als Alpha. Für die eigene Entwicklung, zum Beispiel in Siril oder PixInsight; ein Browser zeigt die Datei nicht.', 'The stack before stretching: 32-bit float RGB, the sky mask as alpha. For your own development, for example in Siril or PixInsight; a browser does not show the file.') }}</p>
+    <p><a class="button" href="{{ file }}" download="deepstack-linear-{{ night_id }}.tif">{{ t('TIFF herunterladen', 'Download TIFF') }} ({{ product.size | filesize }})</a></p>
+  </div>
+  {% elif product.content_type == "video/mp4" %}
   <video class="product-video" src="{{ file }}" controls loop playsinline preload="metadata"></video>
   {% else %}
   <a href="{{ file }}" data-lightbox><img class="product-image" src="{{ file }}" alt=""></a>

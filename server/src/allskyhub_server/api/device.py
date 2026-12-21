@@ -398,6 +398,8 @@ MP4_BRAND_OFFSET = 4  # ISO BMFF: size (4 bytes), then the box type "ftyp"
 def _looks_like(content_type: str, head: bytes) -> bool:
     if content_type == "image/jpeg":
         return head.startswith(JPEG_MAGIC)
+    if content_type == "image/tiff":
+        return head[:4] in (b"II*\x00", b"MM\x00*")
     return head[MP4_BRAND_OFFSET : MP4_BRAND_OFFSET + 4] == b"ftyp"
 
 

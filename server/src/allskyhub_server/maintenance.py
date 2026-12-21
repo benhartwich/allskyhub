@@ -18,6 +18,7 @@ from allskyhub_server.devices import (
     camera_map,
     cloud_pairs,
     late_fireballs,
+    linear_stack,
     past_orientations,
     renders,
     sightings,
@@ -109,6 +110,7 @@ async def purge(
     await access_requests.purge(db, now)
     await late_fireballs.purge(db, store, now)
     await past_orientations.purge(db, now)
+    await linear_stack.purge(db, store, now)
     await _purge_frames(db, store, settings, now)
     # Roadmap H9: the day's aircraft go with the night's other data.
     await db.execute(

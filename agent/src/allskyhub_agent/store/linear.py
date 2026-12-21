@@ -24,7 +24,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from allskyhub_agent.process.raw import U16, encode_png
+from allskyhub_agent.process.raw import U16, decode_png, encode_png
 
 log = logging.getLogger(__name__)
 
@@ -153,6 +153,28 @@ class LinearStore:
             if key is not None:
                 self._held.pop(key, None)
             self.remove(night, name)
+        if key is not None:
+            try:  # for `hub_fetched`, also after a restart
+                self._dir.mkdir(parents=True, exist_ok=True)
+                (self._dir / f"{night}.fetched").touch()
+            except OSError as exc:
+                log.warning("linear frames: cannot note the hub's fetch of %s: %s", night, exc)
+
+    def hub_fetched(self, night: str) -> bool:
+        """SPEC §4.15 "Who stacks": the hub fetched a linear frame of this night, so it
+        builds the night's deep stack and the camera does not."""
+        return _is_night(night) and (self._dir / f"{night}.fetched").is_file()
+
+    def read_rgb(self, night: str, name: str) -> U16 | None:
+        """The linear frame as an image, None if there is none or it cannot be read."""
+        data = self.read(night, name)
+        if data is None:
+            return None
+        try:
+            return decode_png(data)
+        except ValueError as exc:
+            log.warning("linear frame %s/%s cannot be read: %s", night, name, exc)
+            return None
 
     def path_for(self, night: str, name: str) -> Path | None:
         """The linear file of the stored frame `name`; None if there is none (any more)."""
@@ -179,8 +201,12 @@ class LinearStore:
             path.unlink(missing_ok=True)
 
     def remove_night(self, night: str) -> None:
+        """Every linear frame of a night, on the card and in memory."""
         if _is_night(night):
-            shutil.rmtree(self._dir / night, ignore_errors=True)
+            with self._lock:
+                for key in [k for k in self._held if k[0] == night]:
+                    del self._held[key]
+                shutil.rmtree(self._dir / night, ignore_errors=True)
 
     def _nights(self) -> list[str]:
         if not self._dir.is_dir():
@@ -194,6 +220,10 @@ class LinearStore:
         removed = [n for n in self._nights() if n <= cutoff]
         for night in removed:
             self.remove_night(night)
+        if self._dir.is_dir():
+            for mark in self._dir.glob("*.fetched"):
+                if mark.stem <= cutoff:
+                    mark.unlink(missing_ok=True)
         return removed
 
     def make_room(self, min_free_pct: float) -> int:

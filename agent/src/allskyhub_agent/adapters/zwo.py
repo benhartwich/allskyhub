@@ -170,14 +170,15 @@ class ZwoCamera:
             bayer: RawImage = np.ndarray(
                 (self._h, self._w), dtype=np.dtype("<u2"), buffer=data[:size]
             ).astype(np.uint16)
+            wb = (self._wb_gain(Control.WB_R), self._wb_gain(Control.WB_B))
             image = develop(
                 bayer,
                 self._info.bayer,
-                self._wb_gain(Control.WB_R),
-                self._wb_gain(Control.WB_B),
+                wb[0],
+                wb[1],
                 GAMMA_LINEAR / self._gamma if self._gamma > 0 else 1.0,
             )
-            return Frame(image, req.exposure_us, req.gain, temp_of(), bayer, self._info.bayer)
+            return Frame(image, req.exposure_us, req.gain, temp_of(), bayer, self._info.bayer, wb)
         size = self._w * self._h * 3
         data = self._api.read_data(self._id, size)
         # ndarray(buffer=...) instead of frombuffer(): numpy 2.5's frombuffer stub is partially

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -24,12 +24,19 @@ from allskyhub_agent.process.raw import (
     encode_png,
     linear_rgb,
 )
+from allskyhub_agent.products.build import (
+    DEEPSTACK,
+    DEEPSTACK_LINEAR,
+    ProductConfig,
+    build_night,
+)
 from allskyhub_agent.products.worker import ProductWorker
 from allskyhub_agent.profiles import get_profile
 from allskyhub_agent.runner import Location, LoopConfig, Runner
 from allskyhub_agent.store.images import ImageStore
 from allskyhub_agent.store.linear import LinearStore
-from allskyhub_protocol import FrameInfo, Mode
+from allskyhub_protocol import FrameInfo, Mode, WhiteBalance
+from allskyhub_stack.deepstack import Place
 
 LOC = Location(50.04, 10.39)
 TZ = ZoneInfo("Europe/Vienna")
@@ -379,3 +386,61 @@ def test_a_fetch_during_the_write_leaves_no_file_behind(tmp_path: Path) -> None:
     assert seen[0] is not None
     assert store.read("20261007", "a.jpg") is None
     assert not (tmp_path / "linear" / "20261007" / "a.png").exists()
+
+
+# SPEC §5.2 "From linear frames", §4.15 "Who stacks": the camera's own stack.
+
+
+def _linear_night(tmp_path: Path) -> tuple[ImageStore, LinearStore, Place, str]:
+    from allskyhub_protocol import SkyMetrics
+    from allskyhub_solve.solve import Solution
+
+    store = ImageStore(tmp_path, ZoneInfo("Europe/Berlin"))
+    linear = LinearStore(tmp_path, usage=lambda _: (100, 80))
+    sol = Solution(cx=32.0, cy=32.0, a1=30.0, a3=0.0, rot=20.0, flip=-1.0, tilt_east=0.0,
+                   tilt_north=0.0, stars=30, rms_px=1.0, rms_deg=0.1,
+                   width=64, height=64)  # fmt: skip
+    rng = np.random.default_rng(3)
+    night = ""
+    for i in range(22):
+        at = datetime(2026, 10, 10, 21, 0, tzinfo=UTC) + timedelta(minutes=6 * i)
+        stored = store.save(np.full((64, 64, 3), 30, dtype=np.uint8), at)
+        night = stored.night_id
+        info = FrameInfo(
+            captured_at=at, night_id=night, name=stored.name, mode=Mode.NIGHT,
+            exposure_us=30_000_000, gain=200.0, mean=0.1, sun_elevation=-30.0, profile="sim",
+            linear=True, wb=WhiteBalance(red=1.2, blue=0.9),
+        )  # fmt: skip
+        store.append_index(info)
+        store.append_sky(SkyMetrics(at=at, night_id=night, cloud_cover=0.0))
+        raw = rng.normal(3000.0, 50.0, (32, 32, 3)).astype(np.uint16)
+        assert linear.save(night, stored.name, raw)
+    return store, linear, Place(sol, 50.04, 10.39), night
+
+
+def test_the_camera_stacks_its_linear_frames_and_removes_them(tmp_path: Path) -> None:
+    store, linear, place, night = _linear_night(tmp_path)
+    result = build_night(
+        store, night, ProductConfig(keogram=False, startrails=False, timelapse=False), place, linear
+    )
+    assert DEEPSTACK in result.built
+    folder = store.night_dir(night)
+    assert (folder / DEEPSTACK).is_file()
+    assert (folder / DEEPSTACK_LINEAR).is_file()
+    assert linear.names(night) == []  # gone once the stack was built from them
+
+
+def test_the_camera_leaves_the_stack_to_a_hub_that_fetched(tmp_path: Path) -> None:
+    store, linear, place, night = _linear_night(tmp_path)
+    first = linear.names(night)[0]
+    linear.fetched(night, first)
+    assert linear.hub_fetched(night)
+    result = build_night(
+        store, night, ProductConfig(keogram=False, startrails=False, timelapse=False), place, linear
+    )
+    assert result.skipped[DEEPSTACK] == "the hub builds it from the linear frames"
+    assert len(linear.names(night)) == 21  # they wait for the hub
+    assert LinearStore(tmp_path).hub_fetched(night)  # also after a restart
+    later = (datetime.strptime(night, "%Y%m%d") + timedelta(days=3)).strftime("%Y%m%d")  # noqa: DTZ007
+    linear.cleanup(later)
+    assert not linear.hub_fetched(night)

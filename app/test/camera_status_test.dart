@@ -12,6 +12,7 @@ import 'package:http/testing.dart';
 import 'hub_client_test.dart' show cameraJson;
 
 void main() {
+  _widgetKeys();
   final now = DateTime.utc(2026, 10, 7, 22);
 
   test('ages read naturally', () {
@@ -355,6 +356,33 @@ void main() {
     expect(find.textContaining('„Widgets“ wählen'), findsOneWidget);
     await tester.pumpWidget(const SizedBox()); // stops the refresh timer
   });
+}
+
+/// Roadmap N6: what the app asks the hub for when it hands a camera to the widget.
+void _widgetKeys() {
+  test(
+    'the iPhone widget has its own key, an older hub gives the shared one',
+    () async {
+      final asked = <Uri>[];
+      var older = false;
+      final client = HubClient(
+        baseUrl: 'https://hub.example',
+        token: 'tok',
+        httpClient: MockClient((request) async {
+          asked.add(request.url);
+          if (older && request.url.hasQuery) return http.Response('{}', 400);
+          return http.Response(jsonEncode({'token': 'key'}), 200);
+        }),
+      );
+      expect(await client.widgetKey('cam1'), 'key');
+      expect(asked.single.queryParameters, isEmpty);
+      expect(await client.widgetKey('cam1', ios: true), 'key');
+      expect(asked.last.queryParameters, {'purpose': 'widget_ios'});
+      older = true;
+      expect(await client.widgetKey('cam1', ios: true), 'key');
+      expect(asked.last.queryParameters, isEmpty);
+    },
+  );
 }
 
 class _FakeWidget implements SkyWidgetChannel {

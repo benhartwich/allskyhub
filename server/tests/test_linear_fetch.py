@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from typing import Any
 
 import httpx
 import pytest
@@ -28,6 +29,7 @@ from allskyhub_protocol import (
 )
 from allskyhub_server import maintenance
 from allskyhub_server.devices.images import ImageStore
+from allskyhub_server.devices.linear_fetch import LinearFetch
 from allskyhub_server.models import Device, Frame
 from allskyhub_server.settings import Settings
 from tests.fake_device import FakeDevice
@@ -223,3 +225,34 @@ async def test_admin_switches_who_stacks(
     bad = {"device_id": "nope", "on": "true", "csrf_token": csrf}
     r = await client.post("/admin/stack-linear", data=bad, follow_redirects=True)
     assert r.status_code == 400
+
+
+async def test_a_frame_at_the_last_look_is_not_forgotten(app: FastAPI) -> None:
+    """The run had just found nothing left when the next frame came in (seen as a rare
+    failure of a loaded test run, 2026-12-23)."""
+    looks: list[tuple[str, str] | None] = [None, ("20261006", "a.jpg"), None]
+    looking, go_on = asyncio.Event(), asyncio.Event()
+    asked: list[str] = []
+
+    class Registry:
+        async def fetch_linear(self, device_id: str, night_id: str, name: str, _: float) -> Ack:
+            asked.append(name)
+            return Ack(ref="x")
+
+    registry: Any = Registry()
+    fetch = LinearFetch(app.state.sessionmaker, registry)
+
+    async def next_(device_id: str) -> tuple[str, str] | None:
+        found = looks.pop(0)
+        looking.set()
+        await go_on.wait()
+        return found
+
+    fetch._next = next_  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+    fetch.kick("cam")
+    await looking.wait()
+    fetch.kick("cam")  # the frame is there now, the run does not know it
+    go_on.set()
+    await fetch.idle("cam")
+    assert asked == ["a.jpg"]
+    assert looks == []

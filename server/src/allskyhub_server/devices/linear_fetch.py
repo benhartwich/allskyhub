@@ -43,11 +43,15 @@ class LinearFetch:
         self._maker = maker
         self._registry = registry
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # Kicked while the task was running: it may just have found nothing left.
+        self._again: set[str] = set()
         # (device, night, name) → how often the camera answered `failed` for it.
         self._failed: dict[tuple[str, str, str], int] = {}
 
     def kick(self, device_id: str) -> None:
-        """Fetch what is missing for this camera, unless that already runs."""
+        """Fetch what is missing for this camera; a run already going looks once more
+        before it ends, else a frame that came in at its last look would wait."""
+        self._again.add(device_id)
         task = self._tasks.get(device_id)
         if task is None or task.done():
             self._tasks[device_id] = asyncio.create_task(self._run(device_id))
@@ -109,7 +113,13 @@ class LinearFetch:
 
     async def _run(self, device_id: str) -> None:
         try:
-            while (wanted := await self._next(device_id)) is not None:
+            while True:
+                self._again.discard(device_id)
+                wanted = await self._next(device_id)
+                if wanted is None:
+                    if device_id in self._again:
+                        continue
+                    return
                 night_id, name = wanted
                 try:
                     reply = await self._registry.fetch_linear(device_id, night_id, name, WAIT_S)

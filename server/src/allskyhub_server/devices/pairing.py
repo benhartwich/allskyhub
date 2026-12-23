@@ -41,6 +41,8 @@ from allskyhub_server.models import (
     EventRecord,
     Frame,
     MeteorPair,
+    NightFavorite,
+    NightNote,
     NightStat,
     ObsToken,
     PairingCode,
@@ -260,6 +262,8 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     await db.execute(delete(SkySample).where(SkySample.device_id == device.id))
     await db.execute(delete(StatusSample).where(StatusSample.device_id == device.id))
     await db.execute(delete(NightStat).where(NightStat.device_id == device.id))
+    await db.execute(delete(NightFavorite).where(NightFavorite.device_id == device.id))
+    await db.execute(delete(NightNote).where(NightNote.device_id == device.id))
     await db.execute(delete(EstimatedNight).where(EstimatedNight.device_id == device.id))
     await db.execute(delete(RenderJob).where(RenderJob.device_id == device.id))
     await db.execute(

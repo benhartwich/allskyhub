@@ -17,11 +17,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_protocol import Observatory, PublicProfile, PublicSections, PublicState
-from allskyhub_server.devices import events
+from allskyhub_server.devices import events, night_archive
 from allskyhub_server.i18n import english, tr
 from allskyhub_server.models import Device, EventRecord, Frame, Product, StationSource
 
@@ -334,6 +334,7 @@ async def newest_products(db: AsyncSession, device: Device) -> tuple[str | None,
             Product.device_id == device.id,
             Product.name.in_(PUBLIC_PRODUCTS),
             Product.has_thumb.is_(True),
+            not_(night_archive.outlived(Product.night_id, device.id)),
         )
         .order_by(Product.night_id.desc())
         .limit(1)

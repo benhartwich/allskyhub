@@ -230,7 +230,10 @@ async def night_star(
         raise HTTPException(404)
     problem = None
     try:
-        await night_archive.star(db, _registry(request), device.id, night_id, on)
+        await night_archive.star(db, device.id, night_id, on)
+        if on:
+            fetch: night_archive.StarFetch = request.app.state.star_fetch
+            await fetch.next(db, device.id, dt.datetime.now(dt.UTC))
     except night_archive.FavoritesFullError:
         limit, on = night_archive.MAX_FAVORITES, False
         problem = tr(
@@ -289,6 +292,9 @@ async def night_zip(
     store: ImageStore = request.app.state.images
     note = await night_archive.note_of(db, device.id, night_id, session.user.id)
     content = await night_archive.bundle(db, store, device, night_id, note, _zone(device))
+    # The dependency ends only after the last byte: a slow download must not hold one of
+    # the few database connections all the while.
+    await db.close()
     return StreamingResponse(
         night_archive.zipped(content),
         media_type="application/zip",

@@ -21,10 +21,12 @@ import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from sqlalchemy import ColumnElement, and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import InstrumentedAttribute
 
 from allskyhub_protocol import EventVariant, FrameVariant
 from allskyhub_server.devices import archive, events, night_summary
@@ -52,6 +54,9 @@ NOTE_LENGTH = 500
 # A star is often set while the camera is offline: what is missing is asked for this long.
 FETCH_FOR = dt.timedelta(days=14)
 FETCH_EVERY_S = 900.0
+FETCH_PAUSE = dt.timedelta(minutes=10)
+# A star keeps a night for its people; on the public page it ends with the usual time.
+PUBLIC_FOR = dt.timedelta(days=30)
 MOON_DARK = 0.3  # lit share, as for "good" hours (devices/tonight.py)
 CLEAR_NIGHT_H = 2.0
 MANY_METEORS = 10
@@ -244,9 +249,7 @@ async def favorite(db: AsyncSession, device_id: str, night_id: str) -> NightFavo
     return await db.get(NightFavorite, (device_id, night_id))
 
 
-async def star(
-    db: AsyncSession, registry: ConnectionRegistry, device_id: str, night_id: str, on: bool
-) -> None:
+async def star(db: AsyncSession, device_id: str, night_id: str, on: bool) -> None:
     """Sets or takes the star; raises FavoritesFullError. Commits. Without the star the
     pictures expire as usual, at the next clean-up if they are old."""
     if not on:
@@ -271,7 +274,6 @@ async def star(
         picture = await best_frame(db, device_id, night_id)
         db.add(NightFavorite(device_id=device_id, night_id=night_id, picture=picture))
     await db.commit()
-    await fetch_missing(db, registry, device_id, night_id)
 
 
 async def best_frame(db: AsyncSession, device_id: str, night_id: str) -> str | None:
@@ -298,57 +300,108 @@ async def best_frame(db: AsyncSession, device_id: str, night_id: str) -> str | N
     return min(frames, key=lambda f: abs(f.captured_at - best)).name
 
 
-async def fetch_missing(
-    db: AsyncSession, registry: ConnectionRegistry, device_id: str, night_id: str
-) -> None:
-    """Asks the camera for what a starred night keeps and the hub does not hold yet."""
-    if not registry.is_online(device_id):
-        return
-    found = await favorite(db, device_id, night_id)
-    if found is None:
-        return
-    full = FrameVariant.FULL
-    for product in await archive.night_products(db, device_id, night_id):
-        wanted = product.kind in KEPT_KINDS and not product.has_full
-        if wanted and not registry.is_pending(
-            device_id, night_id, product.name, full, "product"
-        ):  # fmt: skip
-            await registry.request_product(device_id, night_id, product.name, full)
-    if found.picture is not None:
-        frame = await db.scalar(
-            select(Frame).where(
-                Frame.device_id == device_id,
-                Frame.night_id == night_id,
-                Frame.name == found.picture,
+def _over(night_id: str, now: dt.datetime) -> bool:
+    """The night has ended everywhere on earth."""
+    day = dt.datetime.strptime(night_id, "%Y%m%d").replace(tzinfo=dt.UTC)
+    return now >= day + dt.timedelta(days=1, hours=24)
+
+
+class StarFetch:
+    """Asks the cameras for what starred nights keep and the hub does not hold yet.
+
+    One night per camera and round: a camera sends products side by side (unlike its
+    pictures), so ten new stars at once would be thirty uploads next to its live frames.
+    The night asked for longest ago comes first, then the older star; so one whose file
+    the camera no longer has does not hold up the others."""
+
+    def __init__(
+        self, maker: async_sessionmaker[AsyncSession], registry: ConnectionRegistry
+    ) -> None:
+        self._maker = maker
+        self._registry = registry
+        self._asked: dict[tuple[str, str], dt.datetime] = {}
+        self._last: dict[str, dt.datetime] = {}
+
+    async def run_forever(self) -> None:
+        while True:
+            await asyncio.sleep(FETCH_EVERY_S)
+            try:
+                await self.round_once(dt.datetime.now(dt.UTC))
+            except Exception:
+                log.exception("fetching starred nights failed")
+
+    async def round_once(self, now: dt.datetime) -> None:
+        async with self._maker() as db:
+            devices = await db.scalars(
+                select(NightFavorite.device_id)
+                .where(NightFavorite.created_at >= now - FETCH_FOR)
+                .distinct()
+            )
+            for device_id in devices.all():
+                await self.next(db, device_id, now)
+
+    async def next(self, db: AsyncSession, device_id: str, now: dt.datetime) -> None:
+        """One night of this camera, unless one was asked for a moment ago."""
+        since = now - FETCH_FOR
+        self._asked = {k: at for k, at in self._asked.items() if at >= since}
+        last = self._last.get(device_id)
+        if not self._registry.is_online(device_id) or (last and now - last < FETCH_PAUSE):
+            return
+        stars = list(
+            await db.scalars(
+                select(NightFavorite)
+                .where(NightFavorite.device_id == device_id, NightFavorite.created_at >= since)
+                .order_by(NightFavorite.created_at, NightFavorite.night_id)
             )
         )
-        if (
-            frame is not None
-            and not frame.has_full
-            and not registry.is_pending(device_id, night_id, frame.name, full, "frame")
-        ):
-            await registry.request_upload(device_id, night_id, frame.name, full)
+        never = dt.datetime.min.replace(tzinfo=dt.UTC)
+        stars.sort(key=lambda f: self._asked.get((device_id, f.night_id), never))
+        for found in stars:
+            await _choose_again(db, found, now)
+            wanted = await missing(db, found)
+            if not wanted:
+                continue
+            self._asked[(device_id, found.night_id)] = self._last[device_id] = now
+            for what, name in wanted:
+                full = FrameVariant.FULL
+                if self._registry.is_pending(device_id, found.night_id, name, full, what):
+                    continue
+                if what == "product":
+                    await self._registry.request_product(device_id, found.night_id, name, full)
+                else:
+                    await self._registry.request_upload(device_id, found.night_id, name, full)
+            return
 
 
-async def run_forever(
-    maker: async_sessionmaker[AsyncSession], registry: ConnectionRegistry
-) -> None:
-    """Fetches what starred nights still lack: a star set while the camera was offline, or
-    before the night's products were made."""
-    while True:
-        await asyncio.sleep(FETCH_EVERY_S)
-        try:
-            async with maker() as db:
-                since = dt.datetime.now(dt.UTC) - FETCH_FOR
-                rows = await db.execute(
-                    select(NightFavorite.device_id, NightFavorite.night_id).where(
-                        NightFavorite.created_at >= since
-                    )
-                )
-                for device_id, night_id in rows.all():
-                    await fetch_missing(db, registry, device_id, night_id)
-        except Exception:
-            log.exception("fetching starred nights failed")
+async def _choose_again(db: AsyncSession, found: NightFavorite, now: dt.datetime) -> None:
+    """A star set during the night, or before its frames were here, knew too few of them."""
+    if not _over(found.night_id, now) or _over(found.night_id, found.created_at):
+        return
+    best = await best_frame(db, found.device_id, found.night_id)
+    if best is not None and best != found.picture:
+        found.picture = best
+        await db.commit()
+
+
+async def missing(
+    db: AsyncSession, found: NightFavorite
+) -> list[tuple[Literal["product", "frame"], str]]:
+    """What the starred night keeps and the hub does not hold in full."""
+    out: list[tuple[Literal["product", "frame"], str]] = [
+        ("product", p.name)
+        for p in await archive.night_products(db, found.device_id, found.night_id)
+        if p.kind in KEPT_KINDS and not p.has_full
+    ]
+    if found.picture is not None and await db.scalar(
+        select(Frame.id).where(
+            Frame.device_id == found.device_id,
+            Frame.night_id == found.night_id,
+            Frame.name == found.picture,
+            Frame.has_full.is_(False),
+        )
+    ):
+        out.append(("frame", found.picture))
+    return out
 
 
 def kept_product() -> ColumnElement[bool]:
@@ -375,6 +428,30 @@ def kept_frame() -> ColumnElement[bool]:
         )
         .exists()
     )
+
+
+def outlived(night_id: InstrumentedAttribute[str], device_id: str) -> ColumnElement[bool]:
+    """Only its star still keeps this night: nothing for the public page."""
+    today = dt.datetime.now(dt.UTC).date()
+    return and_(
+        night_id < f"{today - PUBLIC_FOR:%Y%m%d}",
+        night_id.in_(select(NightFavorite.night_id).where(NightFavorite.device_id == device_id)),
+    )
+
+
+async def public_nights(db: AsyncSession, device_id: str, count: int) -> list[archive.NightSummary]:
+    """The newest nights with pictures, for the public page and the app's."""
+    old = set(
+        await db.scalars(
+            select(NightFavorite.night_id).where(outlived(NightFavorite.night_id, device_id))
+        )
+    )
+    found = [
+        n
+        for n in await archive.nights(db, device_id)
+        if (n.frames or n.products) and n.night_id not in old
+    ]
+    return found[:count]
 
 
 async def note_of(db: AsyncSession, device_id: str, night_id: str, user_id: uuid.UUID) -> str:

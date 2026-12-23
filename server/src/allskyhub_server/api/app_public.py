@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from allskyhub_server.devices import archive, events, public
+from allskyhub_server.devices import events, night_archive, public
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.event_text import EVENT_TITLES
 from allskyhub_server.i18n import tr
@@ -243,9 +243,7 @@ async def camera(request: Request, db: DbSession, slug: str) -> JSONResponse:
     loop = await public.loop_frames(db, device, now) if sections.loop else []
     recent = await public.recent_events(db, device, limit=EVENTS_MAX) if sections.events else []
     nights = (
-        [n.night_id for n in await archive.nights(db, device.id) if n.frames or n.products][
-            :NIGHTS_MAX
-        ]
+        [n.night_id for n in await night_archive.public_nights(db, device.id, NIGHTS_MAX)]
         if sections.archive
         else []
     )

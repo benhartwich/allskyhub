@@ -311,6 +311,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.base_url,
         )
         app.state.renderer = Renderer(app.state.sessionmaker, app.state.images, settings)
+        app.state.star_fetch = night_archive.StarFetch(
+            app.state.sessionmaker, app.state.connections
+        )
         app.state.linear_fetch = LinearFetch(app.state.sessionmaker, app.state.connections)
         adsb_client = httpx.AsyncClient(headers={"User-Agent": f"allskyhub ({settings.base_url})"})
         quota = aircraft.Quota()
@@ -328,9 +331,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tasks = [
             cleanup,
             asyncio.create_task(app.state.renderer.run_forever()),
-            asyncio.create_task(
-                night_archive.run_forever(app.state.sessionmaker, app.state.connections)
-            ),
+            asyncio.create_task(app.state.star_fetch.run_forever()),
             asyncio.create_task(
                 LinearStacker(app.state.sessionmaker, app.state.images).run_forever()
             ),

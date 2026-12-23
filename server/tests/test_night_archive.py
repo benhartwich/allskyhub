@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import io
 import json
-import uuid
 import zipfile
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -35,7 +36,7 @@ from allskyhub_server.models import (
 )
 from allskyhub_server.settings import Settings
 from tests.fake_device import FakeDevice
-from tests.helpers import csrf_from, make_account
+from tests.helpers import PASSWORD, csrf_from, make_account
 from tests.ws_helpers import JPEG, paired_token
 
 NIGHT, OTHER = "20261109", "20261110"  # around the new moon
@@ -176,7 +177,7 @@ async def test_a_star_keeps_the_nights_pictures(
     assert not (store.root / device_id / OTHER).exists()
     # Without the star they go at the next clean-up.
     async with _maker(app)() as db:
-        await night_archive.star(db, app.state.connections, device_id, NIGHT, on=False)
+        await night_archive.star(db, device_id, NIGHT, on=False)
         await maintenance.purge(db, store, settings, now=later)
         assert (await db.scalars(select(Product))).all() == []
     assert not (store.root / device_id / NIGHT).exists()
@@ -205,7 +206,7 @@ async def test_a_night_deleted_on_the_camera_goes_star_or_not(
     await _fill(app, device_id, NIGHT)
     store: ImageStore = app.state.images
     async with _maker(app)() as db:
-        await night_archive.star(db, app.state.connections, device_id, NIGHT, on=True)
+        await night_archive.star(db, device_id, NIGHT, on=True)
         await labels.delete_night(db, store, device_id, NIGHT)
         assert await night_archive.favorite(db, device_id, NIGHT) is None
     assert not (store.root / device_id / NIGHT).exists()
@@ -232,37 +233,151 @@ async def test_star_limit(
 class _Registry:
     """Stands in for the camera's connection: what was asked for."""
 
-    def __init__(self, online: bool = True) -> None:
-        self.online = online
-        self.asked: list[str] = []
+    def __init__(self) -> None:
+        self.online = True
+        self.pending: set[str] = set()
+        self.asked: list[tuple[str, str]] = []
 
     def is_online(self, device_id: str) -> bool:
         return self.online
 
     def is_pending(self, device_id: str, night_id: str, name: str, *_: object) -> bool:
-        return name in self.asked
+        return name in self.pending
 
     async def request_product(self, device_id: str, night_id: str, name: str, _: object) -> bool:
-        self.asked.append(name)
+        self.asked.append((night_id, name))
         return True
 
     request_upload = request_product
 
+    def nights(self) -> list[str]:
+        found = sorted({n for n, _ in self.asked})
+        self.asked.clear()
+        return found
 
-async def test_missing_pictures_are_fetched_once(app: FastAPI, client: httpx.AsyncClient) -> None:
+
+async def test_missing_pictures_one_night_at_a_time(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
     device_id = await _camera(client)
-    await _fill(app, device_id, NIGHT)
+    registry: Any = _Registry()
+    fetch = night_archive.StarFetch(_maker(app), registry)
+    now = dt.datetime.now(dt.UTC)
+    quarter = dt.timedelta(minutes=15)
     async with _maker(app)() as db:
+        for night_id in (NIGHT, OTHER, "20261111"):
+            await _fill(app, device_id, night_id)
+            await night_archive.star(db, device_id, night_id, on=True)
         await db.execute(update(Product).values(has_full=False))
         await db.execute(update(Frame).values(has_full=False))
+        # Nothing is left to get for the third.
+        await db.execute(
+            update(Product).where(Product.night_id == "20261111").values(has_full=True)
+        )
+        await db.execute(update(Frame).where(Frame.night_id == "20261111").values(has_full=True))
         await db.commit()
-        registry: Any = _Registry(online=False)
-        await night_archive.star(db, registry, device_id, NIGHT, on=True)
-        assert registry.asked == []
-        registry.online = True
-        for _ in range(2):
-            await night_archive.fetch_missing(db, registry, device_id, NIGHT)
-    assert registry.asked == ["keogram.jpg", "startrails.jpg", "timelapse.mp4", "1.jpg"]
+    registry.online = False
+    await fetch.round_once(now)
+    assert registry.asked == []
+    registry.online = True
+    registry.pending = {"startrails.jpg"}
+    await fetch.round_once(now)
+    assert registry.asked == [
+        (NIGHT, "keogram.jpg"), (NIGHT, "timelapse.mp4"), (NIGHT, "1.jpg"),
+    ]  # fmt: skip
+    registry.nights()
+    async with _maker(app)() as db:  # another star a moment later does not add to it
+        await fetch.next(db, device_id, now + dt.timedelta(minutes=1))
+    assert registry.asked == []
+    # A night the camera cannot complete any more does not hold up the others.
+    seen: list[list[str]] = []
+    for i in range(1, 5):
+        await fetch.round_once(now + i * quarter)
+        seen.append(registry.nights())
+    assert seen == [[OTHER], [NIGHT], [OTHER], [NIGHT]]
+    await fetch.round_once(now + night_archive.FETCH_FOR + quarter)
+    assert registry.asked == []
+
+
+async def test_the_best_picture_is_chosen_again_after_the_night(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    device_id = await _camera(client)
+    registry: Any = _Registry()
+    fetch = night_archive.StarFetch(_maker(app), registry)
+    evening = dt.datetime(2026, 11, 9, 20, tzinfo=dt.UTC)
+    async with _maker(app)() as db:
+        db.add(NightFavorite(device_id=device_id, night_id=NIGHT, created_at=evening))
+        await db.commit()
+    await _fill(app, device_id, NIGHT)
+    for hours, picture in ((6, None), (30, "1.jpg")):
+        await fetch.round_once(evening + dt.timedelta(hours=hours))
+        async with _maker(app)() as db:
+            found = await night_archive.favorite(db, device_id, NIGHT)
+            assert found
+            assert found.picture == picture
+
+
+async def test_clean_up_while_a_star_changes(
+    app: FastAPI, settings: Settings, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Files and rows are decided together: a star set or taken away while the clean-up
+    deletes files leaves neither a file without a row nor a row without its file."""
+    device_id = await _camera(client)
+    store: ImageStore = app.state.images
+    for night_id in (NIGHT, OTHER):
+        await _fill(app, device_id, night_id)
+    maker = _maker(app)
+    async with maker() as db:
+        await night_archive.star(db, device_id, OTHER, on=True)
+    changed: list[str] = []
+    delete_frame, delete_product = store.delete_frame, store.delete_product
+
+    def frame_too(*args: Any) -> None:
+        changed.append("frame")
+        delete_frame(*args)
+
+    def product_too(*args: Any) -> None:
+        changed.append("product")
+        delete_product(*args)
+
+    monkeypatch.setattr(store, "delete_frame", frame_too)
+    monkeypatch.setattr(store, "delete_product", product_too)
+    real = asyncio.to_thread
+
+    async def meanwhile(function: Any, *args: Any) -> Any:
+        """Before the first file goes, someone swaps the stars."""
+        if not changed and function in (frame_too, product_too):
+            async with maker() as other:
+                await night_archive.star(other, device_id, OTHER, on=False)
+                await night_archive.star(other, device_id, NIGHT, on=True)
+        return await real(function, *args)
+
+    monkeypatch.setattr(asyncio, "to_thread", meanwhile)
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(days=60)
+    async with maker() as db:
+        await maintenance.purge(db, store, settings, now=later)
+    assert changed
+    on_disk = {p for p in (store.root / device_id).rglob("*") if p.is_file()}
+    known: set[Any] = set()
+    async with maker() as db:
+        for f in await db.scalars(select(Frame)):
+            for variant, held in (
+                (FrameVariant.FULL, f.has_full),
+                (FrameVariant.THUMB, f.has_thumb),
+            ):
+                if held:
+                    known.add(store.frame_path(device_id, f.night_id, f.name, variant))
+        for p in await db.scalars(select(Product)):
+            for variant, held in (
+                (FrameVariant.FULL, p.has_full),
+                (FrameVariant.THUMB, p.has_thumb),
+            ):
+                if held:
+                    known.add(store.product_path(device_id, p.night_id, p.name, variant))
+        for e in await db.scalars(select(EventRecord)):
+            known.add(store.event_path(device_id, e.night_id, e.event_id, EventVariant.THUMB))
+    assert on_disk == known
 
 
 async def test_gallery_filters_and_calendar(app: FastAPI, client: httpx.AsyncClient) -> None:
@@ -367,21 +482,64 @@ async def test_a_whole_night_as_zip(
     assert (await client.get(url)).status_code == 429
 
 
-async def test_favorites_and_notes_go_with_the_camera(
-    app: FastAPI, client: httpx.AsyncClient
+async def test_a_download_holds_no_database_connection(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     device_id = await _camera(client)
     await _fill(app, device_id, NIGHT)
+    busy: list[int] = []
+    zipped = night_archive.zipped
+
+    def watched(content: night_archive.Bundle) -> Iterator[bytes]:
+        for block in zipped(content):
+            busy.append(app.state.engine.pool.checkedout())
+            yield block
+
+    before = app.state.engine.pool.checkedout()
+    monkeypatch.setattr(night_archive, "zipped", watched)
+    r = await client.get(f"/cameras/{device_id}/nights/{NIGHT}/nacht.zip")
+    assert r.status_code == 200
+    assert busy
+    assert max(busy) <= before
+
+
+@pytest.mark.parametrize("how", ["camera", "account"])
+async def test_stars_and_notes_go_with_the_pairing(
+    app: FastAPI, client: httpx.AsyncClient, how: str
+) -> None:
+    """Removing a camera keeps its row for a later owner, who must see nothing of this."""
+    device_id = await _camera(client)
+    await _fill(app, device_id, NIGHT)
     async with _maker(app)() as db:
-        await night_archive.star(db, app.state.connections, device_id, NIGHT, on=True)
+        await night_archive.star(db, device_id, NIGHT, on=True)
         owner = await db.scalar(select(Device.owner_id).where(Device.id == device_id))
-        assert isinstance(owner, uuid.UUID)
+        assert owner
         await night_archive.write_note(db, device_id, NIGHT, owner, "weg damit")
-        user = await db.get(User, owner)
-        await db.delete(user)
-        device = await db.get(Device, device_id)
-        if device is not None:
-            await db.delete(device)
-        await db.commit()
+    csrf = csrf_from((await client.get("/account")).text)
+    if how == "camera":
+        r = await client.post(f"/cameras/{device_id}/remove", data={"csrf_token": csrf})
+    else:
+        data = {"csrf_token": csrf, "current": PASSWORD, "confirm": "true"}
+        r = await client.post("/account/delete", data=data)
+    assert r.status_code == 303
+    async with _maker(app)() as db:
+        assert await db.get(Device, device_id) is not None
         assert (await db.scalars(select(NightNote))).all() == []
         assert (await db.scalars(select(NightFavorite))).all() == []
+
+
+async def test_old_stars_do_not_reach_the_public_page(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    device_id = await _camera(client)
+    today = dt.datetime.now(dt.UTC).date()
+    old, new = (f"{today - dt.timedelta(days=d):%Y%m%d}" for d in (40, 5))
+    async with _maker(app)() as db:
+        for night_id in (old, new):
+            await _fill(app, device_id, night_id)
+            await night_archive.star(db, device_id, night_id, on=True)
+        shown = await night_archive.public_nights(db, device_id, 14)
+        assert [n.night_id for n in shown] == [new]
+        await night_archive.star(db, device_id, old, on=False)  # e.g. Plus keeps it longer
+        shown = await night_archive.public_nights(db, device_id, 14)
+        assert [n.night_id for n in shown] == [new, old]

@@ -1,0 +1,15 @@
+{# What a rule says and when it would have fitted (web/routes_rules.py). #}
+<section class="card stack">
+  <h2>{{ t('So liest sich die Regel', 'How the rule reads') }}</h2>
+  {% if problem %}<p class="muted">{{ problem }}</p>{% else %}<p class="rule-sentence">{{ sentence }}</p>{% endif %}
+</section>
+{% if nights %}
+<section class="card stack">
+  <h2>{% if en %}{{ fitted }} of the last {{ nights | length }} nights{% else %}{{ fitted }} der letzten {{ nights | length }} Nächte{% endif %}</h2>
+  <ol class="rule-nights" aria-label="{{ t('Die letzten Nächte, die älteste zuerst', 'The last nights, the oldest first') }}">
+    {% for n in nights %}<li class="{{ n.state }}" title="{{ n.day }}: {{ states[n.state] }}"></li>{% endfor %}
+  </ol>
+  <p class="muted small rule-key">{% for key in ('fits', 'clear', 'cloudy', 'unknown') %}<span class="{{ key }}">{{ states[key] }}</span>{% endfor %}</p>
+  <p class="muted small">{{ t('Nach dem, was die Kamera in diesen Nächten gemessen hat. Eine Vorhersage kann davon abweichen.', 'By what the camera measured in these nights. A forecast may differ.') }}</p>
+</section>
+{% endif %}

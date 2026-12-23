@@ -6,9 +6,6 @@
 {# Roadmap N12 (web/routes_rules.py, push/rules.py). #}
 <a class="back" href="/account">← {{ t('Konto', 'Account') }}</a>
 <div class="page-head"><h1>{{ t('Eigene Regeln', 'Rules of your own') }}</h1></div>
-{% if not cameras %}
-<p class="card muted">{{ t('Regeln gehören zu einer Kamera. Sobald du eine gekoppelt hast oder jemand eine mit dir teilt, geht es hier los.', 'Rules belong to a camera. As soon as you have paired one, or someone shares one with you, you can start here.') }}</p>
-{% else %}
 {% if saved %}
 <section class="card stack">
   <h2>{{ t('Deine Regeln', 'Your rules') }}</h2>
@@ -19,12 +16,16 @@
         <span class="muted small">{{ r.camera }} · {{ r.sentence }}</span>
         {% if r.problem %}<p class="msg error small">{{ t('Eigene Adresse:', 'Own address:') }} {{ r.problem }}</p>{% endif %}</div>
       <form method="post" action="/account/regeln/{{ r.rule.id }}/schalter" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="secondary small">{{ t('Ausschalten', 'Switch off') if r.rule.enabled else t('Einschalten', 'Switch on') }}</button></form>
-      <a class="button secondary small" href="/account/regeln?regel={{ r.rule.id }}#regel">{{ t('Ändern', 'Change') }}</a>
+      {% if cameras %}<a class="button secondary small" href="/account/regeln?regel={{ r.rule.id }}#regel">{{ t('Ändern', 'Change') }}</a>{% endif %}
+      {% if r.gone %}<form method="post" action="/account/regeln/{{ r.rule.id }}/loeschen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="danger small">{{ t('Löschen', 'Delete') }}</button></form>{% endif %}
     </li>
     {% endfor %}
   </ul>
 </section>
 {% endif %}
+{% if not cameras %}
+<p class="card muted">{{ t('Regeln gehören zu einer Kamera. Sobald du eine gekoppelt hast oder jemand eine mit dir teilt, geht es hier los.', 'Rules belong to a camera. As soon as you have paired one, or someone shares one with you, you can start here.') }}</p>
+{% else %}
 {% if form.id or saved | length < max_rules %}
 <div class="rules-grid" id="regel">
 <form method="post" action="/account/regeln" class="card stack rule-form" id="rule-form">

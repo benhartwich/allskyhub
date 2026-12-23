@@ -19,6 +19,25 @@ String _describe(Object e) => e is HubException
           : e.message)
     : tr('Der Hub ist nicht erreichbar.', 'The hub cannot be reached.');
 
+Future<bool> _sureToDelete(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('Regel löschen?', 'Delete the rule?')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Löschen', 'Delete')),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 class NotifyRulesScreen extends StatefulWidget {
   const NotifyRulesScreen({super.key, required this.client});
 
@@ -55,6 +74,20 @@ class _NotifyRulesScreenState extends State<NotifyRulesScreen> {
   Future<void> _switch(NotifyRule rule, bool on) async {
     try {
       await widget.client.switchNotifyRule(rule.id, on);
+    } on Exception catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_describe(e))));
+      }
+    }
+    await _load();
+  }
+
+  Future<void> _delete(NotifyRule rule) async {
+    if (!await _sureToDelete(context)) return;
+    try {
+      await widget.client.deleteNotifyRule(rule.id);
     } on Exception catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -106,7 +139,7 @@ class _NotifyRulesScreenState extends State<NotifyRulesScreen> {
               Text(_error!, style: TextStyle(color: theme.colorScheme.error))
             else if (found == null)
               const Center(child: CircularProgressIndicator())
-            else if (found.cameras.isEmpty)
+            else if (found.cameras.isEmpty && found.rules.isEmpty)
               Text(
                 tr(
                   'Regeln gehören zu einer Kamera. Sobald du eine gekoppelt hast oder '
@@ -132,7 +165,8 @@ class _NotifyRulesScreenState extends State<NotifyRulesScreen> {
                     title: Text(rule.name),
                     subtitle: Text(
                       [
-                        if (found.cameras.length > 1)
+                        if (found.cameras.length > 1 ||
+                            !names.containsKey(rule.camera))
                           names[rule.camera] ??
                               tr(
                                 'Kamera nicht mehr geteilt',
@@ -143,11 +177,20 @@ class _NotifyRulesScreenState extends State<NotifyRulesScreen> {
                           '${tr('Eigene Adresse', 'Own address')}: $problem',
                       ].join('\n'),
                     ),
-                    trailing: Switch(
-                      value: rule.enabled,
-                      onChanged: (on) => _switch(rule, on),
-                    ),
-                    onTap: () => _open(rule),
+                    // A rule whose camera is gone never speaks: only delete it, or
+                    // give it another camera.
+                    trailing: names.containsKey(rule.camera)
+                        ? Switch(
+                            value: rule.enabled,
+                            onChanged: (on) => _switch(rule, on),
+                          )
+                        : IconButton(
+                            key: ValueKey('rule-delete-${rule.id}'),
+                            tooltip: tr('Löschen', 'Delete'),
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _delete(rule),
+                          ),
+                    onTap: found.cameras.isEmpty ? null : () => _open(rule),
                   ),
                 ),
               if (found.rules.length >= found.maxRules)
@@ -296,23 +339,7 @@ class _NotifyRuleScreenState extends State<NotifyRuleScreen> {
   });
 
   Future<void> _delete() async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('Regel löschen?', 'Delete the rule?')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr('Abbrechen', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr('Löschen', 'Delete')),
-          ),
-        ],
-      ),
-    );
-    if (sure ?? false) {
+    if (await _sureToDelete(context)) {
       await _do(() => widget.client.deleteNotifyRule(widget.rule!.id));
     }
   }

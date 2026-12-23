@@ -755,6 +755,14 @@ def test_android_steps_as_a_way() -> None:
     assert way.steps[-1].state == "store"
     failed = apps.android_steps("1.1.0", True, _job("failed"), None, "")
     assert (failed.steps[0].state, failed.steps[0].label) == ("fail", "Neu bauen")
+    # Also while the build before is live: the page said "live" and nothing of the failure
+    # (Benjamin, 2026-12-23). A failed upload after the build is another matter.
+    job = AndroidJob("failed", "BUILD FAILED in 24s\nFEHLER beim Bauen.", _job().latest)
+    failed = apps.android_steps("1.1.0", True, job, None, "", live, public="1.1.0")
+    assert (failed.steps[0].state, failed.steps[0].action) == ("fail", "build-android")
+    job = AndroidJob("failed", "Hochladen zu Google Play …\n403", _job().latest)
+    way = apps.android_steps("1.1.0", True, job, None, "", live, public="1.1.0")
+    assert way.steps[-1].state == "done"
 
 
 def test_the_card_shows_the_ways(tmp_path: Path) -> None:

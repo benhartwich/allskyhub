@@ -52,7 +52,6 @@ class ForecastCache:
     ) -> None:
         self._fetch_cell = fetch
         self._finish = finish
-        self._last: dict[tuple[float, float], list[Hour]] = {}
         self._cells: Refreshing[tuple[float, float], list[Hour]] = Refreshing(
             self._fetch, MAX_AGE_S
         )
@@ -69,9 +68,8 @@ class ForecastCache:
         if not hours:
             return None
         start = hours[0].at
-        kept = [h for h in self._last.get(key, []) if start - KEEP_PAST <= h.at < start]
-        self._last[key] = [*kept, *hours]
-        return self._last[key]
+        last = self._cells.peek(key) or []
+        return [h for h in last if start - KEEP_PAST <= h.at < start] + hours
 
 
 @dataclass(frozen=True)

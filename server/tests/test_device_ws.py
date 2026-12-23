@@ -21,7 +21,11 @@ from allskyhub_protocol import (
     Status,
     UploadFrameArgs,
 )
-from allskyhub_server.devices.connections import Connection, ConnectionRegistry
+from allskyhub_server.devices.connections import (
+    Connection,
+    ConnectionLostError,
+    ConnectionRegistry,
+)
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.models import Frame
 from tests.fake_device import FakeDevice
@@ -208,3 +212,29 @@ def test_store_paths_stay_in_the_device_folder(tmp_path: Path) -> None:
     store.delete_product("dev", "20261006", "../../../../../keys/x", FrameVariant.FULL)
     assert secret.read_text() == "key"
     assert store.frame_path("dev", "20261006", "a.jpg", FrameVariant.FULL).name == "a.jpg"
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+async def test_a_waiting_command_ends_with_its_connection(replaced: bool) -> None:
+    """#640: not only after the whole waiting time (up to 660 s for a linear frame)."""
+    registry = ConnectionRegistry()
+    sent = asyncio.Event()
+
+    async def send_text(text: str) -> None:
+        sent.set()
+
+    async def close(code: int) -> None:
+        pass
+
+    conn = Connection("cam", send_text, close)
+    await registry.attach(conn)
+    waiting = asyncio.create_task(registry.fetch_linear("cam", "20261221", "a.jpg", 600))
+    await sent.wait()
+    if replaced:
+        await registry.attach(Connection("cam", send_text, close))
+    else:
+        await registry.detach(conn)
+    with pytest.raises(ConnectionLostError):
+        await asyncio.wait_for(waiting, 1)
+    assert not conn.replies
+    assert not registry.is_requested("cam", "20261221", "a.jpg", FrameVariant.LINEAR)

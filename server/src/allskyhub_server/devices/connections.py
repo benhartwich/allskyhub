@@ -62,9 +62,19 @@ class Connection:
         default_factory=dict[str, "asyncio.Future[Ack | ErrorReply]"]
     )
 
+    def drop_replies(self) -> None:
+        """The connection is gone: whoever waits for an answer on it gets none any more."""
+        for reply in self.replies.values():
+            if not reply.done():
+                reply.set_exception(ConnectionLostError(self.device_id))
+
 
 class DeviceOfflineError(Exception):
     """The device has no open WebSocket."""
+
+
+class ConnectionLostError(DeviceOfflineError):
+    """The WebSocket ended before the device answered; it may have carried out the command."""
 
 
 class ConnectionRegistry:
@@ -84,12 +94,15 @@ class ConnectionRegistry:
         async with self._lock:
             old = self._conns.get(conn.device_id)
             self._conns[conn.device_id] = conn
+        if old is not None:
+            old.drop_replies()
         return old
 
     async def detach(self, conn: Connection) -> None:
         async with self._lock:
             if self._conns.get(conn.device_id) is conn:
                 del self._conns[conn.device_id]
+        conn.drop_replies()
 
     def get(self, device_id: str) -> Connection | None:
         return self._conns.get(device_id)
@@ -140,8 +153,9 @@ class ConnectionRegistry:
     async def command(self, device_id: str, cmd: Command, wait_s: float) -> Ack | ErrorReply:
         """Send ``cmd`` and wait for its ``ack`` or ``error``.
 
-        Raises ``DeviceOffline`` when the device is not connected and ``TimeoutError`` when
-        it does not answer in time."""
+        Raises ``DeviceOfflineError`` when the device is not connected, its subclass
+        ``ConnectionLostError`` when the connection ends before the answer, and
+        ``TimeoutError`` when it does not answer in time."""
         conn = self._conns.get(device_id)
         if conn is None:
             raise DeviceOfflineError(device_id)
@@ -153,6 +167,8 @@ class ConnectionRegistry:
             return await asyncio.wait_for(reply, wait_s)
         finally:
             conn.replies.pop(env.id, None)
+            if reply.done() and not reply.cancelled():
+                reply.exception()  # seen, also when sending failed first
 
     async def fetch_linear(
         self, device_id: str, night_id: str, name: str, wait_s: float

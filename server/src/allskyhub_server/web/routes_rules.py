@@ -113,6 +113,7 @@ async def _page(
             {
                 "rule": rule,
                 "sentence": rules.sentence(spec, english()),
+                "gone": rule.device_id not in names,
                 "camera": names.get(rule.device_id)
                 or tr("Kamera nicht mehr geteilt", "Camera no longer shared"),
                 "problem": webhook.problem_text(rule.webhook_problem)

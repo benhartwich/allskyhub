@@ -524,6 +524,27 @@ async def test_rules_of_others_stay_hidden(
         assert r.status_code == 404
 
 
+async def test_rules_can_be_deleted_without_their_camera(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """Privacy policy: kept "until you delete the rule", so the list must stay reachable."""
+    device_id = await _camera(app, client)
+    rule_id = await _rule(app, device_id, Spec(when="now"), webhook="https://ntfy.example/x")
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        await db.execute(update(Device).where(Device.id == device_id).values(owner_id=None))
+        await db.commit()
+    page = (await client.get("/account/regeln")).text
+    assert "Regeln gehören zu einer Kamera" in page
+    assert "Kamera nicht mehr geteilt" in page
+    assert f"/account/regeln/{rule_id}/loeschen" in page
+    assert 'id="rule-form"' not in page
+    assert (await client.get(f"/account/regeln?regel={rule_id}")).status_code == 200
+    data = {"csrf_token": csrf_from(page)}
+    assert (await client.post(f"/account/regeln/{rule_id}/loeschen", data=data)).status_code == 303
+    assert "Kamera nicht mehr geteilt" not in (await client.get("/account/regeln")).text
+
+
 async def test_page_in_english(app: FastAPI, client: httpx.AsyncClient) -> None:
     await _camera(app, client)
     page = (await client.get("/account/regeln", params={"lang": "en"})).text

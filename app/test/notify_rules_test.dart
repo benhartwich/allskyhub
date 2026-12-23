@@ -249,6 +249,40 @@ void main() {
     expect(find.text('Klar'), findsNothing);
   });
 
+  testWidgets('a rule whose camera is gone can still be deleted', (
+    tester,
+  ) async {
+    final hub = FakeRulesHub()..cameras = 0;
+    hub.rules.add({
+      'id': 'r0',
+      'name': 'Klar',
+      'camera': 'gone',
+      'enabled': true,
+      'spec': {'when': 'evening', 'clear': true},
+      'sentence': 'Zwei Stunden klar.',
+      'by_push': true,
+      'by_mail': false,
+      'webhook': 'https://ntfy.example/x',
+      'webhook_format': 'text',
+      'problem': null,
+    });
+    await pump(tester, hub);
+    expect(find.textContaining('Kamera nicht mehr geteilt'), findsOneWidget);
+    expect(find.byType(Switch), findsNothing);
+    await tester.tap(find.text('Klar')); // no form without a camera
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rule-save')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('rule-delete-r0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Löschen'));
+    await tester.pumpAndSettle();
+    expect(hub.rules, isEmpty);
+    expect(
+      find.textContaining('Regeln gehören zu einer Kamera'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('no camera, and a hub that does not know rules yet', (
     tester,
   ) async {

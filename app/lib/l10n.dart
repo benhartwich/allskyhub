@@ -28,9 +28,40 @@ List<String> get weekdaysShort => appEnglish
     ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
     : const ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
+/// Short month names, January first.
+List<String> get monthsShort => appEnglish
+    ? const [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ]
+    : const [
+        'Jan',
+        'Feb',
+        'Mär',
+        'Apr',
+        'Mai',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Okt',
+        'Nov',
+        'Dez',
+      ];
+
 /// Day and month, "25.10." or "25 Oct".
 String dayMonth(DateTime d) => appEnglish
-    ? '${d.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]}'
+    ? '${d.day} ${monthsShort[d.month - 1]}'
     : '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.';
 
 /// A decimal number with the language's separator ("1,5" or "1.5").

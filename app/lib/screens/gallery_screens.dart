@@ -140,11 +140,17 @@ class NightScreen extends StatefulWidget {
     required this.client,
     required this.camera,
     required this.night,
+    this.actions = const [],
+    this.header,
   });
 
   final HubClient client;
   final Camera camera;
   final Night night;
+
+  /// The archive's star and note (night_archive_screen.dart).
+  final List<Widget> actions;
+  final Widget? header;
 
   @override
   State<NightScreen> createState() => _NightScreenState();
@@ -168,7 +174,10 @@ class _NightScreenState extends State<NightScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(nightTitle(widget.night))),
+      appBar: AppBar(
+        title: Text(nightTitle(widget.night)),
+        actions: widget.actions,
+      ),
       body: FutureBuilder<List<FrameItem>>(
         future: _frames,
         builder: (context, snapshot) {
@@ -186,6 +195,8 @@ class _NightScreenState extends State<NightScreen> {
           }
           return CustomScrollView(
             slivers: [
+              if (widget.header != null)
+                SliverToBoxAdapter(child: widget.header),
               SliverToBoxAdapter(
                 child: FutureBuilder<List<Product>>(
                   future: _products,

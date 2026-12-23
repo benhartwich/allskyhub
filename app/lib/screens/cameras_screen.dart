@@ -12,7 +12,7 @@ import '../platform/wifi_binding.dart';
 import 'account_screen.dart';
 import 'camera_screen.dart';
 import 'event_screens.dart';
-import 'gallery_screens.dart';
+import 'night_archive_screen.dart';
 import 'onboarding_screen.dart';
 import 'pair_screen.dart';
 import 'setup_mode_screen.dart';
@@ -275,11 +275,13 @@ class _CameraCard extends StatelessWidget {
                   children: [
                     TextButton.icon(
                       icon: const Icon(Icons.photo_library_outlined),
-                      label: Text(tr('Galerie', 'Gallery')),
+                      label: Text(tr('Nachtarchiv', 'Night archive')),
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) =>
-                              NightsScreen(client: client, camera: camera),
+                          builder: (_) => NightArchiveScreen(
+                            client: client,
+                            camera: camera,
+                          ),
                         ),
                       ),
                     ),

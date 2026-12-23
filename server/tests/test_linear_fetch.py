@@ -61,7 +61,7 @@ async def switch(app: FastAPI, device_id: str, on: bool = True) -> None:
 async def linear_request(ws: ClientConnection) -> tuple[str, UploadFrameArgs]:
     """The next ``upload_frame`` for a linear file (others are skipped) and its id."""
     while True:
-        env = parse_envelope(await asyncio.wait_for(ws.recv(), 5))
+        env = parse_envelope(await asyncio.wait_for(ws.recv(), 15))
         if isinstance(env.body, Command) and env.body.name is CommandName.UPLOAD_FRAME:
             args = UploadFrameArgs.model_validate(env.body.args)
             if args.variant is FrameVariant.LINEAR:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import time
 from pathlib import Path
@@ -489,32 +490,97 @@ async def test_krok_only_a_test_apk(
     assert (await client.get("/download/krok-test.apk")).content == b"PK\x03\x04krok"
 
 
-async def test_planetarino_only_a_test_apk(
+async def test_planetarino_only_for_android(
     app: FastAPI,
     client: httpx.AsyncClient,
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Benjamin, 2026-12-23: Planetarino for the TV, like Krok only a test APK."""
+    """Benjamin, 2026-12-23: Planetarino for the TV, Google Play and a test APK, no iOS."""
+    asked: list[str] = []
+
+    def github(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        return httpx.Response(404 if "Runner" in request.url.path else 200, json={})
+
     hub = stores.Stores(
-        tmp_path / "store", "benhartwich/allskyhub", release_out=tmp_path / "release"
+        tmp_path / "store",
+        "benhartwich/allskyhub",
+        httpx.AsyncClient(transport=httpx.MockTransport(github)),
+        release_out=tmp_path / "release",
+    )
+    hub.vault.put("github", ("github_pat_" + "x" * 30).encode(), {}, "a")
+    hub.vault.write_json(
+        "live-planetarino.json",
+        {"at": dt.datetime.now(dt.UTC).isoformat(), "main_version": "0.1.6"},
     )
     monkeypatch.setitem(app_state(app), "stores", hub)
     email = await make_account(client)
     monkeypatch.setattr(settings, "admin_emails", email)
-    page = await client.get("/admin/apps")
-    card = page.text.split('id="app-planetarino"', 1)[1].split("</section>\n", 1)[0]
-    assert "Nur Test-APK" in card
-    assert 'value="setup"' not in card
-    r = await client.post(
-        "/admin/apps", follow_redirects=True,
-        data={"csrf_token": csrf_from(page.text), "app": "planetarino",
-              "action": "build-test-apk"},
-    )  # fmt: skip
+
+    async def act(action: str) -> httpx.Response:
+        page = await client.get("/admin/apps")
+        data = {"csrf_token": csrf_from(page.text), "app": "planetarino", "action": action}
+        return await client.post("/admin/apps", follow_redirects=True, data=data)
+
+    async def card() -> str:
+        page = await client.get("/admin/apps")
+        return page.text.split('id="app-planetarino"', 1)[1].split('id="app-', 1)[0]
+
+    text = await card()
+    assert "Version 0.1.6" in text
+    assert "iOS" not in text
+    assert "Apple" not in text
+    assert 'value="setup"' in text
+    assert 'value="play-listing"' not in text
+    for action in ("build-ios", "appstore", "review-appstore", "play-listing"):
+        r = await act(action)
+        assert "nur für Android" in r.text
+    assert not (tmp_path / "android-release" / "request").exists()
+
+    asked.clear()
+    r = await act("setup")
+    assert "Das GitHub-Token liest benhartwich/planetarino" in r.text
+    assert set(asked) <= {"api.github.com"}  # neither Apple nor Codemagic
+    assert hub.vault.has("planetarino_android_upload")
+    assert not hub.vault.has("ios_certificate")
+
+    r = await act("build-android")
+    assert "baut das App Bundle" in r.text
+    request = (tmp_path / "android-release" / "request").read_text()
+    assert request.startswith("app=planetarino\n")
+    (tmp_path / "android-release" / "request").unlink()
+
+    r = await act("build-test-apk")
     assert "baut die Test-APK" in r.text
     request = (tmp_path / "android-release" / "request").read_text()
     assert request.startswith("app=planetarino-test\n")
+
+
+async def test_planetarinos_first_bundle_goes_by_hand(tmp_path: Path) -> None:
+    hub = stores.Stores(tmp_path / "store", "benhartwich/allskyhub", release_out=tmp_path / "rel")
+    other = stores.OTHER_APPS["planetarino"]
+    hub.vault.put(other.android_upload, *stores.make_android_upload(other.title), by="a")
+    out = tmp_path / "release-planetarino"
+    out.mkdir()
+    (out / "planetarino-90.aab").write_bytes(b"x")
+    (out / "state").write_text("built\n")
+    (out / "latest.json").write_text(json.dumps(
+        {"build": 90, "version": "0.1.7", "commit": "abc1234", "file": "planetarino-90.aab"}
+    ))  # fmt: skip
+    hub.vault.write_json("live-planetarino.json", {"main_version": "0.1.6"})  # asked before
+    [card] = await apps.cards(hub, "planetarino")
+    assert card.version == "0.1.7"
+    [way] = card.steps
+    assert (way.store, way.row.action) == ("Android", None)
+    assert "von Hand" in way.row.status
+
+
+def test_the_version_of_a_pyproject() -> None:
+    text = '[project]\nname = "planetarino"\nversion = "0.1.6"\nrequires-python = ">=3.13"\n'
+    assert appstore.version_in("pyproject.toml", text) == "0.1.6"
+    assert appstore.version_in("pyproject.toml", 'version = "x"\n') is None
 
 
 async def test_a_flash_only_for_its_session(

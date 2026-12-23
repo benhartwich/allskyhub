@@ -28,9 +28,10 @@
 #                                          "app=krok-test" the test APK of the Flutter
 #                                          app in app/ of the private
 #                                          github.com/benhartwich/krok (no store)
-#                                          "app=planetarino-test" the test APK of the TV app
-#                                          (plain Gradle) in android/ of the private
-#                                          github.com/benhartwich/planetarino (no store)
+#                                          "app=planetarino" the TV app (plain Gradle) in
+#                                          android/ of the private
+#                                          github.com/benhartwich/planetarino,
+#                                          "app=planetarino-test" its test APK
 #
 # Flutter and Gradle run in a container (ghcr.io/cirruslabs/flutter; for the Expo app
 # reactnativecommunity/react-native-android), limited in CPU and memory so the hub keeps
@@ -142,15 +143,18 @@ main() {
             SRC=$BASE/src-krok PRIVATE=1 VARIANT=test
             REPO_URL=${ALLSKYHUB_KROK_REPO_URL:-https://github.com/benhartwich/krok.git}
             RELEASE=$BASE/release-krok-test
-        elif [[ $first == app=planetarino-test ]]; then
-            # Only a test APK (Benjamin, 2026-12-23): Planetarino for Fire TV and Google TV,
-            # a plain Gradle project in android/ of the private
-            # github.com/benhartwich/planetarino; it signs from PLANETARINO_* and takes the
-            # ".test" package from PLANETARINO_VARIANT.
-            app=planetarino APP_DIR=android PREFIX=PLANETARINO KIND=gradle
-            PACKAGE=org.planetarino.tv.test SRC=$BASE/src-planetarino PRIVATE=1 VARIANT=test
+        elif [[ $first == app=planetarino || $first == app=planetarino-test ]]; then
+            # Planetarino for Fire TV and Google TV (Benjamin, 2026-12-23), a plain Gradle
+            # project in android/ of the private github.com/benhartwich/planetarino; it signs
+            # from PLANETARINO_* and takes the ".test" package from PLANETARINO_VARIANT.
+            app=planetarino APP_DIR=android KEY_KIND=planetarino_android_upload
+            PREFIX=PLANETARINO PACKAGE=org.planetarino.tv SRC=$BASE/src-planetarino
+            KIND=gradle PRIVATE=1
             REPO_URL=${ALLSKYHUB_PLANETARINO_REPO_URL:-https://github.com/benhartwich/planetarino.git}
-            RELEASE=$BASE/release-planetarino-test
+            RELEASE=${ALLSKYHUB_PLANETARINO_RELEASE_OUT:-$BASE/release-planetarino}
+            if [[ $first == app=planetarino-test ]]; then
+                VARIANT=test PACKAGE=org.planetarino.tv.test RELEASE=$BASE/release-planetarino-test
+            fi
         fi
         install -d -m 755 "$RELEASE"
         rm -f -- "$RELEASE/log"

@@ -141,7 +141,11 @@ async def fcm_app(
               "ios_api_key": ios_api_key}  # fmt: skip
     packages = {
         admin_stores.PACKAGE: "",
-        **{a.package: a.key for a in admin_stores.OTHER_APPS.values() if a.stores},
+        **{
+            a.package: a.key
+            for a in admin_stores.OTHER_APPS.values()
+            if a.stores and not a.android_only
+        },
     }
     found: dict[str, dict[str, str]] = {}  # package -> identifiers from the files
     try:
@@ -304,6 +308,7 @@ async def other_app(
         other is None
         or not other.stores
         or action not in ("setup", "build", "android", "play", "appstore")
+        or (other.android_only and action not in ("setup", "android"))
     ):
         return await page(request, db, session, 400, error=tr("Unbekannte App.", "Unknown app."))
     stores: admin_stores.Stores = request.app.state.stores
@@ -364,7 +369,11 @@ async def submit_review(
     """Submit to the stores' review: Apple's App Store, Google Play's production."""
     admin_only(session, settings)
     other = admin_stores.OTHER_APPS.get(app) if app else None
-    if (app and (other is None or not other.stores)) or store not in ("appstore", "play"):
+    if (
+        (app and (other is None or not other.stores))
+        or store not in ("appstore", "play")
+        or (other is not None and other.android_only and store != "play")
+    ):
         return await page(
             request,
             db,

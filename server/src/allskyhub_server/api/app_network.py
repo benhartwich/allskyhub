@@ -21,6 +21,11 @@ from allskyhub_server.web.deps import DbSession
 
 router = APIRouter(prefix="/api/v1")
 
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
 CACHE = "public, max-age=60"
 
 
@@ -114,7 +119,7 @@ def _shower(name: str) -> str:
 @router.get("/public/network")
 async def network_view(request: Request, db: DbSession) -> JSONResponse:
     cache: network.OverviewCache = request.app.state.network
-    view = await cache.get(db, dt.datetime.now(dt.UTC))
+    view = await cache.get(db, _now())
     showers = sorted(view.showers_tonight.items(), key=lambda kv: -kv[1])
     out = NetworkOut(
         cameras=view.cameras,
@@ -142,7 +147,7 @@ async def device_part(db: DbSession, user: AppUser, device_id: str) -> PartOut:
     if device is None or device.owner_id != user.id:
         raise HTTPException(404, "Not found")
     part = await network.part(db, device)
-    found = await network.comparison(db, device, dt.datetime.now(dt.UTC))
+    found = await network.comparison(db, device, _now())
     comparison = None
     if found is not None:
         comparison = ComparisonOut(

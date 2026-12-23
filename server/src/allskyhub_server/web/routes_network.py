@@ -14,6 +14,11 @@ from allskyhub_server.web.render import render
 
 router = APIRouter()
 
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
 # The scale of the darkest-sky bars, mag/arcsec²: city to a very dark site.
 BAR_LOW, BAR_HIGH = 18.0, 22.0
 
@@ -21,7 +26,7 @@ BAR_LOW, BAR_HIGH = 18.0, 22.0
 @router.get("/netz")
 async def network_page(request: Request, db: DbSession, session: OptionalSession) -> Response:
     cache: network.OverviewCache = request.app.state.network
-    view = await cache.get(db, dt.datetime.now(dt.UTC))
+    view = await cache.get(db, _now())
     _, lat, lon, zoom = camera_map.REGIONS["europa"]
     config = {
         "view": [lat, lon, zoom],

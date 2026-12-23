@@ -10,7 +10,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from allskyhub_protocol import Command, CommandName, ErrorReply, SetSettingsArgs
-from allskyhub_server.devices.connections import ConnectionRegistry, DeviceOfflineError
+from allskyhub_server.devices.connections import (
+    ConnectionLostError,
+    ConnectionRegistry,
+    DeviceOfflineError,
+)
 from allskyhub_server.i18n import english, tr
 
 REPLY_TIMEOUT_S = 10.0
@@ -94,6 +98,17 @@ async def apply(
     cmd = Command(name=CommandName.SET_SETTINGS, args=payload)
     try:
         reply = await registry.command(device_id, cmd, REPLY_TIMEOUT_S)
+    except ConnectionLostError:
+        return Outcome(
+            False,
+            tr(
+                "Die Verbindung zur Kamera brach ab, bevor sie geantwortet hat. Ob die Änderung "
+                "angekommen ist, siehst du, sobald sie wieder verbunden ist.",
+                "The connection to the camera broke before it answered. Whether the change "
+                "arrived shows once it is connected again.",
+            ),
+            504,
+        )
     except DeviceOfflineError:
         return Outcome(
             False,

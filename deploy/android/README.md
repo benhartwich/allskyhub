@@ -93,6 +93,14 @@ Further apps (admin/stores.py `OTHER_APPS`) come from the request's first line,
   `/var/lib/allskyhub-android/keys/krok-test.{p12,env}` (made on the first run; back it up),
   `--dart-define=KROK_BUILD=<commit count>` and `KROK_CHANNEL=test`. Public at
   `/download/krok-test.apk` and `/download/krok-test.json`.
+- `app=planetarino-test`: only a test APK for Fire TV and Google TV (Benjamin, 2026-12-23): a
+  plain Gradle project (no Flutter) in `android/` of the private
+  github.com/benhartwich/planetarino (the token needs read access). `tools/tv.py` first puts the
+  page and the shows together; their recordings are read from `/srv/allskyhub-img/planetarium`
+  (mounted read-only). Package `org.planetarino.tv.test`, signed from `PLANETARINO_*` with
+  `/var/lib/allskyhub-android/keys/planetarino-test.{p12,env}` (made on the first run; back it
+  up). Public at `/download/planetarino-test.apk`. The app has no internet permission, so it
+  shows no update notice.
 
 The hub only drops `request` into its folder; root never writes there (anything in a
 folder the hub owns could be a symlink). The answers, state (`running`, `ok`, `built` =

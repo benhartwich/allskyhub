@@ -362,6 +362,25 @@ OTHER_APPS = {
         app_paths=("app",),
         capabilities=(),
     ),
+    # Benjamin, 2026-12-23: Planetarino, a planetarium for the TV (Fire TV, Google TV; plain
+    # Gradle in android/ of a private repository), for now only its test APK built here
+    # (app=planetarino-test) for sideloading.
+    "planetarino": OtherApp(
+        key="planetarino",
+        title="Planetarino",
+        package="org.planetarino.tv",
+        name="Planetarino",
+        repo="benhartwich/planetarino",
+        codemagic_name="",
+        group="",
+        website="https://planetarino.org",
+        version_file="pyproject.toml",
+        private=True,
+        test_apk=True,
+        stores=False,
+        app_paths=("android", "static", "shows", "tools/tv.py"),
+        capabilities=(),
+    ),
     "currywursttest": OtherApp(
         key="currywursttest",
         title="Currywurst Test",

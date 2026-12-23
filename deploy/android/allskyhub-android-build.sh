@@ -28,6 +28,9 @@
 #                                          "app=krok-test" the test APK of the Flutter
 #                                          app in app/ of the private
 #                                          github.com/benhartwich/krok (no store)
+#                                          "app=planetarino-test" the test APK of the TV app
+#                                          (plain Gradle) in android/ of the private
+#                                          github.com/benhartwich/planetarino (no store)
 #
 # Flutter and Gradle run in a container (ghcr.io/cirruslabs/flutter; for the Expo app
 # reactnativecommunity/react-native-android), limited in CPU and memory so the hub keeps
@@ -73,7 +76,8 @@ main() {
     local app=allskyhub APP_DIR=app KEY_KIND=android_upload PREFIX=ALLSKYHUB
     local PACKAGE=org.allskyhub.app SRC=$BASE/src DEFINES=
     # flutter, or expo: React Native with expo prebuild and Gradle, in EXPO_IMAGE (pinned
-    # like IMAGE; react-native-android v22.0: Node 22, JDK 17, Android SDK).
+    # like IMAGE; react-native-android v22.0: Node 22, JDK 17, Android SDK). Or gradle: a
+    # plain Android project (Planetarino), in IMAGE for its JDK, Python and Android SDK.
     local KIND=flutter PRIVATE='' VARIANT=''
     local wanted=''
     local EXPO_IMAGE=${ALLSKYHUB_EXPO_IMAGE:-reactnativecommunity/react-native-android@sha256:e817ea1959719c97c05adbc55348ebe21d286cec2caed1f18ad3c4b88c08cbf7}
@@ -138,6 +142,15 @@ main() {
             SRC=$BASE/src-krok PRIVATE=1 VARIANT=test
             REPO_URL=${ALLSKYHUB_KROK_REPO_URL:-https://github.com/benhartwich/krok.git}
             RELEASE=$BASE/release-krok-test
+        elif [[ $first == app=planetarino-test ]]; then
+            # Only a test APK (Benjamin, 2026-12-23): Planetarino for Fire TV and Google TV,
+            # a plain Gradle project in android/ of the private
+            # github.com/benhartwich/planetarino; it signs from PLANETARINO_* and takes the
+            # ".test" package from PLANETARINO_VARIANT.
+            app=planetarino APP_DIR=android PREFIX=PLANETARINO KIND=gradle
+            PACKAGE=org.planetarino.tv.test SRC=$BASE/src-planetarino PRIVATE=1 VARIANT=test
+            REPO_URL=${ALLSKYHUB_PLANETARINO_REPO_URL:-https://github.com/benhartwich/planetarino.git}
+            RELEASE=$BASE/release-planetarino-test
         fi
         install -d -m 755 "$RELEASE"
         rm -f -- "$RELEASE/log"
@@ -195,6 +208,8 @@ main() {
         version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["expo"]["version"])' \
             "$SRC/$APP_DIR/app.json")
         [[ $version =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || version=
+    elif [[ $KIND == gradle ]]; then
+        version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$SRC/pyproject.toml")
     else
         version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' "$SRC/$APP_DIR/pubspec.yaml")
     fi
@@ -423,6 +438,15 @@ signed_build() {
                     -Pkotlin.compiler.execution.strategy=in-process \
                     -PreactNativeArchitectures=arm64-v8a,armeabi-v7a $task"
         aab=$SRC/$APP_DIR/android/app/build/outputs/bundle/release/app-release.aab
+    elif [[ $KIND == gradle ]]; then
+        # The page with the shows first; their recordings are not in the repository but on
+        # this server, and only read.
+        "${run[@]}" -v "${ALLSKYHUB_PLANETARINO_MEDIA:-/srv/allskyhub-img/planetarium}:/media-in:ro" \
+            -e "PLANETARINO_VARIANT=$VARIANT" -e "PLANETARINO_BUILD=$build" \
+            -w /work "$IMAGE" \
+            sh -c "python3 tools/tv.py build/tv /media-in \
+                && cd $APP_DIR && ./gradlew --no-daemon --max-workers=2 $task"
+        aab=$SRC/$APP_DIR/app/build/outputs/bundle/release/app-release.aab
     elif [[ -n $VARIANT ]]; then
         # A Flutter test APK, like allskyhub's: arm64, the build number and the channel
         # for the app's own update notice (<PREFIX>_BUILD, <PREFIX>_CHANNEL).
@@ -442,6 +466,9 @@ signed_build() {
     rm -rf "$KEY_TMP"
     if [[ -n $VARIANT && $KIND == expo ]]; then
         publish_variant "$SRC/$APP_DIR/android/app/build/outputs/apk/release/app-release.apk"
+        return
+    elif [[ -n $VARIANT && $KIND == gradle ]]; then
+        publish_variant "$SRC/$APP_DIR/app/build/outputs/apk/release/app-release.apk"
         return
     elif [[ -n $VARIANT ]]; then
         publish_variant "$SRC/$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"

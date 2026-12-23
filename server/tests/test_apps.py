@@ -340,7 +340,7 @@ async def test_vinventory_test_apk(
     monkeypatch.setattr(settings, "admin_emails", email)
     page = await client.get("/admin/apps")
     assert "Test-APK" in page.text
-    assert page.text.count('value="build-test-apk"') == 3  # Vinventory, Wichtl and Krok
+    assert page.text.count('value="build-test-apk"') == 4  # Vinventory, Wichtl, Krok, Planetarino
     token = csrf_from(page.text)
     r = await client.post(
         follow_redirects=True,
@@ -487,6 +487,34 @@ async def test_krok_only_a_test_apk(
     r = await client.get("/download/krok-test.json")
     assert r.json() == latest | {"url": "/download/krok-test.apk"}
     assert (await client.get("/download/krok-test.apk")).content == b"PK\x03\x04krok"
+
+
+async def test_planetarino_only_a_test_apk(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Benjamin, 2026-12-23: Planetarino for the TV, like Krok only a test APK."""
+    hub = stores.Stores(
+        tmp_path / "store", "benhartwich/allskyhub", release_out=tmp_path / "release"
+    )
+    monkeypatch.setitem(app_state(app), "stores", hub)
+    email = await make_account(client)
+    monkeypatch.setattr(settings, "admin_emails", email)
+    page = await client.get("/admin/apps")
+    card = page.text.split('id="app-planetarino"', 1)[1].split("</section>\n", 1)[0]
+    assert "Nur Test-APK" in card
+    assert 'value="setup"' not in card
+    r = await client.post(
+        "/admin/apps", follow_redirects=True,
+        data={"csrf_token": csrf_from(page.text), "app": "planetarino",
+              "action": "build-test-apk"},
+    )  # fmt: skip
+    assert "baut die Test-APK" in r.text
+    request = (tmp_path / "android-release" / "request").read_text()
+    assert request.startswith("app=planetarino-test\n")
 
 
 async def test_a_flash_only_for_its_session(

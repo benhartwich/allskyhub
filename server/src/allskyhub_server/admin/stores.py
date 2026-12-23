@@ -2561,6 +2561,11 @@ class AndroidJob:
     def busy(self) -> bool:
         return self.state in ("requested", "running")
 
+    @property
+    def build_failed(self) -> bool:
+        """The build itself failed (the script's last word), not the upload after it."""
+        return self.state == "failed" and "FEHLER beim Bauen." in self.log
+
 
 def build_url(build: dict[str, Any]) -> str | None:
     if build.get("id") == "local":

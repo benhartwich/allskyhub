@@ -160,6 +160,7 @@ class CalendarItem(BaseModel):
         "solar_eclipse",
     ]
     at: dt.datetime
+    end: dt.datetime | None = None
     all_day: bool
     title: str
     text: str
@@ -316,7 +317,7 @@ async def _passes(
                 )
     return [
         SkyPass(
-            name=p.name,
+            name=p.label,
             start=p.start,
             end=p.end,
             max_altitude=round(p.max_altitude),
@@ -425,6 +426,7 @@ def _sky_items(
     lat: float,
     lon: float,
     zone: ZoneInfo,
+    meeting_days: int = MEETING_DAYS,
 ) -> list[CalendarItem]:
     """Eclipses and the moon meeting bright planets (sky_events), for the calendar."""
     items: list[CalendarItem] = []
@@ -478,7 +480,7 @@ def _sky_items(
             )
     nights: list[tuple[dt.datetime, dt.datetime]] = []
     day = now.astimezone(zone).date()
-    for i in range(MEETING_DAYS):
+    for i in range(meeting_days):
         evening = dt.datetime.combine(day + dt.timedelta(days=i), dt.time(18), zone)
         nights.append(
             (evening.astimezone(dt.UTC), (evening + dt.timedelta(hours=12)).astimezone(dt.UTC))
@@ -521,16 +523,30 @@ async def calendar(
     await _limit(request, settings)
     lat, lon = round(lat, 1), round(lon, 1)
     now = dt.datetime.now(dt.UTC)
+    items = await almanac(lat, lon, tz, now) + await forecast_items(request, lat, lon, tz, now)
+    items.sort(key=lambda i: i.at)
+    return _json(Calendar(items=items))
+
+
+async def almanac(
+    lat: float,
+    lon: float,
+    tz: str,
+    now: dt.datetime,
+    days: int = CALENDAR_DAYS,
+    meeting_days: int = MEETING_DAYS,
+) -> list[CalendarItem]:
+    """What is known long before: shower maxima, moon phases, eclipses, the moon's meetings
+    with planets. Also for the calendar to subscribe to (web/routes_calendar.py)."""
     zone = tonight.zone_for(tz)
     today = now.astimezone(zone).date()
     items: list[CalendarItem] = []
 
     for s in showers.SHOWERS:
-        days = showers.days_to_peak(s, today)
-        if days < 0:
-            days += 365
-        if days <= CALENDAR_DAYS:
-            peak = today + dt.timedelta(days=days)
+        peak = dt.date(today.year, *s.peak)
+        if peak < today:
+            peak = dt.date(today.year + 1, *s.peak)
+        if (peak - today).days <= days:
             items.append(
                 CalendarItem(
                     kind="shower",
@@ -546,8 +562,8 @@ async def calendar(
                 )
             )
 
-    phases = moon_phases(now, CALENDAR_DAYS)
-    items += await asyncio.to_thread(_sky_items, phases, now, lat, lon, zone)
+    phases = await asyncio.to_thread(moon_phases, now, days)
+    items += await asyncio.to_thread(_sky_items, phases, now, lat, lon, zone, meeting_days)
     for kind, at in phases:
         full = kind == "full_moon"
         items.append(
@@ -564,7 +580,16 @@ async def calendar(
                 else tr("Die dunkelsten Nächte des Monats.", "The darkest nights of the month."),
             )
         )
+    return items
 
+
+async def forecast_items(
+    request: Request, lat: float, lon: float, tz: str, now: dt.datetime
+) -> list[CalendarItem]:
+    """What only shows days ahead: aurora chances, clear nights, bright satellite passes."""
+    zone = tonight.zone_for(tz)
+    today = now.astimezone(zone).date()
+    items: list[CalendarItem] = []
     aurora = await _aurora(request, lat)
     if aurora is not None:
         for d in aurora.days:
@@ -591,6 +616,7 @@ async def calendar(
                 CalendarItem(
                     kind="good_night",
                     at=t.best[0],
+                    end=t.best[1],
                     all_day=False,
                     title=tr("Klare, dunkle Nacht", "Clear, dark night"),
                     text=tr(
@@ -604,6 +630,7 @@ async def calendar(
             CalendarItem(
                 kind="pass",
                 at=p.start,
+                end=p.end,
                 all_day=False,
                 title=p.name,
                 text=tr(
@@ -614,8 +641,7 @@ async def calendar(
                 ),
             )
         )
-    items.sort(key=lambda i: i.at)
-    return _json(Calendar(items=items))
+    return items
 
 
 @router.get("/cameras/{slug}/sky-series")

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
+{% block title %}{{ t('Himmelskalender', 'Sky calendar') }} · allskyhub{% endblock %}
+{% block head %}<script src="{{ asset('calendar.js') }}" defer></script><script src="{{ asset('copy.js') }}" defer></script>{% endblock %}
+{% block content %}
+{# web/routes_calendar.py #}
+<div class="page-head"><h1>{{ t('Himmelskalender', 'Sky calendar') }}</h1></div>
+<p class="lead">{{ t('Meteorströme, Finsternisse und Begegnungen am Himmel direkt in deinem Kalender, für deinen Ort. Ohne Konto und kostenlos; der Kalender hält sich selbst aktuell.', 'Meteor showers, eclipses and meetings in the sky right in your calendar, for your place. Free and without an account; the calendar keeps itself up to date.') }}</p>
+
+<form method="get" action="/kalender" class="card stack" data-calendar-form>
+  <h2>{{ t('1. Dein Ort', '1. Your place') }}</h2>
+  <div class="map-search">
+    <input type="search" id="ort" name="ort" value="{{ place }}" placeholder="{{ t('Ort suchen, z. B. Linz', 'Search a place, e.g. Linz') }}" aria-label="{{ t('Ort suchen', 'Search a place') }}" autocomplete="off" maxlength="100" data-place-query>
+    <button type="button" class="secondary" data-place-search>{{ t('Suchen', 'Search') }}</button>
+  </div>
+  <ul class="list" data-place-results hidden></ul>
+  <p><button type="button" class="secondary small" data-place-here hidden>{{ t('Meinen Standort verwenden', 'Use my location') }}</button></p>
+  <p class="muted small" data-place-chosen role="status">{% if lat is defined %}{{ t('Gewählt:', 'Chosen:') }} {{ place or t('Standort', 'location') }} ({{ t('%.1f' | format(lat) | replace('.', ','), '%.1f' | format(lat)) }}°{{ t(' /', ',') }} {{ t('%.1f' | format(lon) | replace('.', ','), '%.1f' | format(lon)) }}°){% else %}{{ t('Noch kein Ort gewählt. Er wird auf etwa 10 km gerundet und nicht gespeichert.', 'No place chosen yet. It is rounded to about 10 km and not stored.') }}{% endif %}</p>
+  <input type="hidden" name="lat" value="{{ lat if lat is defined }}"{{ ' disabled' if lat is not defined }}>
+  <input type="hidden" name="lon" value="{{ lon if lon is defined }}"{{ ' disabled' if lon is not defined }}>
+  <input type="hidden" name="tz" value="{{ tz }}">
+  <h2>{{ t('2. Was hinein soll', '2. What should be in it') }}</h2>
+  <fieldset class="stack" aria-label="{{ t('Arten von Ereignissen', 'Kinds of events') }}">
+    {% for g in groups %}
+    <label class="check"><input type="checkbox" name="art" value="{{ g.key }}"{{ ' checked' if g.key in chosen }}> {{ g.label }}</label>
+    {% endfor %}
+  </fieldset>
+  <p><button type="submit">{{ t('Kalender zeigen', 'Show the calendar') }}</button></p>
+</form>
+
+{% if items is not none %}
+<section class="card stack">
+  <h2>{{ t('3. Abonnieren', '3. Subscribe') }}</h2>
+  <p class="actions"><a class="button" href="{{ webcal }}">{{ t('In meinem Kalender abonnieren', 'Subscribe in my calendar') }}</a> <a class="button secondary" href="{{ google }}" rel="noopener">{{ t('In Google Kalender', 'In Google Calendar') }}</a></p>
+  <p class="muted small">{{ t('Der erste Knopf öffnet Apple Kalender, Outlook oder Thunderbird. Für andere Programme gibt es den Link zum Kopieren:', 'The first button opens Apple Calendar, Outlook or Thunderbird. For other programs, copy the link:') }}</p>
+  <p><code class="wrap">{{ link }}</code> <button type="button" class="secondary small" data-copy="{{ link }}">{{ t('kopieren', 'copy') }}</button></p>
+  <p class="muted small">{{ t('Wie oft ein Kalender nachsieht, bestimmt das Programm; Google braucht dafür bis zu einem Tag. Überflüge und klare Nächte können dort deshalb zu spät ankommen.', 'How often a calendar looks for news is up to the program; Google takes up to a day. Passes and clear nights may therefore arrive there too late.') }}</p>
+</section>
+<section class="card stack">
+  <h2>{{ t('Das steht als Nächstes darin', 'What comes next in it') }}</h2>
+  <ul class="list">
+    {% for e in items %}
+    <li><strong>{{ e.local.strftime('%d.%m.%Y') if not en else e.local.strftime('%-d %b %Y') }}{% if not e.item.all_day %}, {{ e.local.strftime('%H:%M') }}{{ '' if en else ' Uhr' }}{% endif %} · {{ e.item.title }}</strong><br><span class="muted">{{ e.item.text }}</span></li>
+    {% else %}
+    <li class="muted">{{ t('Zu dieser Auswahl steht gerade nichts an.', 'Nothing is coming up for this selection right now.') }}</li>
+    {% endfor %}
+  </ul>
+  {% if count > items | length %}<p class="muted small">{{ t('Insgesamt', 'In total') }} {{ count }} {{ t('Termine in den nächsten zwölf Monaten.', 'events in the next twelve months.') }}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

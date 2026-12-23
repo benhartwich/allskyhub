@@ -91,6 +91,7 @@ from allskyhub_server.web import (
     routes_app_builds,
     routes_apps,
     routes_auth,
+    routes_calendar,
     routes_cameras,
     routes_clouds,
     routes_fireballs,
@@ -483,6 +484,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_public.router)
     app.include_router(routes_network.router)
     app.include_router(routes_showers.router)
+    app.include_router(routes_calendar.router)
     app.include_router(routes_local.router)
     app.include_router(routes_admin.router)
     app.include_router(routes_clouds.router)  # roadmap N10

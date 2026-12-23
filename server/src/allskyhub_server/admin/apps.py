@@ -53,6 +53,8 @@ ACTIONS = (
     "review-play", "review-appstore", "apk", "build-test-apk", "build-screenshots",
     "take-screenshots",
 )  # fmt: skip
+# The ones for an app without iOS (OtherApp.android_only); its listing is kept by hand.
+ANDROID_ACTIONS = ("setup", "build-android", "review-play", "apk", "build-test-apk")
 # What the stores say, kept this long before the page asks again.
 LIVE_MAX_AGE = dt.timedelta(minutes=10)
 LIVE_JOB = "live"
@@ -156,6 +158,7 @@ class Card:
     review_login: str | None = None
     review_at: str = ""  # when the demo account was saved
     stores: bool = True  # False: only the test APK (OtherApp.stores)
+    android_only: bool = False  # no iOS app (OtherApp.android_only)
 
     @property
     def waiting(self) -> bool:
@@ -226,7 +229,8 @@ async def refresh_live(stores: Stores) -> None:
                     log.info("main's commits of %s: %s", key, exc)
                 stores.vault.write_json(live_file(key), found)
                 continue
-            if stores.vault.has("asc"):
+            android_only = app is not None and app.android_only
+            if stores.vault.has("asc") and not android_only:
                 try:
                     found["apple"] = await appstore.live(
                         client, stores.asc_auth, appstore.profile(app)
@@ -250,7 +254,8 @@ async def refresh_live(stores: Stores) -> None:
                 except httpx.HTTPError as exc:
                     log.info("public Play page of %s: %s", key, exc)
             try:
-                found["ios_built"] = await stores.last_ios_build(app)
+                if not android_only:
+                    found["ios_built"] = await stores.last_ios_build(app)
             except (StoreError, httpx.HTTPError, KeyError, ValueError) as exc:
                 log.info("last iOS build of %s: %s", key, exc)
             try:
@@ -271,7 +276,8 @@ async def refresh_live(stores: Stores) -> None:
                 log.info("main's version of %s: %s", key, exc)
             if app is not None:
                 found["main_version"] = main
-            _choose_version(stores, app, found, main)
+            if not android_only:  # Apple closes versions, Google does not
+                _choose_version(stores, app, found, main)
             stores.vault.write_json(live_file(key), found)
     finally:
         if client is not stores.client:
@@ -838,6 +844,35 @@ def _test_only(stores: Stores, app: OtherApp, card: Card) -> Card:
     return card
 
 
+def _ios_way(
+    stores: Stores,
+    app: OtherApp | None,
+    key: str,
+    version: str,
+    builds: list[dict[str, Any]],
+    live: dict[str, Any],
+) -> Steps:
+    codemagic = (
+        stores.other_app_id(app) if app else (stores.vault.meta("codemagic") or {}).get("app_id")
+    )
+    build = next(
+        (b for b in builds
+         if b.get("platform") == "ios" and str(b.get("app") or "allskyhub") == key),
+        None,
+    )  # fmt: skip
+    since = appstore.automatic_since(stores, app)
+    if build and since and str(build.get("at", "")) < since:
+        build = None  # a build of the version before: the new one is still to build
+    return ios_steps(
+        bool(codemagic),
+        build,
+        appstore.state(stores, app),
+        stores.vault.read_json(review_file(key, "appstore")),
+        live.get("apple"),
+        version,
+    )
+
+
 async def cards(stores: Stores, only: str | None = None) -> list[Card]:
     """Every app's card, or only the one with the key ``only`` (a card polling itself)."""
     builds = await stores.recent_builds(limit=10)
@@ -864,11 +899,19 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
         live = live_of(stores, key)
         card.live_at = str(live.get("at", ""))
         commits = cast(list[dict[str, str]] | None, live.get("commits"))
+        main = cast(str | None, live.get("main_version"))
+        if app is not None and app.android_only:
+            # No listing fetch keeps a copy of its version: main's own counts.
+            card.android_only = True
+            built = str((job.latest or {}).get("version") or "")
+            version = built if not main or _newer(built, main) else main
+            version = card.version = version or app.version
         card.pending = {
             "android": pending(commits, str((job.latest or {}).get("commit", "")),
                                str((job.latest or {}).get("built_at", ""))),
-            "ios": pending(commits, "", _ios_at(stores, key, live)),
         }  # fmt: skip
+        if not card.android_only:
+            card.pending["ios"] = pending(commits, "", _ios_at(stores, key, live))
         card.steps.append(
             android_steps(
                 version,
@@ -879,35 +922,14 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
                 live.get("play"),
                 further=app is not None,
                 public=cast(str | None, live.get("play_public")),
-                main=cast(str | None, live.get("main_version")),
+                main=main,
             )
         )
-        codemagic = (
-            stores.other_app_id(app)
-            if app
-            else (stores.vault.meta("codemagic") or {}).get("app_id")
-        )
-        ios_build = next(
-            (b for b in builds
-             if b.get("platform") == "ios" and str(b.get("app") or "allskyhub") == key),
-            None,
-        )  # fmt: skip
-        since = appstore.automatic_since(stores, app)
-        if ios_build and since and str(ios_build.get("at", "")) < since:
-            ios_build = None  # a build of the version before: the new one is still to build
-        pushed = appstore.state(stores, app)
-        card.steps.append(
-            ios_steps(
-                bool(codemagic),
-                ios_build,
-                pushed,
-                stores.vault.read_json(review_file(key, "appstore")),
-                live.get("apple"),
-                version,
-            )
-        )
+        if not card.android_only:
+            card.steps.append(_ios_way(stores, app, key, version, builds, live))
         card.rows = [s.row for s in card.steps]
         listing = stores.listing_state(app)
+        pushed = appstore.state(stores, app)
         found = stores.apk(key)
         card.apk = found[1] if found else None
         card.test = stores.test_job(app) if app and app.test_apk else None

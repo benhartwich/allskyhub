@@ -61,13 +61,17 @@ def app_version(pubspec: Path = LISTING.parents[1] / "pubspec.yaml", default: st
 
 
 def version_in(name: str, text: str) -> str | None:
-    """The version in a pubspec.yaml's or an Expo app.json's text (``name`` tells which)."""
+    """The version in a pubspec.yaml's, an Expo app.json's or a pyproject.toml's text
+    (``name`` tells which)."""
     try:
         if name.endswith(".json"):
             found = str(_dict(_dict(json.loads(text)).get("expo")).get("version"))
             return found if re.fullmatch(r"\d+(\.\d+){0,2}", found) else None
     except ValueError:
         return None
+    if name.endswith(".toml"):
+        line = re.search(r'(?m)^version = "(\d+(?:\.\d+){0,2})"$', text)
+        return line.group(1) if line else None
     for line in text.splitlines():
         if line.startswith("version:"):
             found = line.split(":", 1)[1].strip().split("+", 1)[0]

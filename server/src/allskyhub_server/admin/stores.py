@@ -131,6 +131,7 @@ TITLES = {
     "bortle_android_upload": "bortle: Android-Upload-Schlüssel",
     "vinventory_android_upload": "Vinventory: Android-Upload-Schlüssel",
     "currywursttest_android_upload": "Currywurst Test: Android-Upload-Schlüssel",
+    "planetarino_android_upload": "Planetarino: Android-Upload-Schlüssel",
     # The demo account a further app's store-screenshots run signs in with (OtherApp.review).
     "bortle_review": "bortle: Demo-Konto für Screenshots",
     "vinventory_review": "Vinventory: Demo-Konto für Screenshots",
@@ -149,6 +150,7 @@ TITLES_EN = {
     "bortle_android_upload": "bortle: Android upload key",
     "vinventory_android_upload": "Vinventory: Android upload key",
     "currywursttest_android_upload": "Currywurst Test: Android upload key",
+    "planetarino_android_upload": "Planetarino: Android upload key",
     "bortle_review": "bortle: demo account for screenshots",
     "vinventory_review": "Vinventory: demo account for screenshots",
 }
@@ -225,6 +227,10 @@ class OtherApp:
     # False: nothing in the stores, only the test APK (Wichtl, Benjamin 2026-11-08: no
     # store before 2027); Apple, Google Play and Codemagic are never asked for it.
     stores: bool = True
+    # Only Google Play: no iOS app, no Codemagic (Planetarino for the TV, Benjamin
+    # 2026-12-23). Its listing is kept by hand: a TV app has a banner and TV screenshots,
+    # which push_listing does not know.
+    android_only: bool = False
     # App Store age-rating answers other than "none"/"no" (appstore.AGE_RATING).
     age_rating: dict[str, Any] = field(default_factory=dict[str, Any])
     # The folders whose commits change the app (admin/apps.py, "N neue Commits"); empty:
@@ -360,6 +366,26 @@ OTHER_APPS = {
         test_apk=True,
         stores=False,
         app_paths=("app",),
+        capabilities=(),
+    ),
+    # Benjamin, 2026-12-23: Planetarino, a planetarium for the TV (Fire TV, Google TV; plain
+    # Gradle in android/ of a private repository), built here for Google Play
+    # (app=planetarino; Amazon takes the same App Bundle, by hand) and as a test APK for
+    # sideloading (app=planetarino-test).
+    "planetarino": OtherApp(
+        key="planetarino",
+        title="Planetarino",
+        package="org.planetarino.tv",
+        name="Planetarino",
+        repo="benhartwich/planetarino",
+        codemagic_name="",
+        group="",
+        website="https://planetarino.org",
+        version_file="pyproject.toml",
+        private=True,
+        test_apk=True,
+        android_only=True,
+        app_paths=("android", "static", "shows", "tools/tv.py"),
         capabilities=(),
     ),
     "currywursttest": OtherApp(
@@ -1488,7 +1514,7 @@ class Stores:
         """Like ``setup`` for a further iOS app, with the same Apple key, Codemagic token
         and distribution certificate (Apple allows only a few per team)."""
         report = Report()
-        if not self.vault.has("ios_certificate"):
+        if not app.android_only and not self.vault.has("ios_certificate"):
             secret, meta = make_ios_certificate_key()
             self.vault.put("ios_certificate", secret, meta, by)
             report.add(TITLES["ios_certificate"], "ok", "Neu erzeugt.")
@@ -1505,6 +1531,8 @@ class Stores:
                 report.add(
                     GITHUB_ACCESS, "warn", f"GitHub nicht erreichbar ({type(exc).__name__})."
                 )
+            if app.android_only:  # neither Apple nor Codemagic
+                return report
             try:
                 await self._check_asc(client, report, app.package, app.name, capabilities)
             except httpx.HTTPError as exc:
@@ -1658,6 +1686,10 @@ class Stores:
         repository's (appstore.choose_version)."""
         if app is not None and not app.stores:
             raise StoreError(_test_apk_only(app))
+        if app is not None and app.android_only and platform != "android":
+            raise StoreError(
+                tr(f"{app.title} gibt es nur für Android.", f"{app.title} is for Android only.")
+            )
         if platform == "screenshots" and app is not None and not app.screenshots:
             raise StoreError(
                 tr(

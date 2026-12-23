@@ -133,6 +133,13 @@ async def apps_action(
             400,
             error=f"{other.title}: " + tr("nur die Test-APK.", "only the test APK."),
         )
+    if other is not None and other.android_only and action not in apps.ANDROID_ACTIONS:
+        return await apps_page(
+            request,
+            session,
+            400,
+            error=f"{other.title}: " + tr("nur für Android.", "for Android only."),
+        )
     stores: admin_stores.Stores = request.app.state.stores
     by = session.user.email
     name = other.title if other else "allskyhub"

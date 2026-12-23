@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import uuid
 from typing import Annotated, Any
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_protocol import EVENT_ID_PATTERN, EventVariant, FrameVariant
+from allskyhub_server.auth import ratelimit
 from allskyhub_server.auth.sessions import SessionInfo
 from allskyhub_server.devices import (
     aircraft,
@@ -25,6 +34,7 @@ from allskyhub_server.devices import (
     labels,
     lightning_li,
     meteor_pairs,
+    night_archive,
     overflight_map,
     public,
     queries,
@@ -46,11 +56,18 @@ from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.queries import Role
 from allskyhub_server.devices.tonight import ForecastCache
 from allskyhub_server.i18n import english, tr
-from allskyhub_server.models import AircraftPass, Device, EventRecord, Frame, RenderJob
+from allskyhub_server.models import (
+    AircraftPass,
+    Device,
+    EventRecord,
+    Frame,
+    NightStat,
+    RenderJob,
+)
 from allskyhub_server.web import lang
 from allskyhub_server.web.deps import CurrentSession, DbSession, csrf_protect
 from allskyhub_server.web.render import render
-from allskyhub_server.web.templating import UI_ZONE
+from allskyhub_server.web.templating import MONTHS_EN, UI_ZONE
 from allskyhub_sky.objects import catalogue
 
 router = APIRouter(dependencies=[Depends(csrf_protect)])
@@ -119,16 +136,172 @@ async def _brightness(db: AsyncSession, device: Device, night_id: str) -> dict[s
     return {"brightness_chart": chart, "brightness_photo": found}
 
 
+GALLERY_STEP = 30
+MONTHS = ("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
+
+
 @router.get("/cameras/{device_id}/gallery")
 async def gallery(
-    request: Request, db: DbSession, session: CurrentSession, device_id: str
+    request: Request,
+    db: DbSession,
+    session: CurrentSession,
+    device_id: str,
+    jahr: Annotated[str, Query(pattern=r"^(\d{4}|alle)?$")] = "",
+    f: Annotated[list[str] | None, Query(max_length=len(night_archive.FILTERS))] = None,
+    klar: Annotated[float, Query(ge=0, le=12)] = 0,
+    sort: Annotated[str, Query(max_length=10)] = "neu",
+    zeige: Annotated[int, Query(ge=1, le=5000)] = GALLERY_STEP,
 ) -> Response:
-    device = await _own(db, session, device_id)
+    """Roadmap N13: every night in a calendar, filters, the nights that pass them."""
+    device, role = await _access(db, session, device_id)
+    everything = await night_archive.nights(db, device.id, session.user.id)
+    years = sorted({n.night_id[:4] for n in everything}, reverse=True)
+    year = jahr if jahr in (*years, "alle") else (years[0] if years else "")
+    nights = [n for n in everything if year == "alle" or n.night_id.startswith(year)]
+    chosen = [key for key in night_archive.FILTERS if f and key in f]
+    found = night_archive.search(nights, chosen, klar, sort)
+
+    def link(**change: object) -> str:
+        """This page with other filters; back at the start of the list unless asked."""
+        now: dict[str, object] = {"jahr": year, "f": chosen, "klar": f"{klar:g}", "sort": sort}
+        return "?" + urlencode({**now, **change}, doseq=True)
+
     return render(
         request,
         "gallery.html",
-        {"device": device, "nights": await archive.nights(db, device.id)},
+        {
+            "device": device,
+            "role": role,
+            "nights": nights,
+            "found": found[:zeige],
+            "count": len(found),
+            "marked": {n.night_id for n in found} if chosen or klar else None,
+            "calendar": _calendar(nights),
+            "month_names": MONTHS_EN if english() else MONTHS,
+            "years": years,
+            "year": year,
+            "filters": night_archive.filter_names(),
+            "chosen": chosen,
+            "clear": klar,
+            "sort": sort,
+            "sorts": night_archive.sort_names(),
+            "link": link,
+            "more": link(zeige=zeige + GALLERY_STEP) if len(found) > zeige else None,
+        },
         session=session,
+    )
+
+
+def _calendar(
+    nights: list[night_archive.Night],
+) -> list[tuple[str, list[tuple[int, list[night_archive.Night | None]]]]]:
+    """Years, the newest first, with their months and one place for every day."""
+    by_id = {n.night_id: n for n in nights}
+    return [
+        (
+            year,
+            [
+                (
+                    month,
+                    [
+                        by_id.get(f"{year}{month:02d}{day:02d}")
+                        for day in range(1, calendar.monthrange(int(year), month)[1] + 1)
+                    ],
+                )
+                for month in range(1, 13)
+            ],
+        )
+        for year in sorted({n.night_id[:4] for n in nights}, reverse=True)
+    ]
+
+
+@router.post("/cameras/{device_id}/nights/{night_id}/stern")
+async def night_star(
+    request: Request,
+    db: DbSession,
+    session: CurrentSession,
+    device_id: str,
+    night_id: NightId,
+    on: Annotated[bool, Form()] = False,
+) -> Response:
+    """The star keeps pictures on the hub, so it is for those who run the camera."""
+    device = await _own(db, session, device_id, "admin")
+    if on and not await night_archive.known(db, device.id, night_id):
+        raise HTTPException(404)
+    problem = None
+    try:
+        await night_archive.star(db, device.id, night_id, on)
+        if on:
+            fetch: night_archive.StarFetch = request.app.state.star_fetch
+            await fetch.next(db, device.id, dt.datetime.now(dt.UTC))
+    except night_archive.FavoritesFullError:
+        limit, on = night_archive.MAX_FAVORITES, False
+        problem = tr(
+            f"Mehr als {limit} Favoriten pro Kamera gehen nicht.",
+            f"More than {limit} favourites per camera are not possible.",
+        )
+    if request.headers.get("hx-request") == "true":
+        return render(
+            request,
+            "_night_star.html",
+            {"device": device, "night_id": night_id, "starred": on, "may_star": True,
+             "problem": problem},
+            session=session,
+        )  # fmt: skip
+    if problem:
+        raise HTTPException(409, problem)
+    return RedirectResponse(f"/cameras/{device.id}/nights/{night_id}", status_code=303)
+
+
+@router.post("/cameras/{device_id}/nights/{night_id}/notiz")
+async def night_note(
+    db: DbSession,
+    session: CurrentSession,
+    device_id: str,
+    night_id: NightId,
+    text: Annotated[str, Form(max_length=2000)] = "",
+) -> Response:
+    device = await _own(db, session, device_id)
+    if not await night_archive.known(db, device.id, night_id):
+        raise HTTPException(404)
+    await night_archive.write_note(db, device.id, night_id, session.user.id, text)
+    return RedirectResponse(f"/cameras/{device.id}/nights/{night_id}#notiz", status_code=303)
+
+
+@router.get("/cameras/{device_id}/nights/{night_id}/nacht.zip")
+async def night_zip(
+    request: Request, db: DbSession, session: CurrentSession, device_id: str, night_id: NightId
+) -> Response:
+    """Everything the hub holds of the night in one file."""
+    device = await _own(db, session, device_id)
+    if not await night_archive.known(db, device.id, night_id):
+        raise HTTPException(404)
+    try:
+        await ratelimit.hit(
+            request.app.state.engine,
+            f"night-zip:{session.user.id}",
+            ratelimit.NIGHT_ZIP_PER_USER,
+        )
+    except ratelimit.RateLimitedError as exc:
+        raise HTTPException(
+            429,
+            tr("Zu viele Downloads. Bitte später noch einmal versuchen.",
+               "Too many downloads. Please try again later."),
+            {"Retry-After": str(exc.retry_after)},
+        ) from None  # fmt: skip
+    store: ImageStore = request.app.state.images
+    note = await night_archive.note_of(db, device.id, night_id, session.user.id)
+    content = await night_archive.bundle(db, store, device, night_id, note, _zone(device))
+    # The dependency ends only after the last byte: a slow download must not hold one of
+    # the few database connections all the while.
+    await db.close()
+    return StreamingResponse(
+        night_archive.zipped(content),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="allskyhub-{night_id}.zip"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -136,7 +309,7 @@ async def gallery(
 async def night(
     request: Request, db: DbSession, session: CurrentSession, device_id: str, night_id: NightId
 ) -> Response:
-    device = await _own(db, session, device_id)
+    device, role = await _access(db, session, device_id)
     all_events = await events.events(db, device.id, night_id=night_id, limit=2000)
     # Overflights are dismissed meteors (SPEC §6.4): apart from the night's events, linked.
     night_events = [e for e in all_events if not events.dismissed(e)]
@@ -160,6 +333,12 @@ async def night(
             "day_aircraft": await day_aircraft.count(db, device.id, night_id),
             "titles": product_titles(),
             "event_titles": event_titles(),
+            "stat": await db.get(NightStat, (device.id, night_id)),
+            "starred": await night_archive.favorite(db, device.id, night_id) is not None,
+            "may_star": role != "viewer",
+            "note": await night_archive.note_of(db, device.id, night_id, session.user.id),
+            "note_length": night_archive.NOTE_LENGTH,
+            "known": await night_archive.known(db, device.id, night_id),
         },
         session=session,
     )

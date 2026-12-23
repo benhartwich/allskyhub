@@ -18,6 +18,7 @@ from allskyhub_server.devices import (
     brightness,
     map_tiles,
     network,
+    night_archive,
     public,
     series,
     sky_chart,
@@ -175,7 +176,7 @@ async def sky_page(
     now = dt.datetime.now(dt.UTC)
     night_id, products = await public.newest_products(db, device)
     events = await public.recent_events(db, device, limit=12) if sections.events else []
-    nights = [n for n in await archive.nights(db, device.id) if n.frames or n.products][:14]
+    nights = await night_archive.public_nights(db, device.id, 14)
     sky_night = nights[0].night_id if nights else None
     charts = (
         sky_chart.charts(await archive.night_sky(db, device.id, sky_night))

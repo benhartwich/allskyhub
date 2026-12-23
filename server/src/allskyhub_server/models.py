@@ -1078,3 +1078,35 @@ class NotifyRule(Base):
     webhook_problem: Mapped[str | None] = mapped_column(String(16))  # of the last message
     last_night: Mapped[str | None] = mapped_column(String(8))  # decided or told: once a night
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
+
+
+class NightFavorite(Base):
+    """A camera's starred night (roadmap N13, devices/night_archive.py): the hub keeps its
+    keogram, star trails, timelapse and best frame until the star is taken away."""
+
+    __tablename__ = "night_favorite"
+
+    device_id: Mapped[str] = mapped_column(
+        ForeignKey("device.id", ondelete="CASCADE"), primary_key=True
+    )
+    night_id: Mapped[str] = mapped_column(String(8), primary_key=True)
+    picture: Mapped[str | None] = mapped_column(String(128))  # the frame's name
+    created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
+
+
+class NightNote(Base):
+    """What a user wrote about a night; only they see it."""
+
+    __tablename__ = "night_note"
+
+    device_id: Mapped[str] = mapped_column(
+        ForeignKey("device.id", ondelete="CASCADE"), primary_key=True
+    )
+    night_id: Mapped[str] = mapped_column(String(8), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True
+    )
+    text: Mapped[str] = mapped_column(String(500))
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        _tz(), server_default=func.now(), onupdate=func.now()
+    )

@@ -6,7 +6,7 @@ import asyncio
 import datetime as dt
 import logging
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -19,6 +19,7 @@ from allskyhub_server.devices import (
     cloud_pairs,
     late_fireballs,
     linear_stack,
+    night_archive,
     past_orientations,
     renders,
     sightings,
@@ -160,47 +161,55 @@ async def _purge_frames(
 ) -> None:
     """Archive retention: full images after ``keep_full_days``, the frame with its thumbnail
     after ``keep_thumb_days`` (counted from arrival at the hub); with Plus the longer
-    ``keep_plus_*`` days."""
-    old_full_frame = _expired(
-        Frame.created_at, Frame.device_id, now, settings.keep_full_days,
-        settings.keep_plus_full_days,
+    ``keep_plus_*`` days. A starred night's best frame stays (night_archive.py)."""
+    expires = not_(night_archive.kept_frame())
+    old_full_frame = and_(
+        expires,
+        _expired(
+            Frame.created_at, Frame.device_id, now, settings.keep_full_days,
+            settings.keep_plus_full_days,
+        ),
     )  # fmt: skip
-    old_frame = _expired(
-        Frame.created_at, Frame.device_id, now, settings.keep_thumb_days,
-        settings.keep_plus_thumb_days,
+    old_frame = and_(
+        expires,
+        _expired(
+            Frame.created_at, Frame.device_id, now, settings.keep_thumb_days,
+            settings.keep_plus_thumb_days,
+        ),
     )  # fmt: skip
-    old_full = (
-        await db.execute(
-            select(Frame.device_id, Frame.night_id, Frame.name).where(
-                Frame.has_full.is_(True), old_full_frame
-            )
-        )
-    ).all()
-    for device_id, night_id, name in old_full:
+    # The database decides once (RETURNING) and exactly those files go: a star set or taken
+    # away meanwhile neither loses a picture nor leaves a file without its row.
+    names = (Frame.device_id, Frame.night_id, Frame.name)
+    old_full = await db.execute(
+        update(Frame)
+        .where(Frame.has_full.is_(True), old_full_frame)
+        .values(has_full=False)
+        .returning(*names)
+        .execution_options(synchronize_session=False)
+    )
+    for device_id, night_id, name in old_full.all():
         await asyncio.to_thread(store.delete_frame, device_id, night_id, name, FrameVariant.FULL)
-    await db.execute(
-        update(Frame).where(Frame.has_full.is_(True), old_full_frame).values(has_full=False)
-    )
-    old_linear_frame = Frame.created_at < now - dt.timedelta(days=settings.keep_linear_days)
-    old_linear = (
-        await db.execute(
-            select(Frame.device_id, Frame.night_id, Frame.name).where(
-                Frame.has_linear.is_(True), old_linear_frame
-            )
+    old_linear = await db.execute(
+        update(Frame)
+        .where(
+            Frame.has_linear.is_(True),
+            Frame.created_at < now - dt.timedelta(days=settings.keep_linear_days),
         )
-    ).all()
-    for device_id, night_id, name in old_linear:
-        await asyncio.to_thread(store.delete_frame, device_id, night_id, name, FrameVariant.LINEAR)
-    await db.execute(
-        update(Frame).where(Frame.has_linear.is_(True), old_linear_frame).values(has_linear=False)
+        .values(has_linear=False)
+        .returning(*names)
+        .execution_options(synchronize_session=False)
     )
-    old = (
-        await db.execute(select(Frame.device_id, Frame.night_id, Frame.name).where(old_frame))
-    ).all()
-    for device_id, night_id, name in old:
+    for device_id, night_id, name in old_linear.all():
+        await asyncio.to_thread(store.delete_frame, device_id, night_id, name, FrameVariant.LINEAR)
+    old = await db.execute(
+        delete(Frame)
+        .where(old_frame)
+        .returning(*names)
+        .execution_options(synchronize_session=False)
+    )
+    for device_id, night_id, name in old.all():
         for variant in FrameVariant:
             await asyncio.to_thread(store.delete_frame, device_id, night_id, name, variant)
-    await db.execute(delete(Frame).where(old_frame))
 
 
 async def _purge_products(
@@ -208,8 +217,10 @@ async def _purge_products(
 ) -> None:
     """Night products: videos (the timelapses, large) after ``keep_full_days`` from arrival,
     everything of a night after ``keep_thumb_days`` from the announcement; with Plus the
-    longer ``keep_plus_*`` days."""
+    longer ``keep_plus_*`` days. What a starred night keeps stays (night_archive.py)."""
+    expires = not_(night_archive.kept_product())
     old_video = and_(
+        expires,
         Product.content_type == "video/mp4",
         Product.has_full.is_(True),
         _expired(
@@ -217,25 +228,32 @@ async def _purge_products(
             settings.keep_plus_full_days,
         ),
     )  # fmt: skip
-    old_product = _expired(
-        Product.created_at, Product.device_id, now, settings.keep_thumb_days,
-        settings.keep_plus_thumb_days,
+    old_product = and_(
+        expires,
+        _expired(
+            Product.created_at, Product.device_id, now, settings.keep_thumb_days,
+            settings.keep_plus_thumb_days,
+        ),
     )  # fmt: skip
-    old_videos = (
-        await db.execute(select(Product.device_id, Product.night_id, Product.name).where(old_video))
-    ).all()
-    for device_id, night_id, name in old_videos:
+    names = (Product.device_id, Product.night_id, Product.name)
+    old_videos = await db.execute(  # decided once, see _purge_frames
+        update(Product)
+        .where(old_video)
+        .values(has_full=False, full_at=None)
+        .returning(*names)
+        .execution_options(synchronize_session=False)
+    )
+    for device_id, night_id, name in old_videos.all():
         await asyncio.to_thread(store.delete_product, device_id, night_id, name, FrameVariant.FULL)
-    await db.execute(update(Product).where(old_video).values(has_full=False, full_at=None))
-    old = (
-        await db.execute(
-            select(Product.device_id, Product.night_id, Product.name).where(old_product)
-        )
-    ).all()
-    for device_id, night_id, name in old:
+    old = await db.execute(
+        delete(Product)
+        .where(old_product)
+        .returning(*names)
+        .execution_options(synchronize_session=False)
+    )
+    for device_id, night_id, name in old.all():
         for variant in FrameVariant:
             await asyncio.to_thread(store.delete_product, device_id, night_id, name, variant)
-    await db.execute(delete(Product).where(old_product))
 
 
 async def _purge_events(

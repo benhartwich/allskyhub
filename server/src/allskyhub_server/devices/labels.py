@@ -21,7 +21,7 @@ from allskyhub_protocol import Ack, Command, CommandName, EventLabel
 from allskyhub_server.devices import stats
 from allskyhub_server.devices.connections import ConnectionRegistry, DeviceOfflineError
 from allskyhub_server.devices.images import ImageStore
-from allskyhub_server.models import EventRecord, Frame, Product
+from allskyhub_server.models import EventRecord, Frame, NightFavorite, Product
 
 log = logging.getLogger(__name__)
 
@@ -201,8 +201,8 @@ def deliver_later(
 
 async def delete_night(db: AsyncSession, store: ImageStore, device_id: str, night_id: str) -> None:
     """SPEC §6.3 `night_deleted`: the hub's copies of that night's frames, products and
-    events go too; the night's numbers (statistics) stay. Commits."""
-    for model in (Frame, Product, EventRecord):
+    events go too, a star with them; the night's numbers (statistics) stay. Commits."""
+    for model in (Frame, Product, EventRecord, NightFavorite):
         await db.execute(
             delete(model).where(model.device_id == device_id, model.night_id == night_id)
         )

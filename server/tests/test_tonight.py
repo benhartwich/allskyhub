@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 from zoneinfo import ZoneInfo
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -89,14 +91,39 @@ def test_after_midnight_it_is_still_the_same_night() -> None:
     assert later.night.dusk != before.night.dusk
 
 
-def test_parse_forecast_is_tolerant() -> None:
-    hours = tonight.parse_forecast(
-        {"hourly": {"time": [1791763200, 1791766800, "x"], "cloud_cover": [12.4, None, 3],
-                    "cloud_cover_low": [1]}}
-    )  # fmt: skip
-    assert [(h.clouds, h.low) for h in hours] == [(12, 1)]
-    assert tonight.parse_forecast({"nope": 1}) == []
-    assert tonight.parse_forecast([]) == []
+def test_unknown_hours_do_not_hide_a_cloudy_night() -> None:
+    now = dt.datetime(2026, 10, 12, 20, tzinfo=dt.UTC)
+    late = [h for h in _forecast({}) if h.at >= now]  # the forecast starts within the night
+    assert tonight.build(now, LAT, LON, PLACE, late).summary == "Bewölkt, die ganze Nacht."
+
+
+async def test_cache_keeps_the_hours_before_a_new_forecast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tonight, "MAX_AGE_S", 0)
+    start = dt.datetime(2026, 10, 12, 18, tzinfo=dt.UTC)
+    runs = iter([0, 6, None])
+
+    async def fetch(lat: float, lon: float) -> list[tonight.Hour] | None:
+        first = next(runs, None)
+        if first is None:
+            return None
+        return [
+            tonight.Hour(start + dt.timedelta(hours=first + i), 10 + first, 0, 0, 0, None)
+            for i in range(8)
+        ]
+
+    cache = tonight.ForecastCache(fetch)
+    assert len(await cache.get(LAT, LON)) == 8
+    for _ in range(4):  # served at once, fetched behind it; the last fetch fails
+        await cache.get(LAT, LON)
+        await asyncio.sleep(0.01)
+    hours = await cache.get(LAT, LON)
+    assert [h.at for h in hours] == [start + dt.timedelta(hours=i) for i in range(14)]
+    assert [h.clouds for h in hours] == [10] * 6 + [16] * 8
+
+
+def test_unknown_zone() -> None:
     assert tonight.zone_for("Nowhere/City").key == "Europe/Berlin"
 
 

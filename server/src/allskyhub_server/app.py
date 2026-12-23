@@ -57,6 +57,7 @@ from allskyhub_server.devices import (
     network,
     radiosondes,
     station_detect,
+    weather,
     winds,
 )
 from allskyhub_server.devices.cloud_pairs import CloudPairs
@@ -352,6 +353,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         if settings.gmn:
             tasks.append(asyncio.create_task(gmn.run_forever(app.state.sessionmaker, adsb_client)))
+        if settings.weather:
+            tasks.append(asyncio.create_task(app.state.gfs.run_forever()))
         if settings.winds:
             tasks.append(
                 asyncio.create_task(winds.run_forever(app.state.sessionmaker, adsb_client))
@@ -382,6 +385,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await task
             await app.state.linear_fetch.stop()
             await adsb_client.aclose()
+            await app.state.weather_client.aclose()
             if li_store is not None:
                 await li_store.client.aclose()
             await app.state.paddle.client.aclose()
@@ -413,7 +417,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         httpx.AsyncClient(headers={"User-Agent": f"allskyhub ({settings.base_url})"}),
     )
     app.state.hub_keys = HubKeys(settings.key_dir)
-    app.state.forecast = ForecastCache()
+    # Clouds from DWD, the wind aloft from NOAA (devices/weather.py).
+    weather_client = httpx.AsyncClient(headers={"User-Agent": f"allskyhub ({settings.base_url})"})
+    app.state.weather_client = weather_client
+    app.state.gfs = weather.Gfs(weather_client)
+    app.state.forecast = ForecastCache(
+        weather.Mosmix(settings.data_dir / "weather", weather_client).hours,
+        lambda hours, lat, lon: weather.merge(hours, app.state.gfs.hours(lat, lon)),
+    )
     app.state.tles = TleCache()
     # Draft 5: the bright satellites over a camera (devices/bright_satellites.py).
     app.state.bright_satellites = SatelliteCatalogue(

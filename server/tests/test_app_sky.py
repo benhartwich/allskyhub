@@ -116,7 +116,7 @@ def test_distance() -> None:
 async def test_privacy_policy_names_the_sky_tab(new_client: httpx.AsyncClient) -> None:
     page = (await new_client.get("/datenschutz")).text
     assert "Himmel in der App" in page
-    assert "Open-Meteo" in page
+    assert "Deutschen Wetterdienstes" in page
 
 
 def test_eclipses_and_planets_at_known_dates() -> None:

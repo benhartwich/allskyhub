@@ -523,8 +523,10 @@ class _Sky extends StatelessWidget {
           padding: const EdgeInsets.only(top: 12),
           child: Text(
             tr(
-              'Wolkenvorhersage: Open-Meteo. Polarlicht: NOAA. Ort auf etwa 10 km gerundet.',
-              'Cloud forecast: Open-Meteo. Aurora: NOAA. Place rounded to about 10 km.',
+              'Wolkenvorhersage: Deutscher Wetterdienst oder NOAA. '
+                  'Polarlicht: NOAA. Ort auf etwa 10 km gerundet.',
+              'Cloud forecast: Deutscher Wetterdienst or NOAA. '
+                  'Aurora: NOAA. Place rounded to about 10 km.',
             ),
             style: theme.textTheme.bodySmall,
           ),

@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from allskyhub_server.app import create_app
 from allskyhub_server.devices.satellites import TleCache
 from allskyhub_server.devices.space_weather import KpCache, OvationCache
-from allskyhub_server.devices.tonight import ForecastCache
+from allskyhub_server.devices.tonight import ForecastCache, Hour
 from allskyhub_server.mail.send import MemoryMailer
 from allskyhub_server.models import Base
 from allskyhub_server.settings import Settings
@@ -91,6 +91,7 @@ def settings(tmp_path_factory: pytest.TempPathFactory, database_url: str) -> Set
         radiosondes=False,
         gmn=False,
         winds=False,
+        weather=False,
         image_url_stations=False,
     )
 
@@ -178,10 +179,8 @@ async def app(settings: Settings, engine: AsyncEngine) -> AsyncIterator[FastAPI]
     application.state.tles = TleCache(httpx.AsyncClient(transport=httpx.MockTransport(_tle_answer)))
     # Mails stay in memory (roadmap #15).
     application.state.mailer = MemoryMailer()
-    # Nor to Open-Meteo: clear skies everywhere.
-    application.state.forecast = ForecastCache(
-        httpx.AsyncClient(transport=httpx.MockTransport(_forecast_answer))
-    )
+    # Nor to DWD: clear skies everywhere.
+    application.state.forecast = ForecastCache(_clear_forecast)
     # Nor to GitHub: the latest release carries image 0.1.3 (web/image_download.py).
     application.state.latest_image = LatestImage(
         settings.deploy_repo, httpx.AsyncClient(transport=httpx.MockTransport(_release_answer))
@@ -223,10 +222,9 @@ def _tle_answer(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, text="ISS (ZARYA)\n" + "\n".join(ISS_TLE) + "\n")
 
 
-def _forecast_answer(request: httpx.Request) -> httpx.Response:
+async def _clear_forecast(lat: float, lon: float) -> list[Hour]:
     start = dt.datetime.now(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    times = [int((start + dt.timedelta(hours=i)).timestamp()) for i in range(72)]
-    return httpx.Response(200, json={"hourly": {"time": times, "cloud_cover": [5] * 72}})
+    return [Hour(start + dt.timedelta(hours=i), 5, 0, 0, 0, None) for i in range(72)]
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_server.devices import fireball, nowcast
-from allskyhub_server.devices.tonight import ForecastCache, Hour, parse_forecast
+from allskyhub_server.devices.tonight import ForecastCache, Hour
 from allskyhub_server.models import Device
 from tests.fake_device import FakeDevice
 from tests.ws_helpers import paired_token
@@ -29,13 +29,6 @@ def _fill(
     for minutes in (8, 4, 0):
         at = NOW - dt.timedelta(minutes=minutes)
         history.add(device_id, {"cloud_cover": cover, "cloud_map": cells}, at)
-
-
-def test_forecast_parses_the_wind() -> None:
-    payload = {"hourly": {"time": [0], "cloud_cover": [10], "wind_speed_700hPa": [42.5],
-                          "wind_direction_700hPa": [270]}}  # fmt: skip
-    hour = parse_forecast(payload)[0]
-    assert (hour.wind_kmh, hour.wind_from) == (42.5, 270.0)
 
 
 def test_median_drops_single_bad_frames() -> None:
@@ -106,14 +99,13 @@ async def test_camera_page_and_app(app: FastAPI, client: httpx.AsyncClient) -> N
     # The test forecast has no wind: still nothing.
     assert "Die nächste Stunde" not in (await client.get(f"/cameras/{dev.device_id}")).text
 
-    def windy(request: httpx.Request) -> httpx.Response:
+    async def windy(lat: float, lon: float) -> list[Hour]:
         start = now.replace(minute=0, second=0, microsecond=0)
-        times = [int((start + dt.timedelta(hours=i)).timestamp()) for i in range(3)]
-        return httpx.Response(200, json={"hourly": {
-            "time": times, "cloud_cover": [80] * 3,
-            "wind_speed_700hPa": [40] * 3, "wind_direction_700hPa": [270] * 3}})  # fmt: skip
+        return [
+            Hour(start + dt.timedelta(hours=i), 80, 0, 0, 0, None, 40.0, 270.0) for i in range(3)
+        ]
 
-    app.state.forecast = ForecastCache(httpx.AsyncClient(transport=httpx.MockTransport(windy)))
+    app.state.forecast = ForecastCache(windy)
     page = (await client.get(f"/cameras/{dev.device_id}")).text
     assert "Die nächste Stunde" in page
     assert "jetzt 80 % Wolken" in page

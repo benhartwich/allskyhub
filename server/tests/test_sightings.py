@@ -18,7 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_server.devices import astro
-from allskyhub_server.devices.tonight import ForecastCache
+from allskyhub_server.devices.tonight import ForecastCache, Hour
 from allskyhub_server.mail.send import MemoryMailer
 from allskyhub_server.models import AuroraReport, Device, EventRecord, PushToken, User
 from allskyhub_server.push.notify import Notifier
@@ -256,12 +256,11 @@ async def test_clear_night_at_the_alert_place(
     # A clear forecast around the new moon of 9 November 2026: no moon in the way.
     today = dt.datetime(2026, 11, 9, 11, tzinfo=dt.UTC)
 
-    def clear(request: httpx.Request) -> httpx.Response:
-        start = int(dt.datetime(2026, 11, 9, tzinfo=dt.UTC).timestamp())
-        times = [start + 3600 * i for i in range(72)]
-        return httpx.Response(200, json={"hourly": {"time": times, "cloud_cover": [5] * 72}})
+    async def clear(lat: float, lon: float) -> list[Hour]:
+        start = dt.datetime(2026, 11, 9, tzinfo=dt.UTC)
+        return [Hour(start + dt.timedelta(hours=i), 5, 0, 0, 0, None) for i in range(72)]
 
-    notifier.forecast = ForecastCache(httpx.AsyncClient(transport=httpx.MockTransport(clear)))
+    notifier.forecast = ForecastCache(clear)
     night = astro.night_after(today, 48.1, 4.4)
     assert night.sunset
     evening = night.sunset - dt.timedelta(minutes=20)

@@ -1,7 +1,7 @@
 """'Heute Nacht': when the coming night is dark and clear at a camera (roadmap C1).
 
-Cloud forecast from Open-Meteo (free, no key, CC BY 4.0), fetched per 0.1° cell at most once
-an hour; darkness and moon from ``astro``. A dark hour is good when the forecast cloud cover
+Cloud forecast from DWD and NOAA (devices/weather.py), fetched per 0.1° cell at most once an
+hour; darkness and moon from ``astro``. A dark hour is good when the forecast cloud cover
 is below ``CLEAR_BELOW`` and the moon is down or less than ``BRIGHT_MOON`` lit.
 """
 
@@ -10,19 +10,17 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import datetime as dt
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-import httpx
 
 from allskyhub_server.devices import astro, satellites
 from allskyhub_server.devices.refresh import Refreshing
 from allskyhub_server.i18n import tr
 
-FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 MAX_AGE_S = 3600
-TIMEOUT_S = 4.0
+KEEP_PAST = dt.timedelta(hours=24)
 CLEAR_BELOW = 30  # % cloud cover
 BRIGHT_MOON = 0.3  # illuminated fraction
 DEFAULT_ZONE = "Europe/Berlin"
@@ -41,74 +39,39 @@ class Hour:
     wind_from: float | None = None  # degrees, where the wind comes from
 
 
-def parse_forecast(payload: Any) -> list[Hour]:
-    """Open-Meteo hourly answer with ``timeformat=unixtime``; tolerant of missing series."""
-    hourly = cast(dict[str, Any], payload).get("hourly") if isinstance(payload, dict) else None
-    if not isinstance(hourly, dict):
-        return []
-    h = cast(dict[str, list[Any]], hourly)
-
-    def raw(key: str, i: int) -> float | None:
-        values = h.get(key) or []
-        v = values[i] if i < len(values) else None
-        return float(v) if isinstance(v, int | float) else None
-
-    def at(key: str, i: int) -> int | None:
-        v = raw(key, i)
-        return None if v is None else round(v)
-
-    hours: list[Hour] = []
-    for i, ts in enumerate(h.get("time") or []):
-        clouds = at("cloud_cover", i)
-        if not isinstance(ts, int | float) or clouds is None:
-            continue
-        hours.append(
-            Hour(
-                at=dt.datetime.fromtimestamp(ts, dt.UTC),
-                clouds=clouds,
-                low=at("cloud_cover_low", i) or 0,
-                mid=at("cloud_cover_mid", i) or 0,
-                high=at("cloud_cover_high", i) or 0,
-                rain=at("precipitation_probability", i),
-                wind_kmh=raw("wind_speed_700hPa", i),
-                wind_from=raw("wind_direction_700hPa", i),
-            )
-        )
-    return hours
-
-
 class ForecastCache:
-    """Per 0.1° cell, at most once an hour; a page never waits for Open-Meteo (``refresh``)."""
+    """Per 0.1° cell, at most once an hour; a page never waits long (``refresh``).
 
-    def __init__(self, client: httpx.AsyncClient | None = None) -> None:
-        self._client = client
+    ``fetch`` gives a cell's hours (or None), ``finish`` adds to them on every call what is
+    in memory anyway (the wind, or the clouds where ``fetch`` has none)."""
+
+    def __init__(
+        self,
+        fetch: Callable[[float, float], Awaitable[list[Hour] | None]],
+        finish: Callable[[list[Hour], float, float], list[Hour]] | None = None,
+    ) -> None:
+        self._fetch_cell = fetch
+        self._finish = finish
+        self._last: dict[tuple[float, float], list[Hour]] = {}
         self._cells: Refreshing[tuple[float, float], list[Hour]] = Refreshing(
             self._fetch, MAX_AGE_S
         )
 
     async def get(self, lat: float, lon: float) -> list[Hour]:
-        return await self._cells.get((round(lat, 1), round(lon, 1))) or []
+        key = (round(lat, 1), round(lon, 1))
+        hours = await self._cells.get(key) or []
+        return self._finish(hours, *key) if self._finish else hours
 
     async def _fetch(self, key: tuple[float, float]) -> list[Hour] | None:
-        params: dict[str, str | float] = {
-            "latitude": key[0],
-            "longitude": key[1],
-            "hourly": "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,"
-            "precipitation_probability,wind_speed_700hPa,wind_direction_700hPa",
-            "timezone": "UTC",
-            "timeformat": "unixtime",
-            "forecast_days": 3,
-        }
-        client = self._client or httpx.AsyncClient(timeout=TIMEOUT_S)
-        try:
-            r = await client.get(FORECAST_URL, params=params, timeout=TIMEOUT_S)
-            r.raise_for_status()
-            return parse_forecast(r.json())
-        except (httpx.HTTPError, ValueError):
+        """A new forecast starts about now: the hours before it stay from the last one, for
+        the night already running (its bars, the dome hint in ``health``)."""
+        hours = await self._fetch_cell(*key)
+        if not hours:
             return None
-        finally:
-            if self._client is None:
-                await client.aclose()
+        start = hours[0].at
+        kept = [h for h in self._last.get(key, []) if start - KEEP_PAST <= h.at < start]
+        self._last[key] = [*kept, *hours]
+        return self._last[key]
 
 
 @dataclass(frozen=True)
@@ -269,7 +232,7 @@ def _summary(
     if not any(h.clouds is not None for h in hours):
         return tr("Keine Wolkenvorhersage verfügbar.", "No cloud forecast available.")
     if best is None:
-        if all(h.clouds is not None and h.clouds >= CLEAR_BELOW for h in hours):
+        if all(h.clouds is None or h.clouds >= CLEAR_BELOW for h in hours):
             return tr("Bewölkt, die ganze Nacht.", "Cloudy all night.")
         return tr("Klare Abschnitte nur bei hellem Mond.", "Clear spells only with a bright moon.")
     start, end = _clock(best[0], zone), _clock(best[1], zone)

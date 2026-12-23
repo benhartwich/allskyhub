@@ -27,7 +27,7 @@ from allskyhub_server.push.notify import Notifier
 from allskyhub_server.push.rules import Sample, Spec
 from allskyhub_server.push.webhook import Webhooks, check
 from tests.fake_device import FakeDevice
-from tests.helpers import csrf_from
+from tests.helpers import PASSWORD, csrf_from
 from tests.ws_helpers import paired_token
 
 LAT, LON = 50.04, 10.39
@@ -531,3 +531,60 @@ async def test_page_in_english(app: FastAPI, client: httpx.AsyncClient) -> None:
     assert "Orion Nebula" in page
     for german in ("Eigene Regeln", "Klarer Himmel", "Speichern", "Objekt", "Merkur"):
         assert german not in page
+
+
+# --- the app ------------------------------------------------------------------------------
+
+API = "/api/v1/account/rules"
+
+
+async def test_rules_in_the_app(app: FastAPI, client: httpx.AsyncClient) -> None:
+    device_id = await _camera(app, client)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        email = await db.scalar(select(User.email))
+    r = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    found = (await client.get(API, headers=auth)).json()
+    assert found["rules"] == []
+    assert found["cameras"] == [{"id": device_id, "name": "Garten"}]
+    assert {"key": "M42", "label": "M42 Orionnebel"} in found["objects"]
+    assert found["presets"][0]["spec"]["object"] == "M42"
+    assert (found["max_rules"], found["mail_available"]) == (rules.MAX_RULES, True)
+
+    body: dict[str, Any] = {
+        "name": " Orion  heute ", "camera": device_id, "by_push": False, "by_mail": True,
+        "spec": {"when": "evening", "clear": True, "hours": 3, "object": "M42"},
+    }  # fmt: skip
+    r = await client.post(API, json=body, headers=auth)
+    assert r.status_code == 201
+    rule = r.json()
+    assert rule["name"] == "Orion heute"
+    assert "3 Stunden am Stück" in rule["sentence"]
+    english = await client.get(API, headers={**auth, "Accept-Language": "en"})
+    assert "Orion Nebula is above 30" in english.json()["rules"][0]["sentence"]
+
+    url = f"{API}/{rule['id']}"
+    changed = {**body, "spec": {"when": "now", "clear": True}}
+    assert (await client.put(url, json=changed, headers=auth)).json()["spec"]["when"] == "now"
+    r = await client.put(f"{url}/enabled", json={"enabled": False}, headers=auth)
+    assert r.json()["enabled"] is False
+    assert (await client.post(f"{url}/test", headers=auth)).json()["problem"] is None
+    preview = {"camera": device_id, "spec": body["spec"]}
+    r = await client.post(f"{API}/preview", json=preview, headers=auth)
+    assert r.json()["nights"] == []
+
+    for wrong, status, said in (
+        ({"spec": {"when": "now"}}, 400, "mindestens eine Bedingung"),
+        ({"spec": {"when": "now", "object": "M999"}}, 422, "object"),
+        ({"spec": {"when": "now", "clear": True, "hours": 99}}, 400, ""),
+        ({"name": " "}, 400, "einen Namen"),
+        ({"webhook": "http://x.example/"}, 400, "https://"),
+        ({"camera": "nope"}, 404, ""),
+    ):
+        r = await client.post(API, json={**body, **wrong}, headers=auth)
+        assert r.status_code == status, wrong
+        assert said in r.text
+    assert (await client.delete(url, headers=auth)).status_code == 204
+    assert (await client.put(url, json=body, headers=auth)).status_code == 404
+    assert (await client.get(API)).status_code == 401

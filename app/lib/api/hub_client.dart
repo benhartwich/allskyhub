@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 
 import '../l10n.dart';
 import 'late_fireballs.dart';
+import 'notify_rules.dart';
 import 'test_update.dart';
 
 export 'late_fireballs.dart';
@@ -1862,6 +1863,39 @@ extension Sightings on HubClient {
 
   Future<void> flagAurora(String id) =>
       _send('POST', '/sightings/aurora/$id/flag');
+
+  // Roadmap N12: notification rules of one's own.
+  static const _rules = '/account/rules';
+
+  Future<NotifyRules> notifyRules() async =>
+      NotifyRules.fromJson(await _send('GET', _rules) as Map<String, dynamic>);
+
+  /// Adds a rule, or changes the one with [id]; [rule] is the whole rule.
+  Future<void> saveNotifyRule(Map<String, Object?> rule, {String? id}) => _send(
+    id == null ? 'POST' : 'PUT',
+    id == null ? _rules : '$_rules/$id',
+    body: rule,
+  );
+
+  Future<void> switchNotifyRule(String id, bool on) =>
+      _send('PUT', '$_rules/$id/enabled', body: {'enabled': on});
+
+  Future<void> deleteNotifyRule(String id) => _send('DELETE', '$_rules/$id');
+
+  /// Sends a test message; the returned rule says what went wrong, if anything.
+  Future<NotifyRule> testNotifyRule(String id) async => NotifyRule.fromJson(
+    await _send('POST', '$_rules/$id/test') as Map<String, dynamic>,
+  );
+
+  Future<RulePreview> previewNotifyRule(String camera, RuleSpec spec) async =>
+      RulePreview.fromJson(
+        await _send(
+              'POST',
+              '$_rules/preview',
+              body: {'camera': camera, 'spec': spec.toJson()},
+            )
+            as Map<String, dynamic>,
+      );
 
   Future<Map<String, dynamic>> alerts() async =>
       await _send('GET', '/account/alerts') as Map<String, dynamic>;

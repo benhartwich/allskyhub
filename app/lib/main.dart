@@ -7,11 +7,13 @@ import 'design.dart';
 import 'l10n.dart';
 import 'night_mode.dart';
 import 'api/hub_client.dart';
+import 'api/notify_rules.dart';
 import 'api/place_store.dart';
 import 'api/session_store.dart';
 import 'platform/location.dart';
 import 'platform/push.dart';
 import 'platform/reminders.dart';
+import 'screens/camera_screen.dart';
 import 'screens/cameras_screen.dart';
 import 'screens/explore_screen.dart';
 import 'screens/join_screen.dart';
@@ -111,12 +113,26 @@ class _AllskyAppState extends State<AllskyApp> {
     if (client != null) unawaited(pushService.register(client, ask: false));
   }
 
-  /// A tapped notification. "Dein Allsky-Jahr ist da" opens the review; every other one
-  /// only brings the app to the front, as before.
+  /// A tapped notification. "Dein Allsky-Jahr ist da" opens the review, one of the user's
+  /// own rules its camera; every other one only brings the app to the front, as before.
   Future<void> _pushOpened(Map<String, dynamic> data) async {
     final client = _client;
+    if (client == null) return;
+    if (cameraOfRule(data) case final id?) {
+      try {
+        final camera = await client.camera(id);
+        await _navigator.currentState?.push(
+          MaterialPageRoute<void>(
+            builder: (_) => CameraScreen(client: client, camera: camera),
+          ),
+        );
+      } on Exception {
+        // Offline, or the camera is not shared any more: the app is open.
+      }
+      return;
+    }
     final review = reviewOfPush(data);
-    if (client == null || review == null) return;
+    if (review == null) return;
     try {
       await openYearReview(
         client,

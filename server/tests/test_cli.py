@@ -20,10 +20,16 @@ from tests.fake_device import FakeDevice
 from tests.helpers import PASSWORD, claim, csrf_from, make_account
 
 
+def _no_logging(level: str, fmt: str) -> None:
+    pass
+
+
 @pytest.fixture
 def cli_env(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
     """Point the CLI's settings at the test database (it reads the environment)."""
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    # Else its handler stays for the rest of the run and writes into a closed capture.
+    monkeypatch.setattr(cli, "configure_logging", _no_logging)
 
 
 def run(*argv: str) -> int:

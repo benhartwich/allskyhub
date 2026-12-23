@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_protocol import EventVariant, FrameVariant
 from allskyhub_server import maintenance
-from allskyhub_server.devices import labels, night_archive, sharing
+from allskyhub_server.devices import labels, night_archive, public, retention, sharing
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.night_archive import Night
 from allskyhub_server.models import (
@@ -528,18 +528,68 @@ async def test_stars_and_notes_go_with_the_pairing(
         assert (await db.scalars(select(NightFavorite))).all() == []
 
 
-async def test_old_stars_do_not_reach_the_public_page(
-    app: FastAPI, client: httpx.AsyncClient
+@pytest.mark.parametrize("plus", [False, True])
+async def test_a_star_does_not_keep_a_night_public(
+    app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient, plus: bool
 ) -> None:
+    """On the public page a night ends with the camera's usual time, on every way to it:
+    after 30 days, with Plus after a year (videos after 7 and 90)."""
     device_id = await _camera(client)
-    today = dt.datetime.now(dt.UTC).date()
-    old, new = (f"{today - dt.timedelta(days=d):%Y%m%d}" for d in (40, 5))
+    now = dt.datetime.now(dt.UTC)
+    ages = {60: "20261001", 5: OTHER}
     async with _maker(app)() as db:
-        for night_id in (old, new):
+        for age, night_id in ages.items():
             await _fill(app, device_id, night_id)
             await night_archive.star(db, device_id, night_id, on=True)
-        shown = await night_archive.public_nights(db, device_id, 14)
-        assert [n.night_id for n in shown] == [new]
-        await night_archive.star(db, device_id, old, on=False)  # e.g. Plus keeps it longer
-        shown = await night_archive.public_nights(db, device_id, 14)
-        assert [n.night_id for n in shown] == [new, old]
+            arrived = now - dt.timedelta(days=age)
+            for model in (Frame, Product):
+                await db.execute(
+                    update(model).where(model.night_id == night_id).values(created_at=arrived)
+                )
+            await db.execute(
+                update(Product).where(Product.night_id == night_id).values(full_at=arrived)
+            )
+        device = await db.get(Device, device_id)
+        assert device
+        device.plus_gift = plus
+        device.public_slug = "garten"
+        device.public_profile = public.PublicProfile(
+            sections=public.PublicSections(live=True, loop=True, archive=True, events=False)
+        ).model_dump()
+        await db.commit()
+    page = (await new_client.get("/sky/garten")).text
+    app_page = (await new_client.get("/api/v1/public/cameras/garten")).json()
+    for age, night_id in ages.items():
+        visible = plus or age < 30
+        assert (f"/nights/{night_id}" in page) is visible
+        assert (night_id in app_page["nights"]) is visible
+        base = "/sky/garten"
+        for path in (
+            f"{base}/products/{night_id}/keogram.jpg",
+            f"{base}/products/{night_id}/keogram.jpg?full=true",
+            f"{base}/frames/{night_id}/1.jpg",
+            f"{base}/nights/{night_id}/timelapse.mp4",
+        ):
+            r = await new_client.get(path)
+            assert r.status_code == (200 if visible else 404), path
+        night = (await new_client.get(f"{base}/nights/{night_id}")).text
+        assert ("keogram.jpg" in night) is visible
+        assert ("/frames/" in night) is visible
+        # The camera's own people see it all the same.
+        mine = (await client.get(f"/cameras/{device_id}/nights/{night_id}")).text
+        assert "keogram.jpg" in mine
+
+
+def test_public_time_is_the_clean_ups() -> None:
+    now = dt.datetime(2026, 12, 23, tzinfo=dt.UTC)
+    settings = Settings(database_url="postgresql://x")
+    month, year = now - dt.timedelta(days=30), now - dt.timedelta(days=365)
+
+    def since(**plus: Any) -> dt.datetime:
+        return retention.since(Device(**{"plus_gift": False, **plus}), settings, now).pictures
+
+    assert since() == month
+    assert since(plus_gift=True) == year
+    assert since(plus_until=now - dt.timedelta(days=29)) == year  # the grace time
+    assert since(plus_until=now - dt.timedelta(days=31)) == month
+    assert since(plus_gift=True, plus_gift_until=now - dt.timedelta(days=31)) == month

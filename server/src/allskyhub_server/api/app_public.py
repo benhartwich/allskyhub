@@ -17,11 +17,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from allskyhub_server.devices import events, night_archive, public
+from allskyhub_server.devices import events, night_archive, public, retention
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.event_text import EVENT_TITLES
 from allskyhub_server.i18n import tr
 from allskyhub_server.models import Device, EventRecord
+from allskyhub_server.settings import Settings
 from allskyhub_server.web.deps import DbSession
 from allskyhub_server.web.render import open_signup
 
@@ -238,12 +239,14 @@ async def camera(request: Request, db: DbSession, slug: str) -> JSONResponse:
     profile = public.profile(device)
     sections = profile.sections
     now = dt.datetime.now(dt.UTC)
-    night_id, products = await public.newest_products(db, device)
-    video = await public.night_video(db, device, night_id) if night_id else None
+    settings: Settings = request.app.state.settings
+    since = retention.since(device, settings, now)
+    night_id, products = await public.newest_products(db, device, since)
+    video = await public.night_video(db, device, night_id, since) if night_id else None
     loop = await public.loop_frames(db, device, now) if sections.loop else []
     recent = await public.recent_events(db, device, limit=EVENTS_MAX) if sections.events else []
     nights = (
-        [n.night_id for n in await night_archive.public_nights(db, device.id, NIGHTS_MAX)]
+        [n.night_id for n in await night_archive.public_nights(db, device.id, since, NIGHTS_MAX)]
         if sections.archive
         else []
     )

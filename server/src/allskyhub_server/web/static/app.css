@@ -515,6 +515,7 @@ ul.features { padding-left: 20px; margin: 0; }
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 fieldset { border: 0; padding: 0; margin: 0; }
 legend { margin-bottom: 6px; }
+code.wrap { overflow-wrap: anywhere; }
 label.check { display: flex; gap: 8px; align-items: baseline; }
 .parts { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
 .parts li { display: grid; gap: 4px; }

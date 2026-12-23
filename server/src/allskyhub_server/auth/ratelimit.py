@@ -125,6 +125,9 @@ DOMAIN_PER_USER = (Limit(3, 3600), Limit(10, 86400))
 # Roadmap H5: test posts to a Discord webhook.
 DISCORD_TEST = (Limit(5, 600),)
 MAP_SEARCH_PER_IP = (Limit(20, 60), Limit(200, 3600))
+# The sky calendar: calendar services (Google, Outlook) fetch for many people from few
+# addresses, so much wider than the app's sky.
+CALENDAR_PER_IP = (Limit(600, 600),)
 # SPEC §10.2: wrong station logins per IP, like password guesses (LOGIN_PER_IP).
 STATION_AUTH_PER_IP = (Limit(30, 900),)
 # Public APKs (/download/<app>.apk, /app/android/…) are some 100 MB each: a script must not

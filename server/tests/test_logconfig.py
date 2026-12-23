@@ -53,3 +53,29 @@ async def test_failed_requests_do_not_tell_the_address_either(
     assert out.count("for url 'https://places.example[REDACTED]'") == 3  # text, extra, traceback
     assert "SECRET" not in out
     assert "me:pw" not in out
+
+
+@pytest.mark.usefixtures("restored")
+@pytest.mark.parametrize(
+    ("location", "said"),
+    [
+        ("https://me:pw@other.example/SECRET?q=SECRET", "'https://other.example[REDACTED]'"),
+        ("HTTPS://other.example/SECRET", "://other.example[REDACTED]'"),
+        ("/search?q=SECRET", "Redirect location: '[REDACTED]'"),
+        ("//other.example/SECRET", "Redirect location: '[REDACTED]'"),
+    ],
+)
+async def test_redirects_do_not_tell_it_either(
+    location: str, said: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_logging()
+    transport = httpx.MockTransport(lambda _: httpx.Response(302, headers={"location": location}))
+    async with httpx.AsyncClient(transport=transport) as client:
+        try:
+            (await client.get("https://places.example/x")).raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            logging.getLogger("x").exception("failed: %s", exc, extra={"error": str(exc)})
+    out = capsys.readouterr().out
+    assert out.count(said) == 3
+    assert "SECRET" not in out
+    assert "me:pw" not in out

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
+{% block title %}{{ t('Eigene Regeln', 'Rules of your own') }} · allskyhub{% endblock %}
+{% block head %}<script src="{{ asset('rules.js') }}" defer></script>{% endblock %}
+{% block content %}
+{# Roadmap N12 (web/routes_rules.py, push/rules.py). #}
+<a class="back" href="/account">← {{ t('Konto', 'Account') }}</a>
+<div class="page-head"><h1>{{ t('Eigene Regeln', 'Rules of your own') }}</h1></div>
+{% if not cameras %}
+<p class="card muted">{{ t('Regeln gehören zu einer Kamera. Sobald du eine gekoppelt hast oder jemand eine mit dir teilt, geht es hier los.', 'Rules belong to a camera. As soon as you have paired one, or someone shares one with you, you can start here.') }}</p>
+{% else %}
+{% if saved %}
+<section class="card stack">
+  <h2>{{ t('Deine Regeln', 'Your rules') }}</h2>
+  <ul class="list">
+    {% for r in saved %}
+    <li class="rule-item">
+      <div><strong>{{ r.rule.name }}</strong>{% if not r.rule.enabled %} <span class="badge">{{ t('aus', 'off') }}</span>{% endif %}<br>
+        <span class="muted small">{{ r.camera }} · {{ r.sentence }}</span>
+        {% if r.problem %}<p class="msg error small">{{ t('Eigene Adresse:', 'Own address:') }} {{ r.problem }}</p>{% endif %}</div>
+      <form method="post" action="/account/regeln/{{ r.rule.id }}/schalter" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="secondary small">{{ t('Ausschalten', 'Switch off') if r.rule.enabled else t('Einschalten', 'Switch on') }}</button></form>
+      <a class="button secondary small" href="/account/regeln?regel={{ r.rule.id }}#regel">{{ t('Ändern', 'Change') }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if form.id or saved | length < max_rules %}
+<div class="rules-grid" id="regel">
+<form method="post" action="/account/regeln" class="card stack rule-form" id="rule-form">
+  <h2>{{ t('Regel ändern', 'Change the rule') if form.id else t('Neue Regel', 'New rule') }}</h2>
+  {% if not form.id %}<p class="actions">{% for p in presets %}<a class="button secondary small" href="/account/regeln?vorlage={{ p.key }}#regel">{{ t(p.de, p.en) }}</a>{% endfor %}</p>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="regel" value="{{ form.id }}">
+  <label>{{ t('Name', 'Name') }}<input type="text" name="name" value="{{ form.name }}" maxlength="60" required></label>
+  {% if cameras | length > 1 %}<label>{{ t('Kamera', 'Camera') }}<select name="device">{% for c in cameras %}<option value="{{ c.id }}"{{ ' selected' if c.id == form.device }}>{{ c.name }}</option>{% endfor %}</select></label>{% else %}<input type="hidden" name="device" value="{{ cameras[0].id }}">{% endif %}
+  <fieldset class="stack" aria-label="{{ t('Zeitpunkt', 'When') }}">
+    <label class="check"><input type="radio" name="when" value="evening"{{ ' checked' if form.spec.when == 'evening' }}> <span>{{ t('Abends vorher, nach der Vorhersage', 'In the evening before, by the forecast') }}</span></label>
+    <label class="check"><input type="radio" name="when" value="now"{{ ' checked' if form.spec.when == 'now' }}> <span>{{ t('Sofort, wenn die Kamera es etwa 20 Minuten lang so misst', 'At once, when the camera has measured it for about 20 minutes') }}</span></label>
+  </fieldset>
+  <div class="rule-cond">
+    <label class="check"><input type="checkbox" name="clear" value="true"{{ ' checked' if form.spec.clear }}> {{ t('Klarer Himmel', 'Clear sky') }}</label>
+    <div class="rule-values only-evening"><label>{{ t('Am Stück mindestens', 'In a row at least') }} <output></output><input type="range" name="hours" min="1" max="10" value="{{ form.spec.hours }}" data-unit=" {{ t('Std.', 'h') }}"></label></div>
+  </div>
+  <div class="rule-cond"><label class="check"><input type="checkbox" name="no_moon" value="true"{{ ' checked' if form.spec.no_moon }}> {{ t('Kein heller Mond', 'No bright moon') }}</label></div>
+  <div class="rule-cond">
+    <label class="check"><input type="checkbox" name="with_object" value="true"{{ ' checked' if form.spec.object }}> {{ t('Ein Objekt steht hoch genug', 'An object is high enough') }}</label>
+    <div class="rule-values">
+      <label>{{ t('Objekt', 'Object') }}<select name="object">{% for o in objects %}<option value="{{ o.key }}"{{ ' selected' if o.key == (form.spec.object or 'M42') }}>{{ o.label }}</option>{% endfor %}</select></label>
+      <label>{{ t('Höhe mindestens', 'Altitude at least') }} <output></output><input type="range" name="altitude" min="15" max="85" step="5" value="{{ form.spec.altitude }}" data-unit="°"></label>
+    </div>
+  </div>
+  <div class="rule-cond only-now">
+    <label class="check"><input type="checkbox" name="with_sqm" value="true"{{ ' checked' if form.spec.sqm }}> {{ t('Dunkler Himmel, gemessen', 'Dark sky, measured') }}</label>
+    <div class="rule-values"><label>{{ t('Dunkler als', 'Darker than') }} <output></output><input type="range" name="sqm" min="18" max="22" step="0.1" value="{{ form.spec.sqm or 21 }}" data-unit=" mag"></label></div>
+  </div>
+  <h3>{{ t('Wie soll ich dich erreichen?', 'How should I reach you?') }}</h3>
+  {% if push_available %}<label class="check"><input type="checkbox" name="by_push" value="true"{{ ' checked' if form.by_push }}> <span>{{ t('Mitteilung aufs Handy', 'Notification on the phone') }}{% if not phones %} <span class="muted small">{{ t('(noch keine App angemeldet)', '(no app signed in yet)') }}</span>{% endif %}</span></label>{% endif %}
+  {% if mail_enabled %}<label class="check"><input type="checkbox" name="by_mail" value="true"{{ ' checked' if form.by_mail }}> <span>{{ t('E-Mail an', 'Email to') }} {{ user.email }}</span></label>{% endif %}
+  <label>{{ t('Eigene Adresse (Webhook, freiwillig)', 'Your own address (webhook, optional)') }}<input type="url" name="webhook" value="{{ form.webhook }}" maxlength="500" placeholder="https://ntfy.sh/…" autocomplete="off"></label>
+  <label>{{ t('Format', 'Format') }}<select name="webhook_format"><option value="text"{{ ' selected' if form.webhook_format == 'text' }}>{{ t('Text (ntfy)', 'Text (ntfy)') }}</option><option value="json"{{ ' selected' if form.webhook_format == 'json' }}>{{ t('JSON (Home Assistant und andere)', 'JSON (Home Assistant and others)') }}</option></select></label>
+  <p class="muted small">{{ t('Jede Regel meldet sich höchstens einmal pro Nacht. Die Abend-Regeln zählen nur Stunden, in denen es astronomisch dunkel ist; rund um Mittsommer schweigen sie deshalb vielerorts.', 'Each rule speaks at most once a night. Evening rules only count hours of astronomical darkness, so around midsummer they stay silent in many places.') }}</p>
+  <p class="actions"><button type="submit">{{ t('Speichern', 'Save') }}</button>{% if form.id %}<a class="button secondary" href="/account/regeln">{{ t('Abbrechen', 'Cancel') }}</a>{% endif %}</p>
+</form>
+<div class="stack">
+  <div class="stack" id="rule-preview" hx-post="/account/regeln/vorschau" hx-include="#rule-form" hx-trigger="load, change from:#rule-form delay:200ms" hx-swap="innerHTML"></div>
+  {% if form.id %}
+  <section class="card stack">
+    <h2>{{ t('Ausprobieren und löschen', 'Try and delete') }}</h2>
+    <p class="muted small">{{ t('Der Test schickt die gespeicherte Regel jetzt auf allen gewählten Wegen.', 'The test sends the saved rule now in every way chosen.') }}</p>
+    <div class="actions">
+      <form method="post" action="/account/regeln/{{ form.id }}/test" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="secondary">{{ t('Testnachricht schicken', 'Send a test message') }}</button></form>
+      <form method="post" action="/account/regeln/{{ form.id }}/loeschen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="danger">{{ t('Regel löschen', 'Delete the rule') }}</button></form>
+    </div>
+  </section>
+  {% endif %}
+</div>
+</div>
+{% else %}
+<p class="card muted">{% if en %}You have {{ max_rules }} rules, that is the maximum. Change or delete one to make room.{% else %}Du hast {{ max_rules }} Regeln, das ist das Höchste. Ändere oder lösche eine, um Platz zu machen.{% endif %}</p>
+{% endif %}
+{% endif %}
+{% endblock %}

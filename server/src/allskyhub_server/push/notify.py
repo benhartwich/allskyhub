@@ -25,6 +25,7 @@ from allskyhub_server.devices import (
     health,
     night_summary,
     public,
+    queries,
     security,
     sightings,
     space_weather,
@@ -47,12 +48,16 @@ from allskyhub_server.models import (
     MeteorPair,
     NetworkTransient,
     NightStat,
+    NotifyRule,
     PushToken,
     SecurityNotice,
+    SkySample,
     User,
     YearReviewNotice,
 )
+from allskyhub_server.push import rules
 from allskyhub_server.push.fcm import Message
+from allskyhub_server.push.webhook import Webhooks
 
 log = logging.getLogger(__name__)
 
@@ -125,6 +130,8 @@ class Notifier:
         self.reply_to = ""  # where replies to the "how is it going" mail go
         # Set by the app: the owner's Discord channel (roadmap H5).
         self.discord: Discord | None = None
+        # Set by the app: addresses of the users' own (roadmap N12).
+        self.webhooks = Webhooks()
         # Set by the app: who approves aurora photos (settings.admins).
         self.admins: frozenset[str] = frozenset()
 
@@ -157,6 +164,11 @@ class Notifier:
         self, db: AsyncSession, user: User, message: Message, *, by_mail: bool = True
     ) -> None:
         """Push to the user's phones; also e-mail if allowed for this kind and wanted."""
+        await self._push(db, user, message)
+        if by_mail and user.notify_by_mail and self.mailer is not None and self._mail:
+            await self.mailer.send(self._as_mail(user.email, message))
+
+    async def _push(self, db: AsyncSession, user: User, message: Message) -> None:
         if self._sender is not None:
             tokens = list(
                 await db.scalars(select(PushToken.token).where(PushToken.user_id == user.id))
@@ -165,8 +177,6 @@ class Notifier:
             if dead:
                 await db.execute(delete(PushToken).where(PushToken.token.in_(dead)))
                 await db.commit()
-        if by_mail and user.notify_by_mail and self.mailer is not None and self._mail:
-            await self.mailer.send(self._as_mail(user.email, message))
 
     def _as_mail(self, to: str, message: Message) -> Mail:
         camera, night = message.data.get("camera"), message.data.get("night")
@@ -917,6 +927,161 @@ class Notifier:
                     by_mail=False,
                 )
 
+    async def check_rules(self, now: dt.datetime | None = None) -> None:
+        """Roadmap N12, one pass: the users' own rules (push/rules.py), each at most once a
+        night. An evening rule is decided like ``check_tonight``; an "at once" rule is
+        looked at again and again until it fits."""
+        now = now or _now()
+        outside: list[tuple[uuid.UUID, str, str, Message, str]] = []
+        async with self._maker() as db:
+            ids = list(
+                await db.scalars(
+                    select(NotifyRule.id)
+                    .join(Device, Device.id == NotifyRule.device_id)
+                    .where(NotifyRule.enabled.is_(True), Device.kind == "camera")
+                )
+            )
+        for rule_id in ids:
+            try:
+                async with self._maker() as db:
+                    rule = await db.get(NotifyRule, rule_id)
+                    device = await db.get(Device, rule.device_id) if rule else None
+                    user = await db.get(User, rule.user_id) if rule else None
+                    if rule is None or device is None or user is None:
+                        continue  # deleted meanwhile
+                    message = await self._rule_message(db, rule, device, user, now)
+                    if message is None:
+                        continue
+                    if rule.webhook:
+                        link = f"{self.base_url.rstrip('/')}/cameras/{device.id}"
+                        outside.append((rule.id, rule.webhook, rule.webhook_format, message, link))
+                    if rule.by_push:
+                        await self._push(db, user, message)
+                    if rule.by_mail and self.mailer is not None and self._mail:
+                        await self.mailer.send(self._as_mail(user.email, message))
+            except Exception:  # one rule must not keep the others from speaking
+                log.exception("rule failed", extra={"rule": str(rule_id)})
+        # Slow or dead addresses together, after the others.
+        problems = await asyncio.gather(
+            *(self.webhooks.send(url, form, m, link) for _, url, form, m, link in outside)
+        )
+        if outside:
+            async with self._maker() as db:
+                for (rule_id, *_), problem in zip(outside, problems, strict=True):
+                    await db.execute(
+                        update(NotifyRule)
+                        .where(NotifyRule.id == rule_id)
+                        .values(webhook_problem=problem)
+                    )
+                await db.commit()
+
+    async def test_rule(self, db: AsyncSession, rule: NotifyRule, user: User) -> str | None:
+        """Sends the rule's own words in every way chosen; the own address's problem."""
+        text = rules.sentence(rules.Spec.model_validate(rule.spec), user.lang == "en")
+        message = Message(
+            title=f"Test: {rule.name}",
+            body=text,
+            data={**_data("rule", f"/cameras/{rule.device_id}", f"{rule.id}-test"),
+                  "camera": rule.device_id},
+        )  # fmt: skip
+        if rule.by_push:
+            await self._push(db, user, message)
+        if rule.by_mail and self.mailer is not None and self._mail:
+            await self.mailer.send(self._as_mail(user.email, message))
+        if not rule.webhook:
+            return None
+        link = f"{self.base_url.rstrip('/')}/cameras/{rule.device_id}"
+        problem = await self.webhooks.send(rule.webhook, rule.webhook_format, message, link)
+        rule.webhook_problem = problem
+        await db.commit()
+        return problem
+
+    async def _rule_message(
+        self, db: AsyncSession, rule: NotifyRule, device: Device, user: User, now: dt.datetime
+    ) -> Message | None:
+        """What to say now, or None; notes the night once it is decided."""
+        place = _place(device)
+        if place is None or await queries.role_of(db, user.id, device) is None:
+            return None  # no location yet, or the camera is not shared with them any more
+        spec = rules.Spec.model_validate(rule.spec)
+        settings: dict[str, Any] = (device.last_status or {}).get("settings") or {}
+        zone = tonight.zone_for(settings.get("timezone"))
+        night = tonight.night_now(now, *place, zone)
+        if night.sunset is None:
+            return None
+        night_id = night.sunset.astimezone(zone).strftime("%Y%m%d")
+        if rule.last_night == night_id:
+            return None
+        en = user.lang == "en"
+        if spec.when == "evening":
+            if self.forecast is None or now < night.sunset - TONIGHT_BEFORE_SUNSET:
+                return None
+            forecast = await self.forecast.get(*place)
+            result = tonight.build(now, *place, zone, forecast)
+            if night.dusk is not None and now <= night.dusk and not any(
+                h.clouds is not None for h in result.hours
+            ):  # fmt: skip
+                return None  # no forecast right now: look again
+            rule.last_night = night_id
+            await db.commit()
+            if night.dusk is None or night.dawn is None or now > night.dusk:
+                return None
+            window = rules.evening_window(spec, [(h.at, h.clouds) for h in result.hours], *place)
+            if window is None:
+                return None
+            start, end = max(window[0], night.dusk), min(window[1], night.dawn)
+            clock = [t.astimezone(zone).strftime("%H:%M") for t in (start, end)]
+            title = pick(
+                user.lang,
+                f"{rule.name}: {clock[0]} bis {clock[1]} Uhr",
+                f"{rule.name}: {clock[0]} to {clock[1]}",
+            )
+            facts = [
+                pick(user.lang, f"Vorhersage für {device.name}", f"Forecast for {device.name}")
+            ]
+            if spec.object:
+                steps = [start + (end - start) * i / 8 for i in range(9)]
+                highest = max(rules.altitude(spec.object, t, *place) for t in steps)
+                name = rules.object_name(spec.object, en)
+                facts.append(
+                    pick(
+                        user.lang, f"{name} bis {highest:.0f}° hoch", f"{name} up to {highest:.0f}°"
+                    )
+                )
+        else:
+            samples = [
+                rules.Sample(at, clouds, sqm)
+                for at, clouds, sqm in await db.execute(
+                    select(SkySample.at, SkySample.cloud_cover, SkySample.sqm_mag)
+                    .where(
+                        SkySample.device_id == device.id,
+                        SkySample.at >= now - rules.WINDOW,
+                        SkySample.at <= now,
+                    )
+                    .order_by(SkySample.at)
+                )
+            ]
+            if not rules.fits_now(spec, samples, now, *place):
+                return None
+            rule.last_night = night_id
+            await db.commit()
+            title = f"{rule.name}: {pick(user.lang, 'jetzt', 'now')}"
+            facts = [pick(user.lang, f"Gemessen von {device.name}", f"Measured by {device.name}")]
+            last = samples[-1]
+            if last.clouds is not None:
+                facts.append(
+                    pick(user.lang, f"{last.clouds:.0%} Wolken".replace("%", " %"),
+                         f"{last.clouds:.0%} clouds")
+                )  # fmt: skip
+            if last.sqm is not None:
+                facts.append(f"{rules.number(last.sqm, en)} mag")
+            if spec.object:
+                name = rules.object_name(spec.object, en)
+                high = rules.altitude(spec.object, now, *place)
+                facts.append(pick(user.lang, f"{name} {high:.0f}° hoch", f"{name} at {high:.0f}°"))
+        data = _data("rule", f"/cameras/{device.id}", f"{rule.id}-{night_id}")
+        return Message(title, " · ".join(facts), {**data, "camera": device.id})
+
     async def check_offline_mail(
         self, registry: ConnectionRegistry, now: dt.datetime | None = None
     ) -> None:
@@ -1335,6 +1500,10 @@ class Notifier:
                 await self.check_clear_here()
             except Exception:
                 log.exception("push: evening notice at the alert place failed")
+            try:
+                await self.check_rules()
+            except Exception:
+                log.exception("push: own rules failed")
             await asyncio.sleep(OFFLINE_CHECK.total_seconds())
 
 

@@ -1054,3 +1054,27 @@ class YearReviewNotice(Base):
     year: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     sent_at: Mapped[dt.datetime] = mapped_column(_tz())
     recipients: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class NotifyRule(Base):
+    """A notification under conditions of the user's own (roadmap N12, push/rules.py), for
+    one of the cameras they can see."""
+
+    __tablename__ = "notify_rule"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), index=True
+    )
+    device_id: Mapped[str] = mapped_column(ForeignKey("device.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(60))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)  # rules.Spec
+    by_push: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    by_mail: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # An address of the user's own (push/webhook.py): "json" or "text" (ntfy).
+    webhook: Mapped[str | None] = mapped_column(String(500))
+    webhook_format: Mapped[str] = mapped_column(String(8), default="json", server_default="json")
+    webhook_problem: Mapped[str | None] = mapped_column(String(16))  # of the last message
+    last_night: Mapped[str | None] = mapped_column(String(8))  # decided or told: once a night
+    created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())

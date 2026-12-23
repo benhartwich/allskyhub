@@ -34,6 +34,12 @@
 </form>
 {% endif %}
 
+<section class="card stack">
+  <h2>{{ t('Eigene Regeln', 'Rules of your own') }}</h2>
+  <p class="muted">{{ t('Lass dich benachrichtigen, wenn genau dein Wunschhimmel kommt, zum Beispiel zwei klare Stunden ohne hellen Mond und mit dem Orionnebel über 30°.', 'Be told when exactly the sky you want is coming, for example two clear hours without a bright moon and with the Orion Nebula above 30°.') }}</p>
+  <p><a class="button secondary" href="/account/regeln">{{ t('Regeln einrichten', 'Set up rules') }}</a></p>
+</section>
+
 <form method="post" action="/account/password" class="card stack">
   <h2>{{ t('Passwort ändern', 'Change password') }}</h2>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

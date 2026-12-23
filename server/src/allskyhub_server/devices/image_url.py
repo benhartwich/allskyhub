@@ -29,6 +29,7 @@ import io
 import ipaddress
 import itertools
 import logging
+import re
 import socket
 import statistics
 import time
@@ -145,6 +146,24 @@ def check_url(url: str) -> SplitResult:
     return parts
 
 
+_LABEL = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
+
+
+def ascii_host(host: str) -> str:
+    """The name as DNS, TLS and ``Host`` want it: "müller.example" → "xn--mller-kva.example".
+    Raises FetchError("bad_url") for what cannot be a name."""
+    if _is_ip(host):
+        return host
+    try:
+        name = httpx.URL(f"https://{host}/").raw_host.decode("ascii").lower()
+    except (httpx.InvalidURL, UnicodeError, ValueError):
+        raise FetchError("bad_url") from None
+    labels = name.removesuffix(".").split(".")
+    if len(name) > 253 or not all(_LABEL.fullmatch(label) for label in labels):
+        raise FetchError("bad_url")
+    return name
+
+
 NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 
 
@@ -173,7 +192,7 @@ async def pinned_address(host: str, port: int, resolve: Resolver, own: frozenset
     """The one address to connect to: every address of the name must be public."""
     try:
         addresses = [host] if _is_ip(host) else await resolve(host, port)
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         raise FetchError("unreachable", "Name unbekannt") from exc
     if not addresses or not all(public(ip, own) for ip in addresses):
         raise FetchError("not_public")
@@ -216,7 +235,7 @@ class Fetcher:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             parts = check_url(current)
-            host = parts.hostname or ""
+            host = ascii_host(parts.hostname or "")
             port = parts.port or PORTS[parts.scheme]
             ip = await pinned_address(host, port, self._resolve, self._own)
             netloc = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"

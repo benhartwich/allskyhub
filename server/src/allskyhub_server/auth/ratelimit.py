@@ -128,6 +128,11 @@ MAP_SEARCH_PER_IP = (Limit(20, 60), Limit(200, 3600))
 # The sky calendar: calendar services (Google, Outlook) fetch for many people from few
 # addresses, so much wider than the app's sky.
 CALENDAR_PER_IP = (Limit(600, 600),)
+# Test messages of one's own rules (roadmap N12): the hub must not become a way to call
+# other people's servers.
+# Their look back over 30 nights, asked for at every change of the form.
+RULE_PREVIEW_PER_USER = (Limit(60, 60), Limit(600, 3600))
+RULE_TEST_PER_USER = (Limit(5, 600), Limit(30, 86400))
 # SPEC §10.2: wrong station logins per IP, like password guesses (LOGIN_PER_IP).
 STATION_AUTH_PER_IP = (Limit(30, 900),)
 # Public APKs (/download/<app>.apk, /app/android/…) are some 100 MB each: a script must not

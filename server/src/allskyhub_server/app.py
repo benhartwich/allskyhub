@@ -80,6 +80,7 @@ from allskyhub_server.i18n import LanguageMiddleware, tr
 from allskyhub_server.mail.send import SmtpMailer
 from allskyhub_server.push.fcm import Sender
 from allskyhub_server.push.notify import Notifier
+from allskyhub_server.push.webhook import Webhooks
 from allskyhub_server.settings import Settings, get_settings
 from allskyhub_server.stall import StallWatch
 from allskyhub_server.version import short as version
@@ -104,6 +105,7 @@ from allskyhub_server.web import (
     routes_plus,
     routes_public,
     routes_report,
+    routes_rules,
     routes_showers,
     routes_signup,
     routes_stations,
@@ -294,6 +296,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.notifier.base_url = settings.base_url
         app.state.notifier.reply_to = settings.mail_reply_to
         app.state.notifier.admins = settings.admins
+        app.state.notifier.webhooks = Webhooks(image_url.own_addresses(settings.base_url))
         app.state.notifier.forecast = app.state.forecast
         app.state.notifier.discord = Discord(
             app.state.sessionmaker, app.state.images, Poster(), settings.base_url
@@ -474,6 +477,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_access.router)
     app.include_router(lang.router)
     app.include_router(routes_account.router)
+    app.include_router(routes_rules.router)
     app.include_router(routes_cameras.router)
     app.include_router(routes_obs.router)  # draft C
     app.include_router(routes_stations.router)  # SPEC §10

@@ -47,7 +47,11 @@ _PATTERNS = (
     re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
     re.compile(r"(\$argon2id?\$)[^\s'\"]+"),
     # httpx's errors ("… for url 'https://host/path?lat=…'"): only the server stays.
-    re.compile(r"(for url 'https?://)(?:[^/'@]*@)?([^/?'\s]+)[^']*"),
+    re.compile(
+        r"((?:for url|Redirect location:) 'https?://)(?:[^/'@]*@)?([^/?'\s]+)[^']*", re.IGNORECASE
+    ),
+    # A redirect often repeats the query, also without a server ("/search?lat=…").
+    re.compile(r"(Redirect location: ')(?!https?://)[^']+", re.IGNORECASE),
 )
 
 _STD_ATTRS = frozenset(

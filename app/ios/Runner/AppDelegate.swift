@@ -2,6 +2,7 @@ import Flutter
 import NetworkExtension
 import UIKit
 import UserNotifications
+import WidgetKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -16,6 +17,9 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AllskyhubWidget") {
+      registerWidget(registrar.messenger())
+    }
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AllskyhubWifi")
     else { return }
     // lib/platform/wifi_binding.dart: iOS routes the local subnet over Wi-Fi by itself, so
@@ -52,6 +56,33 @@ import UserNotifications
         }
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  // lib/platform/sky_widget.dart: which camera the widget shows (roadmap N6). iOS does not
+  // let an app place a widget: "placed" when there already is one, else "manual".
+  private func registerWidget(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "org.allskyhub.app/widget", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "configure" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let args = call.arguments as? [String: Any] ?? [:]
+      var hub = args["hub"] as? String ?? ""
+      while hub.hasSuffix("/") { hub.removeLast() }
+      let camera = WidgetCamera(
+        hub: hub, key: args["key"] as? String ?? "", name: args["name"] as? String ?? "allskyhub")
+      guard WidgetStore.save(camera) else {
+        result(FlutterError(code: "keychain", message: "Widget camera not saved", details: nil))
+        return
+      }
+      WidgetCenter.shared.reloadAllTimelines()
+      WidgetCenter.shared.getCurrentConfigurations { found in
+        let placed = !((try? found.get()) ?? []).isEmpty
+        DispatchQueue.main.async { result(placed ? "placed" : "manual") }
       }
     }
   }

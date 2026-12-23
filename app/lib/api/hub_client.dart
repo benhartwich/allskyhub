@@ -492,10 +492,21 @@ class HubClient {
           as bool;
 
   /// Roadmap N6: a read-only key for the home-screen widget; replaces an older one.
-  Future<String> widgetKey(String cameraId) async =>
-      (await _send('POST', '/cameras/$cameraId/widget')
-              as Map<String, dynamic>)['token']
-          as String;
+  /// The iPhone's widget has a key of its own ([ios]), beside an Android phone's.
+  Future<String> widgetKey(String cameraId, {bool ios = false}) async {
+    Future<String> ask([Map<String, String>? query]) async =>
+        (await _sendUri('POST', _uri('/cameras/$cameraId/widget', query))
+                as Map<String, dynamic>)['token']
+            as String;
+    if (!ios) return ask();
+    try {
+      return await ask({'purpose': 'widget_ios'});
+    } on HubException catch (e) {
+      // A hub from before the iPhone widget knows only the shared key.
+      if (e.statusCode != 400) rethrow;
+      return ask();
+    }
+  }
 
   /// Roadmap R3: a read-only key for Home Assistant; replaces an older one for Home
   /// Assistant, never the widget's.

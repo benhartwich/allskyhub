@@ -1,8 +1,9 @@
-// The home-screen widget (roadmap N6, Android only for now): which camera it shows.
+// The home-screen widget (roadmap N6): which camera it shows.
 //
 // The app asks the hub for a read-only widget key (server api/widget.py) and hands it with
-// the hub's address to SkyWidget.kt, which keeps them in the app's private preferences and
-// fetches the picture itself every 30 minutes. The app's own token never leaves the app.
+// the hub's address to the widget, which fetches the picture itself every 30 minutes: on
+// Android to SkyWidget.kt (the app's private preferences), on the iPhone through the
+// keychain to ios/SkyWidget. The app's own token never leaves the app.
 
 import 'dart:io' show Platform;
 
@@ -30,11 +31,11 @@ class PlatformSkyWidget implements SkyWidgetChannel {
   static const _channel = MethodChannel('org.allskyhub.app/widget');
 
   @override
-  bool get available => Platform.isAndroid;
+  bool get available => Platform.isAndroid || Platform.isIOS;
 
   @override
   Future<WidgetResult> show(HubClient client, Camera camera) async {
-    final key = await client.widgetKey(camera.id);
+    final key = await client.widgetKey(camera.id, ios: Platform.isIOS);
     final answer = await _channel.invokeMethod<String>('configure', {
       'hub': client.baseUrl,
       'key': key,

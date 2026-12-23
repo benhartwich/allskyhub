@@ -35,7 +35,8 @@ from allskyhub_server.web.deps import DbSession
 router = APIRouter(prefix="/api/v1")
 
 # Roadmap R3: one key per camera for each of these, so one never replaces the other.
-Purpose = Literal["widget", "home_assistant"]
+# The iPhone's widget has its own (N6), so it and an Android phone's work side by side.
+Purpose = Literal["widget", "widget_ios", "home_assistant"]
 
 
 class WidgetKey(BaseModel):

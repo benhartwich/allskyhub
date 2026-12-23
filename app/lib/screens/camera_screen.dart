@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../design.dart';
@@ -249,6 +250,13 @@ class _CameraScreenState extends State<CameraScreen> {
           'Bestätige, um das Widget abzulegen.',
           'Confirm to place the widget.',
         ),
+        WidgetResult.manual when defaultTargetPlatform == TargetPlatform.iOS =>
+          tr(
+            'Lange auf den Startbildschirm drücken, oben „Bearbeiten“ und '
+                '„Widget hinzufügen“ wählen, dann allskyhub suchen.',
+            'Long-press the home screen, choose “Edit” and “Add Widget” at '
+                'the top, then search for allskyhub.',
+          ),
         WidgetResult.manual => tr(
           'Lange auf den Startbildschirm drücken, „Widgets“ wählen und '
               'allskyhub ablegen.',

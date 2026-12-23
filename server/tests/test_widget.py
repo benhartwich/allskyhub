@@ -75,6 +75,21 @@ async def test_home_assistant_key_beside_the_widget(
     assert (await client.get("/api/v1/widget", headers=ha_auth)).status_code == 401
 
 
+async def test_iphone_widget_beside_the_android_one(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """Roadmap N6: each phone system's widget has its own key, neither ends the other's."""
+    device_id, auth = await _camera(client)
+    base = f"/api/v1/cameras/{device_id}/widget"
+    keys = [
+        (await client.post(f"{base}{query}", headers=auth)).json()["token"]
+        for query in ("", "?purpose=widget_ios")
+    ]
+    for key in keys:
+        r = await client.get("/api/v1/widget", headers={"Authorization": f"Bearer {key}"})
+        assert r.status_code == 200
+
+
 async def test_home_assistant_values_and_products(
     app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -66,7 +66,7 @@ async def test_gallery_night_and_products(
     assert "Di 06.10. → Mi 07.10." in gallery.text
     assert "1 Bild" in gallery.text
     assert "1 Bilder" not in gallery.text
-    assert "2 Produkte" in gallery.text
+    assert "keine Messwerte" in gallery.text
 
     # A frame whose full picture only the camera has: the viewer fetches it (2026-11-24).
     maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker

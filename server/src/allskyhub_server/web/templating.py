@@ -20,7 +20,7 @@ from allskyhub_server.devices import radiosondes as radiosondes_module
 from allskyhub_server.devices import sky_now as sky_now_module
 from allskyhub_server.devices import sky_overlay as overlay
 from allskyhub_server.devices import year_review
-from allskyhub_server.devices.event_text import compass
+from allskyhub_server.devices.event_text import SHOWER_NAMES, compass
 
 # Event kind → title in the request's language; kept importable from here.
 from allskyhub_server.devices.event_text import event_titles as event_titles
@@ -149,6 +149,18 @@ def filesize(size: int, en: bool = False) -> str:
         text = f"{size / (1024 * 1024):.1f} MB"
         return text if en else text.replace(".", ",")
     return f"{-(-size // 1024)} KB"
+
+
+def num1(value: float, en: bool = False) -> str:
+    """One decimal, "3,5" ("3.5")."""
+    return f"{value:.1f}" if en else f"{value:.1f}".replace(".", ",")
+
+
+def kept_shower(name: str, en: bool = False) -> str:
+    """A shower as the statistics keep it (``NightStat.showers``: German names)."""
+    if not en:
+        return name
+    return next((k for k, german in SHOWER_NAMES.items() if german == name), name)
 
 
 def _by_page_language(
@@ -338,4 +350,6 @@ _filters["mmss"] = mmss
 _filters["ra_hms"] = ra_hms
 _filters["dec_dms"] = dec_dms
 _filters["filesize"] = _by_page_language(filesize)
+_filters["num1"] = _by_page_language(num1)
+_filters["shower"] = _by_page_language(kept_shower)
 _filters["localtime"] = _by_page_language(localtime)

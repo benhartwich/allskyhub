@@ -8,8 +8,10 @@
   <script src="{{ asset('charts.js') }}" defer></script>
 {% endblock %}
 {% block content %}
-<a class="back" href="/cameras/{{ device.id }}/gallery">← {{ t('Galerie', 'Gallery') }}</a>
-<h1>{{ night_id | night_title }}</h1>
+<a class="back" href="/cameras/{{ device.id }}/gallery?jahr={{ night_id[:4] }}">← {{ t('Nachtarchiv', 'Night archive') }}</a>
+<div class="page-head"><h1>{{ night_id | night_title }}</h1>{% if known %}{% with problem = none %}{% include "_night_star.html" %}{% endwith %}{% endif %}</div>
+{% if stat and (stat.clear_hours is not none or stat.meteors) %}<p class="muted">{% if stat.clear_hours is not none %}{{ stat.clear_hours | num1 }} {{ t('Stunden klar', 'hours clear') }}{% endif %}{% if stat.best_sqm is not none %} · {{ t('dunkelster Wert', 'darkest value') }} {{ stat.best_sqm | num1 }} mag/arcsec²{% endif %}{% if stat.meteors and not events %} · {{ stat.meteors }} {{ t('Meteor' if stat.meteors == 1 else 'Meteore', 'meteor' if stat.meteors == 1 else 'meteors') }}{% endif %}</p>{% endif %}
+{% if known and not (products or frames or events) %}<p class="card muted">{{ t('Die Bilder dieser Nacht sind abgelaufen, ihre Zahlen bleiben. Mit einem Stern behält der Hub künftig Keogramm, Sternspuren, Zeitraffer und das beste Bild einer Nacht.', "This night's pictures have expired, its numbers stay. With a star the hub keeps a night's keogram, star trails, timelapse and best image from now on.") }}</p>{% endif %}
 {% if overflights %}<p><a href="/cameras/{{ device.id }}/ueberfluege?nacht={{ night_id }}">{{ overflights }}</a> <span class="muted small">· {{ t('auf der Himmelskarte', 'on the sky map') }}</span></p>{% endif %}
 {% if day_aircraft %}<p><a href="/cameras/{{ device.id }}/ueberfluege?nacht={{ night_id }}#am-tag">{{ day_aircraft }} {{ t("Flugzeug" if day_aircraft == 1 else "Flugzeuge", "aircraft") }} {{ t('am Tag', 'by day') }}</a></p>{% endif %}
 {% if products %}
@@ -48,5 +50,20 @@
   </li>
   {% endfor %}
 </ul>
+{% endif %}
+{% if known %}
+<section class="card stack" id="notiz">
+  <h2>{{ t('Notiz', 'Note') }}</h2>
+  <form method="post" action="/cameras/{{ device.id }}/nights/{{ night_id }}/notiz" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>{{ t('Was war besonders? Nur du siehst das.', 'What was special? Only you see this.') }}<textarea name="text" rows="3" maxlength="{{ note_length }}">{{ note }}</textarea></label>
+    <p><button type="submit" class="secondary">{{ t('Notiz speichern', 'Save the note') }}</button></p>
+  </form>
+</section>
+<section class="card stack">
+  <h2>{{ t('Ganze Nacht laden', 'Download the whole night') }}</h2>
+  <p class="muted">{{ t('Eine ZIP-Datei mit allem, was der Hub von dieser Nacht hat: Keogramm, Sternspuren, Videos, Bilder, Ereignisse und Messwerte als CSV.', 'A ZIP file with everything the hub has of this night: keogram, star trails, videos, images, events and the measurements as CSV.') }}</p>
+  <p><a class="button secondary" href="/cameras/{{ device.id }}/nights/{{ night_id }}/nacht.zip" download>{{ t('Nacht als ZIP', 'Night as ZIP') }}</a></p>
+</section>
 {% endif %}
 {% endblock %}

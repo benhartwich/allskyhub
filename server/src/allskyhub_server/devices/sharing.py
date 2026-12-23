@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_server.auth.accounts import normalize_email
 from allskyhub_server.i18n import tr
-from allskyhub_server.models import CameraMember, Device, User
+from allskyhub_server.models import CameraMember, Device, NightNote, User
 
 ROLES = {"viewer": "ansehen", "admin": "verwalten"}
 MAX_MEMBERS = 20
@@ -72,7 +72,11 @@ async def add(db: AsyncSession, device: Device, email: str, role: str) -> None:
 
 
 async def remove(db: AsyncSession, device_id: str, user_id: uuid.UUID) -> None:
-    """Owner removes a member, or a member leaves; the caller commits."""
+    """Owner removes a member, or a member leaves; their notes on the camera's nights go
+    too. The caller commits."""
+    await db.execute(
+        delete(NightNote).where(NightNote.device_id == device_id, NightNote.user_id == user_id)
+    )
     await db.execute(
         delete(CameraMember).where(
             CameraMember.device_id == device_id, CameraMember.user_id == user_id

@@ -132,6 +132,8 @@ CALENDAR_PER_IP = (Limit(600, 600),)
 # other people's servers.
 # Their look back over 30 nights, asked for at every change of the form.
 RULE_PREVIEW_PER_USER = (Limit(60, 60), Limit(600, 3600))
+# A whole night as one file (roadmap N13), up to some hundred MB.
+NIGHT_ZIP_PER_USER = (Limit(10, 3600), Limit(40, 86400))
 RULE_TEST_PER_USER = (Limit(5, 600), Limit(30, 86400))
 # SPEC §10.2: wrong station logins per IP, like password guesses (LOGIN_PER_IP).
 STATION_AUTH_PER_IP = (Limit(30, 900),)

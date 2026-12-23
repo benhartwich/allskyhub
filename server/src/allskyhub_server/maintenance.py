@@ -6,7 +6,7 @@ import asyncio
 import datetime as dt
 import logging
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -19,6 +19,7 @@ from allskyhub_server.devices import (
     cloud_pairs,
     late_fireballs,
     linear_stack,
+    night_archive,
     past_orientations,
     renders,
     sightings,
@@ -160,14 +161,21 @@ async def _purge_frames(
 ) -> None:
     """Archive retention: full images after ``keep_full_days``, the frame with its thumbnail
     after ``keep_thumb_days`` (counted from arrival at the hub); with Plus the longer
-    ``keep_plus_*`` days."""
-    old_full_frame = _expired(
-        Frame.created_at, Frame.device_id, now, settings.keep_full_days,
-        settings.keep_plus_full_days,
+    ``keep_plus_*`` days. A starred night's best frame stays (night_archive.py)."""
+    expires = not_(night_archive.kept_frame())
+    old_full_frame = and_(
+        expires,
+        _expired(
+            Frame.created_at, Frame.device_id, now, settings.keep_full_days,
+            settings.keep_plus_full_days,
+        ),
     )  # fmt: skip
-    old_frame = _expired(
-        Frame.created_at, Frame.device_id, now, settings.keep_thumb_days,
-        settings.keep_plus_thumb_days,
+    old_frame = and_(
+        expires,
+        _expired(
+            Frame.created_at, Frame.device_id, now, settings.keep_thumb_days,
+            settings.keep_plus_thumb_days,
+        ),
     )  # fmt: skip
     old_full = (
         await db.execute(
@@ -208,8 +216,10 @@ async def _purge_products(
 ) -> None:
     """Night products: videos (the timelapses, large) after ``keep_full_days`` from arrival,
     everything of a night after ``keep_thumb_days`` from the announcement; with Plus the
-    longer ``keep_plus_*`` days."""
+    longer ``keep_plus_*`` days. What a starred night keeps stays (night_archive.py)."""
+    expires = not_(night_archive.kept_product())
     old_video = and_(
+        expires,
         Product.content_type == "video/mp4",
         Product.has_full.is_(True),
         _expired(
@@ -217,9 +227,12 @@ async def _purge_products(
             settings.keep_plus_full_days,
         ),
     )  # fmt: skip
-    old_product = _expired(
-        Product.created_at, Product.device_id, now, settings.keep_thumb_days,
-        settings.keep_plus_thumb_days,
+    old_product = and_(
+        expires,
+        _expired(
+            Product.created_at, Product.device_id, now, settings.keep_thumb_days,
+            settings.keep_plus_thumb_days,
+        ),
     )  # fmt: skip
     old_videos = (
         await db.execute(select(Product.device_id, Product.night_id, Product.name).where(old_video))

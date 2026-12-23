@@ -56,6 +56,7 @@ from allskyhub_server.devices import (
     late_fireballs,
     lightning_li,
     network,
+    night_archive,
     radiosondes,
     station_detect,
     weather,
@@ -327,6 +328,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tasks = [
             cleanup,
             asyncio.create_task(app.state.renderer.run_forever()),
+            asyncio.create_task(
+                night_archive.run_forever(app.state.sessionmaker, app.state.connections)
+            ),
             asyncio.create_task(
                 LinearStacker(app.state.sessionmaker, app.state.images).run_forever()
             ),

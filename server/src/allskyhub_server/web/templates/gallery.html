@@ -1,26 +1,57 @@
 {% extends "base.html" %}
 {% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
-{% block title %}{{ t('Galerie', 'Gallery') }} · {{ device.name }} · allskyhub{% endblock %}
+{% block title %}{{ t('Nachtarchiv', 'Night archive') }} · {{ device.name }} · allskyhub{% endblock %}
+{% block head %}<script src="{{ asset('autosubmit.js') }}" defer></script>{% endblock %}
+{% macro facts(n) -%}
+{% if n.clear_hours is none %}{{ t('keine Messwerte', 'no measurements') }}{% else %}{{ '~' if n.estimated }}{{ n.clear_hours | num1 }} {{ t('Std. klar', 'h clear') }}{% endif %}{% if n.meteors %} · {{ n.meteors }} {{ t('Meteor' if n.meteors == 1 else 'Meteore', 'meteor' if n.meteors == 1 else 'meteors') }}{% if n.shower %} ({{ n.shower | shower }}){% endif %}{% endif %}{% if n.aurora %} · {{ t('Polarlicht', 'aurora') }}{% endif %}{% if n.storms %} · {{ t('Gewitter', 'thunderstorm') }}{% endif %}{% if n.best_sqm is not none %} · {{ n.best_sqm | num1 }} mag{% endif %} · {{ t('Mond', 'moon') }} {{ (n.moon * 100) | round | int }} %
+{%- endmacro %}
 {% block content %}
+{# Roadmap N13 (web/routes_gallery.py, devices/night_archive.py). #}
 <a class="back" href="/cameras/{{ device.id }}">← {{ device.name }}</a>
-<div class="page-head"><h1>{{ t('Galerie', 'Gallery') }}</h1><a class="button small secondary" href="/cameras/{{ device.id }}/renders">{{ t('Zeitraffer', 'Timelapses') }} &amp; {{ t('Keogramme', 'keograms') }}</a></div>
+<div class="page-head"><h1>{{ t('Nachtarchiv', 'Night archive') }}</h1><a class="button small secondary" href="/cameras/{{ device.id }}/renders">{{ t('Zeitraffer', 'Timelapses') }} &amp; {{ t('Keogramme', 'keograms') }}</a></div>
 {% if nights %}
-<ul class="card list nights">
-  {% for n in nights %}
-  <li>
-    <a href="/cameras/{{ device.id }}/nights/{{ n.night_id }}">
-      <strong>{{ n.night_id | night_title }}</strong>
-      <span class="muted">
-        {% if n.frames %}{{ n.frames }} {{ t('Bilder' if n.frames != 1 else 'Bild', 'images' if n.frames != 1 else 'image') }}{% endif %}
-        {% if n.first and n.last %} · {{ n.first | clock }}–{{ n.last | clock }}{% endif %}
-        {% if n.products %} · {{ n.products }} {{ t('Produkte' if n.products != 1 else 'Produkt', 'products' if n.products != 1 else 'product') }}{% endif %}
-        {% if n.events %} · {{ n.events }} {{ t('Ereignisse' if n.events != 1 else 'Ereignis', 'events' if n.events != 1 else 'event') }}{% endif %}
-        {% if n.sky %} · {{ t('Himmelsdaten', 'sky data') }}{% endif %}
-      </span>
-    </a>
-  </li>
+<section class="card stack">
+  <div class="actions" role="group" aria-label="{{ t('Filter', 'Filters') }}">
+    {% for key, name in filters.items() %}<a class="button small{{ '' if key in chosen else ' secondary' }}" href="{{ link(f=chosen | reject('equalto', key) | list if key in chosen else chosen + [key]) }}"{{ ' aria-current="true"' if key in chosen }}>{{ name }}</a>{% endfor %}
+  </div>
+  <form method="get" class="night-controls">
+    {% for key in chosen %}<input type="hidden" name="f" value="{{ key }}">{% endfor %}
+    <label>{{ t('Jahr', 'Year') }}<select name="jahr" data-autosubmit>{% for y in years %}<option value="{{ y }}"{{ ' selected' if y == year }}>{{ y }}</option>{% endfor %}{% if years | length > 1 %}<option value="alle"{{ ' selected' if year == 'alle' }}>{{ t('Alle Jahre', 'All years') }}</option>{% endif %}</select></label>
+    <label>{{ t('Klar mindestens', 'Clear at least') }}<select name="klar" data-autosubmit>{% for h in (0, 2, 4, 6, 8) %}<option value="{{ h }}"{{ ' selected' if h == clear }}>{% if h %}{{ h }} {{ t('Stunden', 'hours') }}{% else %}{{ t('egal', 'any') }}{% endif %}</option>{% endfor %}</select></label>
+    <label>{{ t('Sortieren', 'Sort') }}<select name="sort" data-autosubmit>{% for key, name in sorts.items() %}<option value="{{ key }}"{{ ' selected' if key == sort }}>{{ name }}</option>{% endfor %}</select></label>
+    <noscript><button type="submit" class="secondary small">{{ t('Zeigen', 'Show') }}</button></noscript>
+    {% if chosen or clear %}<a class="button small secondary" href="?jahr={{ year }}">{{ t('Zurücksetzen', 'Reset') }}</a>{% endif %}
+  </form>
+  {% for y, months in calendar %}
+  {% if calendar | length > 1 %}<h2>{{ y }}</h2>{% endif %}
+  <div class="night-year{{ ' marked' if marked is not none }}">
+    {% for month, days in months %}
+    <span class="muted">{{ month_names[month - 1] }}</span>
+    {% for n in days %}{% if n %}<a class="{{ n.level }}{{ ' hit' if marked is not none and n.night_id in marked }}{{ ' fav' if n.favorite }}" href="/cameras/{{ device.id }}/nights/{{ n.night_id }}" title="{{ n.night_id | night_day }} {{ facts(n) }}" aria-label="{{ n.night_id | night_day }} {{ facts(n) }}"></a>{% else %}<i></i>{% endif %}{% endfor %}{% for _ in range(31 - days | length) %}<i class="no"></i>{% endfor %}
+    {% endfor %}
+  </div>
   {% endfor %}
-</ul>
+  <p class="muted small night-key"><span class="cloudy">{{ t('bewölkt', 'cloudy') }}</span><span class="short">{{ t('kurz klar', 'clear for a while') }}</span><span class="clear">{{ t('ab 2 Std. klar', 'clear for 2 h') }}</span><span class="long">{{ t('ab 6 Std. klar', 'clear for 6 h') }}</span><span class="unknown">{{ t('keine Messwerte', 'no measurements') }}</span></p>
+</section>
+<section class="card stack">
+  <h2>{% if en %}{{ count }} of {{ nights | length }} {{ 'night' if nights | length == 1 else 'nights' }}{% else %}{{ count }} von {{ nights | length }} {{ 'Nacht' if nights | length == 1 else 'Nächten' }}{% endif %}</h2>
+  <ul class="list nights">
+    {% for n in found %}
+    <li class="night-row">
+      <a href="/cameras/{{ device.id }}/nights/{{ n.night_id }}">
+        <strong>{{ n.night_id | night_title }}{% if n.night_id[:4] != year %} {{ n.night_id[:4] }}{% endif %}</strong>
+        {% if n.keogram %}<img class="night-keogram" src="/cameras/{{ device.id }}/products/{{ n.night_id }}/keogram.jpg/file?variant=thumb" alt="" loading="lazy">{% elif not n.pictures %}<span class="night-gone muted small">{{ t('Bilder abgelaufen, die Messwerte bleiben', 'Pictures expired, the numbers stay') }}</span>{% endif %}
+        <span class="muted">{{ facts(n) }}{% if n.frames %} · {{ n.frames }} {{ t('Bilder' if n.frames != 1 else 'Bild', 'images' if n.frames != 1 else 'image') }}{% endif %}</span>
+        {% if n.note %}<span class="night-note">{{ n.note }}</span>{% endif %}
+      </a>
+      {% with night_id = n.night_id, starred = n.favorite, may_star = role != 'viewer', problem = none %}{% include "_night_star.html" %}{% endwith %}
+    </li>
+    {% else %}
+    <li class="muted">{{ t('Keine Nacht passt zu allen Filtern. Nimm einen weg.', 'No night passes all filters. Take one away.') }}</li>
+    {% endfor %}
+  </ul>
+  {% if more %}<p><a class="button secondary" href="{{ more }}">{{ t('Mehr zeigen', 'Show more') }}</a></p>{% endif %}
+</section>
 {% else %}
 <div class="card empty">
   <p class="muted">{{ t('Noch keine Bilder im Archiv. Der Hub sammelt etwa jede Minute ein Vorschaubild, solange die Kamera verbunden ist.', 'No images in the archive yet. The hub keeps a preview image about every minute while the camera is connected.') }}</p>

@@ -2,7 +2,7 @@
 {% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
 {% block title %}{{ t('Zeitraffer', 'Timelapses') }} & {{ t('Keogramme', 'keograms') }} · {{ device.name }}{% endblock %}
 {% block content %}
-<a class="back" href="/cameras/{{ device.id }}/gallery">← {{ t('Galerie', 'Gallery') }}</a>
+<a class="back" href="/cameras/{{ device.id }}/gallery">← {{ t('Nachtarchiv', 'Night archive') }}</a>
 <h1>{{ t('Zeitraffer', 'Timelapses') }} & {{ t('Keogramme', 'keograms') }}</h1>
 <p class="lead">{{ t('Aus den Vorschaubildern des Archivs (etwa eines pro Minute, 30 Tage lang), auf dem Hub erstellt. Fertige Dateien bleiben 7 Tage.', 'Made on the hub from the archive’s preview images (about one per minute, kept for 30 days). Finished files stay for 7 days.') }}</p>
 {% if role != 'viewer' %}

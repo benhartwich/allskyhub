@@ -246,12 +246,18 @@ async def test_gallery_pages_in_english(app: FastAPI, client: httpx.AsyncClient)
 
     _english(
         await page("/gallery"),
-        has=["Gallery", "Timelapses &amp; keograms", "1 image", "1 product", "events"],
-        lacks=["Galerie", "Produkt", "Ereignis", "Himmelsdaten"],
+        has=["Night archive", "Timelapses &amp; keograms", "1 image", "Newest first", "moon"],
+        lacks=["Nachtarchiv", "Neueste", "Messwerte", "Std.", "Mond", "bewölkt"],
     )
     _english(
         await page(f"/nights/{NIGHT}"),
-        has=["← Gallery", "Image at 22:15", "View the sky over these images"],
+        has=[
+            "← Night archive",
+            "Image at 22:15",
+            "View the sky over these images",
+            "Only you see this",
+            "Night as ZIP",
+        ],
         lacks=["Aufnahme", " Uhr", "Ereignisse", "Himmel über"],
     )
     _english(
@@ -336,7 +342,7 @@ async def test_gallery_pages_in_english(app: FastAPI, client: httpx.AsyncClient)
 
     # German stays as it was.
     german = (await client.get(f"{base}/gallery", params={"lang": "de"})).text
-    assert "<h1>Galerie</h1>" in german
+    assert "<h1>Nachtarchiv</h1>" in german
     assert "1 Bild" in german
     storm = (await client.get(f"{base}/storms/{STORM}")).text
     assert "Noch nicht geprüft." in storm

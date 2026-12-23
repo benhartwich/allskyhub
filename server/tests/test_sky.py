@@ -74,7 +74,7 @@ async def test_sky_samples_stored_charted_and_purged(
     assert data["sky"]["sqm"][-1] == 20.8
     assert data["sky"]["hfr"][-1] == 1.84
     assert data["hfr_usual"] is None  # no clear nights before this one yet
-    assert "Himmelsdaten" in (await client.get(f"/cameras/{dev.device_id}/gallery")).text
+    assert "Std. klar" in (await client.get(f"/cameras/{dev.device_id}/gallery")).text
 
     async with app.state.sessionmaker() as db:
         later = dt.datetime.now(dt.UTC) + dt.timedelta(days=31)

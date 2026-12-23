@@ -529,7 +529,7 @@ async def test_privacy_policy_in_english(client: httpx.AsyncClient) -> None:
         "<h2>Your rights</h2>",
         "Art. 6(1)(f) GDPR",
         "netcup GmbH",
-        "Open-Meteo",
+        "Deutscher Wetterdienst",
     ):
         assert english in page
     for german in (

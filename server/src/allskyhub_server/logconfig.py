@@ -14,6 +14,8 @@ import sys
 from datetime import UTC, datetime
 from typing import Any, cast
 
+import httpx
+
 REDACTED = "[REDACTED]"
 
 # Keys whose values are always secret, in any casing.
@@ -44,6 +46,8 @@ _PATTERNS = (
     ),
     re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
     re.compile(r"(\$argon2id?\$)[^\s'\"]+"),
+    # httpx's errors ("… for url 'https://host/path?lat=…'"): only the server stays.
+    re.compile(r"(for url 'https?://)(?:[^/'@]*@)?([^/?'\s]+)[^']*"),
 )
 
 _STD_ATTRS = frozenset(
@@ -54,7 +58,7 @@ _STD_ATTRS = frozenset(
 
 def redact(text: str) -> str:
     for pattern in _PATTERNS:
-        text = pattern.sub(lambda m: m.group(1) + REDACTED, text)
+        text = pattern.sub(lambda m: "".join(m.groups()) + REDACTED, text)
     return text
 
 
@@ -110,6 +114,22 @@ class ConsoleFormatter(logging.Formatter):
         return line
 
 
+class OutgoingFilter(logging.Filter):
+    """httpx logs every request with its full address: a place in the query, a webhook's
+    secret in the path. Only the server stays, enough to see what was asked and how it
+    answered (the privacy policy: places are not in the logs)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                f"{a.scheme}://{a.netloc.rpartition(b'@')[2].decode('ascii', 'replace')}"
+                if isinstance(a, httpx.URL)
+                else a
+                for a in record.args
+            )
+        return True
+
+
 def configure_logging(level: str = "INFO", fmt: str = "json") -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter() if fmt == "json" else ConsoleFormatter())
@@ -123,3 +143,6 @@ def configure_logging(level: str = "INFO", fmt: str = "json") -> None:
         lg.handlers[:] = []
         lg.propagate = True
     logging.getLogger("uvicorn.access").disabled = True
+    outgoing = logging.getLogger("httpx")
+    outgoing.filters[:] = [OutgoingFilter()]
+    logging.getLogger("httpcore").setLevel(logging.WARNING)  # its debug lines have headers

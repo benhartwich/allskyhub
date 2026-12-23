@@ -6,16 +6,27 @@ from __future__ import annotations
 import datetime as dt
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from allskyhub_server.api import app_network
 from allskyhub_server.devices import network, public, stations
 from allskyhub_server.devices.stations import SecretKey
 from allskyhub_server.models import Device, MeteorPair, NightStat, StationSource, User
+from allskyhub_server.web import routes_network
 from tests.helpers import PASSWORD, make_account
 
 NOW = dt.datetime.now(dt.UTC)
+
+
+@pytest.fixture(autouse=True)
+def _one_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pages see the same time as the data here: "tonight" changes at mean solar noon,
+    and a run may cross it (CI of #649, 2026-12-23, 11:15 UTC)."""
+    for module in (routes_network, app_network):
+        monkeypatch.setattr(module, "_now", lambda: NOW)
 
 
 async def _stations(

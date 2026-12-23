@@ -306,6 +306,28 @@ def test_website_only_nights_keep_products_not_frames(tmp_path: Path) -> None:
     assert s.keep_product_days >= oldest
 
 
+def test_import_without_frames_leaves_their_retention_alone(tmp_path: Path) -> None:
+    """#608: only website products taken over, so the camera's own frames are kept as long
+    as before, whatever Allsky's `daystokeep` says; the products get its days."""
+    home = make_allsky(tmp_path)
+    settings = json.loads((home / "config" / "settings.json").read_text())
+    (home / "config" / "settings.json").write_text(json.dumps(settings | {"daystokeep": 900}))
+    _website_products(home, "20251012")
+    data = tmp_path / "data"
+    data.mkdir()
+    path = tmp_path / "settings.json"
+    AgentSettings(timezone="Europe/Vienna", keep_days=30).save(path)
+    args = argparse.Namespace(source=home, data=data, settings=path, tz=None, profile=None,
+                              copy=False, nights="20251012", dry_run=False)  # fmt: skip
+    assert run_import(args) == 0
+    s = AgentSettings.load(path)
+    assert s.keep_days == 30
+    assert s.keep_product_days >= 900
+    args.nights = None  # now with frames
+    assert run_import(args) == 0
+    assert AgentSettings.load(path).keep_days >= 900
+
+
 def test_links_out_of_allsky_are_never_taken_over(tmp_path: Path) -> None:
     """Security review 2026-11-04: the import runs as root; a link in Allsky's folders, or a
     meteor "file" with ".." or an absolute path, must not bring another file over."""

@@ -387,14 +387,23 @@ def _finish_import(
             ).days + 1
 
         # Frames as long as the oldest night that has frames; a night with only products
-        # (from Allsky's website) counts for the products alone.
+        # (from Allsky's website) counts for the products alone. An import without a single
+        # frame leaves the frames' retention alone (#608).
         framed = [n for n in nights if (store.night_dir(n) / INDEX_NAME).is_file()]
-        keep = min(
-            3650, max(current.keep_days, days_to_keep or 0, age(framed[-1]) if framed else 0)
-        )
+        theirs = days_to_keep or 0
+        keep = current.keep_days
+        if framed and r.images + r.images_skipped > 0:
+            keep = min(3650, max(keep, theirs, age(framed[-1])))
         # Products at least as long as the other program kept them (or the frames).
         keep_products = min(
-            3650, max(current.keep_product_days, product_days_to_keep or 0, keep, age(nights[-1]))
+            3650,
+            max(
+                current.keep_product_days,
+                product_days_to_keep or 0,
+                theirs,
+                keep,
+                age(nights[-1]),
+            ),
         )
         changes: dict[str, object] = {}
         if keep > current.keep_days:

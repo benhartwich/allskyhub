@@ -203,9 +203,9 @@ class _TargetScreenState extends State<TargetScreen> {
             Text(
               tr(
                 '„Zu tief“: unter 20°. „Zu hell“: Sonne höher als −12°. '
-                    'Wolken: Vorhersage von Open-Meteo.',
+                    'Wolken: Vorhersage von DWD oder NOAA.',
                 '"Too low": below 20°. "Too bright": sun higher than −12°. '
-                    'Clouds: forecast from Open-Meteo.',
+                    'Clouds: forecast from DWD or NOAA.',
               ),
               style: theme.textTheme.bodySmall,
             ),

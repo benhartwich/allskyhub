@@ -4,7 +4,7 @@ sky of a public camera as a series (also for bortle, the astrophotography cockpi
 ``/sky`` and ``/calendar`` take a place the app sends rounded to 0.1° (about 10 km); the
 hub rounds again and keeps nothing of it. Forecast, moon, Kp and satellite passes come
 from the same caches as the cameras' "Heute Nacht" (devices/tonight.py), so a new place
-costs at most one Open-Meteo call an hour per 0.1° cell; a per-IP limit keeps a client
+costs at most one forecast call an hour per 0.1° cell; a per-IP limit keeps a client
 from walking the grid.
 """
 

@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from allskyhub_server.devices import refresh
 from allskyhub_server.devices.refresh import Refreshing
 
 
@@ -71,3 +72,25 @@ async def test_a_failure_keeps_the_old_value(fail: bool) -> None:
     await asyncio.sleep(0.02)
     assert await cache.get("x") == "x:a"
     assert service.calls == 2  # and not again before max_age_s
+
+
+async def test_keys_nobody_asks_for_are_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = _Service()
+    cache = Refreshing(service.fetch, max_age_s=60, max_keys=2)
+    for key in ("x", "y", "x", "z"):
+        await cache.get(key)
+    assert [cache.peek(k) for k in ("x", "y", "z")] == ["x:a", None, "z:a"]
+    monkeypatch.setattr(refresh, "UNUSED_S", 0.05)
+    await asyncio.sleep(0.06)
+    await cache.get("z")
+    assert [cache.peek(k) for k in ("x", "z")] == [None, "z:a"]
+
+
+async def test_a_key_dropped_during_its_fetch_leaves_nothing() -> None:
+    service = _Service()
+    service.delay = 0.1
+    cache = Refreshing(service.fetch, max_age_s=60, wait_s=0.01, max_keys=1)
+    await cache.get("x")
+    await cache.get("y")
+    await asyncio.sleep(0.2)
+    assert (cache.peek("x"), cache.peek("y")) == (None, "y:a")

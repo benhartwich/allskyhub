@@ -3,7 +3,6 @@ roadmap L28, L29)."""
 
 from __future__ import annotations
 
-import asyncio
 import datetime as dt
 import re
 from typing import Any
@@ -67,7 +66,7 @@ async def _requests(ws: ClientConnection, first: float = 15.0) -> list[tuple[str
     wait = first
     while True:
         try:
-            cmd = await asyncio.wait_for(next_command(ws), wait)
+            cmd = await next_command(ws, wait)
         except TimeoutError:
             return out
         wait = 0.5

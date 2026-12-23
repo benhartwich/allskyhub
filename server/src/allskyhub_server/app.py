@@ -272,6 +272,14 @@ def _install_error_handlers(app: FastAPI) -> None:
         return PlainTextResponse("Ungültige Eingabe.", status_code=422)
 
 
+async def healthz(request: Request) -> dict[str, str]:
+    """Outside create_app: FastAPI caches endpoints for the whole process, and one that
+    closed over its app kept every app of a test run in memory (5.5 GB, 2026-12-23)."""
+    async with request.app.state.engine.connect() as conn:
+        await conn.execute(text("SELECT 1"))
+    return {"status": "ok", "version": version()}
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
@@ -527,10 +535,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sky_view.router)
     app.include_router(routes_admin.reload_router)  # last: it catches GET /admin/*
 
-    @app.get("/healthz", include_in_schema=False)
-    async def healthz() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
-        async with app.state.engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        return {"status": "ok", "version": version()}
+    app.get("/healthz", include_in_schema=False)(healthz)
 
     return app

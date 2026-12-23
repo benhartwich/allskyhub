@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/hub_client.dart';
 import '../l10n.dart';
 import '../platform/push.dart';
+import 'notify_rules_screen.dart';
 
 /// Roadmap #10: change the password, delete the account.
 class AccountScreen extends StatefulWidget {
@@ -357,6 +358,23 @@ class _AccountScreenState extends State<AccountScreen> {
                   value: settings.notify[key]!,
                   onChanged: _busy ? null : (on) => _setNotify(key, on),
                 ),
+            ListTile(
+              key: const Key('own-rules'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('Eigene Regeln', 'Rules of your own')),
+              subtitle: Text(
+                tr(
+                  'z. B. zwei klare Stunden ohne hellen Mond, M42 über 30°',
+                  'e.g. two clear hours without a bright moon, M42 above 30°',
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => NotifyRulesScreen(client: widget.client),
+                ),
+              ),
+            ),
             const SizedBox(height: 24),
           ],
           Text(

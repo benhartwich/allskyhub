@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import datetime as dt
-import uuid
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -13,11 +10,9 @@ from fastapi.responses import RedirectResponse, Response
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from allskyhub_server.auth import ratelimit
-from allskyhub_server.devices import image_url, queries, tonight
 from allskyhub_server.i18n import english, tr
-from allskyhub_server.models import Device, NotifyRule, PushToken, SkySample, User
-from allskyhub_server.push import rules, webhook
+from allskyhub_server.models import NotifyRule, PushToken, User
+from allskyhub_server.push import rule_store, rules, webhook
 from allskyhub_server.push.notify import Notifier
 from allskyhub_server.web.deps import CurrentSession, DbSession, csrf_protect
 from allskyhub_server.web.render import render
@@ -93,23 +88,11 @@ async def rule_form(
 Filled = Annotated[RuleForm, Depends(rule_form)]
 
 
-def _empty(spec: rules.Spec) -> bool:
-    return not (spec.clear or spec.no_moon or spec.object or spec.sqm is not None)
-
-
-def _no_condition() -> str:
-    return tr("Wähle mindestens eine Bedingung.", "Choose at least one condition.")
-
-
 async def _own(db: DbSession, user: User, rule_id: str) -> NotifyRule:
     try:
-        key = uuid.UUID(rule_id)
-    except ValueError:
+        return await rule_store.own(db, user, rule_id)
+    except rule_store.NotFoundError:
         raise HTTPException(404) from None
-    rule = await db.get(NotifyRule, key)
-    if rule is None or rule.user_id != user.id:
-        raise HTTPException(404)
-    return rule
 
 
 async def _page(
@@ -121,12 +104,10 @@ async def _page(
     **context: object,
 ) -> Response:
     user = session.user
-    cameras = [d for d, _ in await queries.visible(db, user.id) if d.kind == "camera"]
+    cameras = await rule_store.cameras(db, user)
     names = {d.id: d.name for d in cameras}
     saved: list[dict[str, Any]] = []
-    for rule in await db.scalars(
-        select(NotifyRule).where(NotifyRule.user_id == user.id).order_by(NotifyRule.created_at)
-    ):
+    for rule in await rule_store.of(db, user):
         spec = rules.Spec.model_validate(rule.spec)
         saved.append(
             {
@@ -189,46 +170,16 @@ async def page(
 
 @router.post("")
 async def save(request: Request, db: DbSession, session: CurrentSession, form: Filled) -> Response:
-    user = session.user
-
-    async def again(error: str) -> Response:
-        return await _page(request, db, session, form, 400, error=error)
-
-    if _empty(form.spec):
-        return await again(_no_condition())
-    if not form.name or len(form.name) > 60:
-        return await again(tr("Gib der Regel einen Namen.", "Give the rule a name."))
-    if not (form.by_push or form.by_mail or form.webhook):
-        return await again(tr("Wähle, wie du es erfahren willst.", "Choose how to be told."))
-    if form.webhook:
-        try:
-            form.webhook = webhook.check(form.webhook)
-        except image_url.FetchError as exc:
-            return await again(webhook.problem_text(exc.code))
-    found = await queries.visible_one(db, user.id, form.device)
-    if found is None or found[0].kind != "camera":
-        raise HTTPException(404)
-    if form.id:
-        rule = await _own(db, user, form.id)
-    else:
-        # The account's row is locked while counting: two tabs cannot pass the limit together.
-        await db.execute(select(User.id).where(User.id == user.id).with_for_update())
-        count = await db.scalar(
-            select(func.count()).select_from(NotifyRule).where(NotifyRule.user_id == user.id)
-        )
-        if (count or 0) >= rules.MAX_RULES:
-            return await again(
-                tr(f"Mehr als {rules.MAX_RULES} Regeln gehen nicht.",
-                   f"More than {rules.MAX_RULES} rules are not possible.")
-            )  # fmt: skip
-        rule = NotifyRule(user_id=user.id)
-        db.add(rule)
-    rule.device_id, rule.name, rule.spec = form.device, form.name, form.spec.model_dump()
-    rule.by_push, rule.by_mail = form.by_push, form.by_mail
-    rule.webhook, rule.webhook_format = form.webhook or None, form.webhook_format
-    rule.webhook_problem = None
-    rule.last_night = None  # a changed rule may speak again tonight
-    await db.commit()
+    draft = rule_store.Draft(
+        form.spec, form.name, form.device, form.by_push, form.by_mail, form.webhook,
+        form.webhook_format,
+    )  # fmt: skip
+    try:
+        await rule_store.save(db, session.user, draft, form.id)
+    except rule_store.RuleError as exc:
+        return await _page(request, db, session, form, 400, error=str(exc))
+    except rule_store.NotFoundError:
+        raise HTTPException(404) from None
     return RedirectResponse("/account/regeln?ok=gespeichert", status_code=303)
 
 
@@ -237,48 +188,22 @@ async def preview(
     request: Request, db: DbSession, session: CurrentSession, form: Filled
 ) -> Response:
     """The rule in words and the past nights it would have fitted (htmx)."""
-    if _empty(form.spec):
-        return render(request, "_rule_preview.html", {"problem": _no_condition()}, session=session)
-    found = await queries.visible_one(db, session.user.id, form.device)
-    try:
-        await ratelimit.hit(
-            request.app.state.engine,
-            f"rule-preview:{session.user.id}",
-            ratelimit.RULE_PREVIEW_PER_USER,
-        )
-    except ratelimit.RateLimitedError:
-        found = None  # the sentence alone
-    nights = await _history(db, found[0], form.spec) if found else []
+    if rule_store.is_empty(form.spec):
+        problem = rule_store.no_condition()
+        return render(request, "_rule_preview.html", {"problem": problem}, session=session)
+    nights = await rule_store.past_nights(
+        db, request.app.state.engine, session.user, form.device, form.spec
+    )
     return render(
         request,
         "_rule_preview.html",
         {
             "sentence": rules.sentence(form.spec, english()),
-            "nights": nights if any(n.state != "unknown" for n in nights) else [],
+            "nights": nights,
             "fitted": sum(n.state == "fits" for n in nights),
             "states": _states(),
         },
         session=session,
-    )
-
-
-async def _history(db: DbSession, device: Device, spec: rules.Spec) -> list[rules.PastNight]:
-    settings: dict[str, Any] = (device.last_status or {}).get("settings") or {}
-    lat, lon = settings.get("latitude"), settings.get("longitude")
-    if not isinstance(lat, int | float) or not isinstance(lon, int | float):
-        return []
-    zone = tonight.zone_for(settings.get("timezone"))
-    today = dt.datetime.now(zone).date()
-    first = f"{today - dt.timedelta(days=rules.NIGHTS):%Y%m%d}"
-    samples: dict[str, list[rules.Sample]] = {}
-    for night_id, at, clouds, sqm in await db.execute(
-        select(SkySample.night_id, SkySample.at, SkySample.cloud_cover, SkySample.sqm_mag)
-        .where(SkySample.device_id == device.id, SkySample.night_id >= first)
-        .order_by(SkySample.at)
-    ):
-        samples.setdefault(night_id, []).append(rules.Sample(at, clouds, sqm))
-    return await asyncio.to_thread(
-        rules.history, spec, samples, today, float(lat), float(lon), zone
     )
 
 
@@ -301,13 +226,9 @@ async def delete(db: DbSession, session: CurrentSession, rule_id: str) -> Respon
 async def test(request: Request, db: DbSession, session: CurrentSession, rule_id: str) -> Response:
     rule = await _own(db, session.user, rule_id)
     try:
-        await ratelimit.hit(
-            request.app.state.engine, f"rule-test:{session.user.id}", ratelimit.RULE_TEST_PER_USER
-        )
-    except ratelimit.RateLimitedError:
-        raise HTTPException(
-            429, tr("Zu viele Tests. Bitte kurz warten.", "Too many tests. Please wait a moment.")
-        ) from None
+        await rule_store.limit_test(request.app.state.engine, session.user)
+    except rule_store.RuleError as exc:
+        raise HTTPException(429, str(exc)) from None
     notifier: Notifier = request.app.state.notifier
     problem = await notifier.test_rule(db, rule, session.user)
     if problem:

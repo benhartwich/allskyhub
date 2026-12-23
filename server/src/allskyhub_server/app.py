@@ -30,6 +30,7 @@ from allskyhub_server.api import (
     app_overview,
     app_public,
     app_reports,
+    app_rules,
     app_sightings,
     app_sky,
     app_stations,
@@ -512,6 +513,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(app_public.router)
     app.include_router(app_sky.router)
     app.include_router(app_reports.router)
+    app.include_router(app_rules.router)
     app.include_router(app_sightings.router)
     app.include_router(app_stations.router)
     app.include_router(app_late.router)  # SPEC §10.8

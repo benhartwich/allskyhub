@@ -17,11 +17,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, and_, not_, or_, select
+from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_protocol import Observatory, PublicProfile, PublicSections, PublicState
-from allskyhub_server.devices import events, night_archive
+from allskyhub_server.devices import events
+from allskyhub_server.devices.retention import Since
 from allskyhub_server.i18n import english, tr
 from allskyhub_server.models import Device, EventRecord, Frame, Product, StationSource
 
@@ -239,13 +240,16 @@ async def loop_frames(db: AsyncSession, device: Device, now: dt.datetime) -> lis
     return list(reversed(list(rows)))
 
 
-async def frame(db: AsyncSession, device: Device, night_id: str, name: str) -> Frame | None:
+async def frame(
+    db: AsyncSession, device: Device, night_id: str, name: str, since: Since
+) -> Frame | None:
     return await db.scalar(
         select(Frame).where(
             Frame.device_id == device.id,
             Frame.night_id == night_id,
             Frame.name == name,
             Frame.has_thumb.is_(True),
+            Frame.created_at >= since.pictures,
         )
     )
 
@@ -274,7 +278,9 @@ async def event(
     return None
 
 
-async def night_products(db: AsyncSession, device: Device, night_id: str) -> list[Product]:
+async def night_products(
+    db: AsyncSession, device: Device, night_id: str, since: Since
+) -> list[Product]:
     rows = await db.scalars(
         select(Product)
         .where(
@@ -282,6 +288,7 @@ async def night_products(db: AsyncSession, device: Device, night_id: str) -> lis
             Product.night_id == night_id,
             Product.name.in_(PUBLIC_PRODUCTS),
             Product.has_thumb.is_(True),
+            Product.created_at >= since.pictures,
         )
         .order_by(Product.name)
     )
@@ -326,7 +333,9 @@ async def by_slug(db: AsyncSession, slug: str) -> Device | None:
     return await db.scalar(select(Device).where(Device.public_slug == slug, shown()))
 
 
-async def newest_products(db: AsyncSession, device: Device) -> tuple[str | None, list[Product]]:
+async def newest_products(
+    db: AsyncSession, device: Device, since: Since
+) -> tuple[str | None, list[Product]]:
     """The newest night with a public product the hub holds, and those products."""
     night_id = await db.scalar(
         select(Product.night_id)
@@ -334,24 +343,14 @@ async def newest_products(db: AsyncSession, device: Device) -> tuple[str | None,
             Product.device_id == device.id,
             Product.name.in_(PUBLIC_PRODUCTS),
             Product.has_thumb.is_(True),
-            not_(night_archive.outlived(Product.night_id, device.id)),
+            Product.created_at >= since.pictures,
         )
         .order_by(Product.night_id.desc())
         .limit(1)
     )
     if night_id is None:
         return None, []
-    rows = await db.scalars(
-        select(Product)
-        .where(
-            Product.device_id == device.id,
-            Product.night_id == night_id,
-            Product.name.in_(PUBLIC_PRODUCTS),
-            Product.has_thumb.is_(True),
-        )
-        .order_by(Product.name)
-    )
-    return night_id, list(rows)
+    return night_id, await night_products(db, device, night_id, since)
 
 
 def shows_videos(device: Device) -> bool:
@@ -359,7 +358,9 @@ def shows_videos(device: Device) -> bool:
     return device.public_slug is not None and profile(device).sections.archive
 
 
-async def night_video(db: AsyncSession, device: Device, night_id: str) -> Product | None:
+async def night_video(
+    db: AsyncSession, device: Device, night_id: str, since: Since
+) -> Product | None:
     """The night's timelapse, if the hub holds the full file (it is never fetched for an
     anonymous visitor; see ``PUBLIC_VIDEO_DAYS``)."""
     if not shows_videos(device):
@@ -370,6 +371,7 @@ async def night_video(db: AsyncSession, device: Device, night_id: str) -> Produc
             Product.night_id == night_id,
             Product.kind == "timelapse",
             Product.has_full.is_(True),
+            Product.full_at >= since.videos,
         )
     )
 

@@ -26,12 +26,12 @@ from typing import Literal
 from sqlalchemy import ColumnElement, and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import InstrumentedAttribute
 
 from allskyhub_protocol import EventVariant, FrameVariant
 from allskyhub_server.devices import archive, events, night_summary
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.images import ImageStore
+from allskyhub_server.devices.retention import Since
 from allskyhub_server.i18n import tr
 from allskyhub_server.models import (
     Device,
@@ -55,8 +55,6 @@ NOTE_LENGTH = 500
 FETCH_FOR = dt.timedelta(days=14)
 FETCH_EVERY_S = 900.0
 FETCH_PAUSE = dt.timedelta(minutes=10)
-# A star keeps a night for its people; on the public page it ends with the usual time.
-PUBLIC_FOR = dt.timedelta(days=30)
 MOON_DARK = 0.3  # lit share, as for "good" hours (devices/tonight.py)
 CLEAR_NIGHT_H = 2.0
 MANY_METEORS = 10
@@ -430,26 +428,24 @@ def kept_frame() -> ColumnElement[bool]:
     )
 
 
-def outlived(night_id: InstrumentedAttribute[str], device_id: str) -> ColumnElement[bool]:
-    """Only its star still keeps this night: nothing for the public page."""
-    today = dt.datetime.now(dt.UTC).date()
-    return and_(
-        night_id < f"{today - PUBLIC_FOR:%Y%m%d}",
-        night_id.in_(select(NightFavorite.night_id).where(NightFavorite.device_id == device_id)),
-    )
-
-
-async def public_nights(db: AsyncSession, device_id: str, count: int) -> list[archive.NightSummary]:
-    """The newest nights with pictures, for the public page and the app's."""
-    old = set(
-        await db.scalars(
-            select(NightFavorite.night_id).where(outlived(NightFavorite.night_id, device_id))
+async def public_nights(
+    db: AsyncSession, device_id: str, since: Since, count: int
+) -> list[archive.NightSummary]:
+    """The newest nights with pictures, for the public page and the app's; none that only
+    a star still keeps."""
+    current: set[str] = set()
+    for model in (Frame, Product):
+        current |= set(
+            await db.scalars(
+                select(model.night_id)
+                .where(model.device_id == device_id, model.created_at >= since.pictures)
+                .distinct()
+            )
         )
-    )
     found = [
         n
         for n in await archive.nights(db, device_id)
-        if (n.frames or n.products) and n.night_id not in old
+        if (n.frames or n.products) and n.night_id in current
     ]
     return found[:count]
 

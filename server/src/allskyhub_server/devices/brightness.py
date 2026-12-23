@@ -477,10 +477,15 @@ def _pick(
 
 
 async def photo(
-    db: AsyncSession, device_id: str, status: dict[str, Any] | None, b: Chart
+    db: AsyncSession,
+    device_id: str,
+    status: dict[str, Any] | None,
+    b: Chart,
+    since: dt.datetime | None = None,
 ) -> Photo | None:
     """The chart's night as a photo with colour regions; None without a lens or a dark
-    frame of that night (thumbnails expire like the samples)."""
+    frame of that night (thumbnails expire like the samples). ``since``: only a frame that
+    arrived after it, for the public page (devices/retention.py)."""
     found = orientation(status)
     if found is None or found.lens is None:
         return None
@@ -494,6 +499,7 @@ async def photo(
                 Frame.has_thumb.is_(True),
                 Frame.mode == "night",
                 Frame.sun_elevation <= DARK_SUN,
+                *([Frame.created_at >= since] if since is not None else []),
             )
             .order_by(Frame.captured_at)
         )

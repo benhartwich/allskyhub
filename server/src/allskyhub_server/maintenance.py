@@ -26,6 +26,7 @@ from allskyhub_server.devices import (
     stats,
 )
 from allskyhub_server.devices.images import ImageStore
+from allskyhub_server.devices.retention import PLUS_GRACE
 from allskyhub_server.models import (
     AircraftPass,
     AppToken,
@@ -54,9 +55,6 @@ INTERVAL = dt.timedelta(hours=6)
 # Privacy policy: invitations that were not accepted are gone 30 days after they expire.
 INVITATION_KEEP = dt.timedelta(days=30)
 RATE_LIMIT_KEEP = dt.timedelta(days=2)
-# Roadmap N7: after Plus ends the longer archive stays this long, so a late renewal or a
-# changed card does not cost the pictures.
-PLUS_GRACE = dt.timedelta(days=30)
 
 
 def _expired(

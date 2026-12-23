@@ -20,6 +20,7 @@ from allskyhub_server.devices import (
     network,
     night_archive,
     public,
+    retention,
     series,
     sky_chart,
     space_weather,
@@ -34,6 +35,7 @@ from allskyhub_server.devices.space_weather import KpCache, OvationCache
 from allskyhub_server.devices.tonight import ForecastCache
 from allskyhub_server.i18n import english, german, tr
 from allskyhub_server.models import Device
+from allskyhub_server.settings import Settings
 from allskyhub_server.web.deps import DbSession, OptionalSession, SettingsDep, client_ip
 from allskyhub_server.web.render import render
 from allskyhub_server.web.templating import templates
@@ -108,10 +110,17 @@ async def _sky_device(db: DbSession, slug: str) -> Device:
     return device
 
 
+def _since(request: Request, device: Device) -> retention.Since:
+    """A star keeps a night for the camera's people, not for the public any longer."""
+    settings: Settings = request.app.state.settings
+    return retention.since(device, settings, dt.datetime.now(dt.UTC))
+
+
 async def _brightness(
     db: AsyncSession,
     device: Device,
     sections: Any,
+    since: retention.Since,
     *,
     latest: dt.date | None = None,
     night_id: str | None = None,
@@ -126,7 +135,7 @@ async def _brightness(
         )
     shared = sections.loop or sections.archive
     found = (
-        await brightness.photo(db, device.id, device.last_status, chart)
+        await brightness.photo(db, device.id, device.last_status, chart, since.pictures)
         if chart and shared
         else None
     )
@@ -174,9 +183,10 @@ async def sky_page(
     device = await _device(db, slug)
     sections = public.profile(device).sections
     now = dt.datetime.now(dt.UTC)
-    night_id, products = await public.newest_products(db, device)
+    since = _since(request, device)
+    night_id, products = await public.newest_products(db, device, since)
     events = await public.recent_events(db, device, limit=12) if sections.events else []
-    nights = await night_archive.public_nights(db, device.id, 14)
+    nights = await night_archive.public_nights(db, device.id, since, 14)
     sky_night = nights[0].night_id if nights else None
     charts = (
         sky_chart.charts(await archive.night_sky(db, device.id, sky_night))
@@ -204,10 +214,14 @@ async def sky_page(
             "station": await _station(db, device),
             "part": await network.part(db, device) if device.network else None,
             "comparison": await network.comparison(db, device, now) if sections.sky else None,
-            **(await _brightness(db, device, sections, latest=now.date()) if sections.sky else {}),
+            **(
+                await _brightness(db, device, sections, since, latest=now.date())
+                if sections.sky
+                else {}
+            ),
             "night_id": night_id,
             "products": products if sections.archive else [],
-            "video": await public.night_video(db, device, night_id) if night_id else None,
+            "video": await public.night_video(db, device, night_id, since) if night_id else None,
             "loop_frames": await public.loop_frames(db, device, now) if sections.loop else [],
             "events": events,
             "nights": nights if sections.archive else [],
@@ -256,6 +270,7 @@ async def sky_night(
     sections = public.profile(device).sections
     if not sections.archive:
         raise HTTPException(404)
+    since = _since(request, device)
     events = await public.recent_events(db, device, night_id=night_id, limit=500)
     return render(
         request,
@@ -263,9 +278,13 @@ async def sky_night(
         {
             **_base(device, slug),
             "night_id": night_id,
-            "products": await public.night_products(db, device, night_id),
-            "video": await public.night_video(db, device, night_id),
-            "frames": await archive.night_frames(db, device.id, night_id),
+            "products": await public.night_products(db, device, night_id, since),
+            "video": await public.night_video(db, device, night_id, since),
+            "frames": [
+                f
+                for f in await archive.night_frames(db, device.id, night_id)
+                if f.created_at >= since.pictures
+            ],
             "events": events if sections.events else [],
             "meteors": meteor_summary(events) if sections.events else None,
             "sky_charts": (
@@ -273,7 +292,11 @@ async def sky_night(
                 if sections.sky
                 else []
             ),
-            **(await _brightness(db, device, sections, night_id=night_id) if sections.sky else {}),
+            **(
+                await _brightness(db, device, sections, since, night_id=night_id)
+                if sections.sky
+                else {}
+            ),
         },
         session=session,
     )
@@ -288,6 +311,9 @@ async def sky_product(
         raise HTTPException(404)
     if name not in public.PUBLIC_PRODUCTS or not night_id.isdigit() or len(night_id) != 8:
         raise HTTPException(404)
+    shown = await public.night_products(db, device, night_id, _since(request, device))
+    if all(p.name != name for p in shown):
+        raise HTTPException(404)
     store: ImageStore = request.app.state.images
     variant = FrameVariant.FULL if full else FrameVariant.THUMB
     return _jpeg(store.product_path(device.id, night_id, name, variant), PUBLIC_CACHE)
@@ -298,7 +324,7 @@ async def sky_video(request: Request, db: DbSession, slug: str, night_id: NightI
     """The night's timelapse (with range requests, so players can seek), only when the
     page shows its archive and the hub holds the file; never fetched for a visitor."""
     device = await _device(db, slug)
-    video = await public.night_video(db, device, night_id)
+    video = await public.night_video(db, device, night_id, _since(request, device))
     store: ImageStore = request.app.state.images
     path = store.product_path(device.id, night_id, video.name, FrameVariant.FULL) if video else None
     if path is None or not path.is_file():
@@ -315,7 +341,7 @@ async def sky_frame(
     sections = public.profile(device).sections
     if (
         not (sections.loop or sections.archive)
-        or await public.frame(db, device, night_id, name) is None
+        or await public.frame(db, device, night_id, name, _since(request, device)) is None
     ):
         raise HTTPException(404)
     store: ImageStore = request.app.state.images

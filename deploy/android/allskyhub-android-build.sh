@@ -231,7 +231,7 @@ main() {
     move_test_key /var/lib/allskyhub-server/android-keys "$KEYS"
     test_key "$KEYS" "$IMAGE"
 
-    docker run --rm --name allskyhub-android-build --cpus 6 --memory 8g \
+    sdk_retry docker run --rm --name allskyhub-android-build --cpus 6 --memory 8g \
         -v "$SRC:/work" --tmpfs /work/.git \
         -v "allskyhub-android-pub-cache-$app:/root/.pub-cache" \
         -v "allskyhub-android-gradle-$app:/root/.gradle" \
@@ -400,6 +400,26 @@ variant_key() {
     echo "Test key made: $KEYS/$app-test.p12"
 }
 
+# A build container, up to three times while its Android SDK packages (NDK, CMake) come
+# broken from Google: the image has none, so each run loads them anew, and one cut
+# download ended a release (2026-12-23). Any other failure counts at once.
+sdk_retry() {  # sdk_retry <command> [argument …]
+    local out try result
+    out=$(mktemp)
+    for try in 1 2 3; do
+        result=0
+        "$@" 2>&1 | tee "$out" || result=$?
+        if ((result == 0 || try == 3)) ||
+            ! grep -q 'An error occurred while preparing SDK package' "$out"; then
+            break
+        fi
+        echo "Ein Android-SDK-Paket kam kaputt an; neuer Versuch ($((try + 1)) von 3) …"
+        sleep "${ALLSKYHUB_SDK_RETRY_WAIT:-30}"
+    done
+    rm -f -- "$out"
+    return "$result"
+}
+
 # Gradle with the key in KEY_TMP: an App Bundle for the store, or the test APK.
 signed_build() {
     # React Native's build needs more than Flutter's: a fresh one was killed at 8 and 12 GB
@@ -408,7 +428,7 @@ signed_build() {
     # two phone ABIs: 12–17 minutes in trials here.
     local limits=(--cpus 6 --memory 8g)
     [[ $KIND == expo ]] && limits=(--cpus 4 --cpuset-cpus 0-3 --memory 16g)
-    local run=(docker run --rm --name allskyhub-android-release "${limits[@]}"
+    local run=(sdk_retry docker run --rm --name allskyhub-android-release "${limits[@]}"
         -v "$SRC:/work" --tmpfs /work/.git
         # Caches per app: one app's build must not plant code in another's (its upload key).
         -v "allskyhub-android-gradle-$app:/root/.gradle"

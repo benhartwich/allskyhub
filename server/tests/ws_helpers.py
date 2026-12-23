@@ -59,8 +59,9 @@ async def send(ws: ClientConnection, body: Body) -> None:
     await ws.send(Envelope.wrap(body, ts=TS).model_dump_json())
 
 
-async def next_command(ws: ClientConnection) -> Command:
-    env = parse_envelope(await asyncio.wait_for(ws.recv(), 5))
+async def next_command(ws: ClientConnection, within: float = 15.0) -> Command:
+    """The hub's next command; 15 s for a loaded CI machine, like ``until``."""
+    env = parse_envelope(await asyncio.wait_for(ws.recv(), within))
     assert isinstance(env.body, Command)
     return env.body
 

@@ -566,6 +566,8 @@ def android_steps(
     made = Step("Gebaut", "done", f"Build {number} (Version {built})", at, aab or None,
                 "App Bundle ↓")  # fmt: skip
     release = _production(play, str(number)) if latest and built == version else None
+    if job.build_failed:  # a later build than the one Google has (2026-12-23)
+        release = None
     if release is not None:  # also when submitted by hand in the Play Console
         status = release.get("status")
         earlier = (made, Step("Interner Test", "done"), Step("Eingereicht", "done"))

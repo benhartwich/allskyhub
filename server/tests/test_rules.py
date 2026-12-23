@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
+import logging
 import uuid
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,9 +18,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_server.devices.tonight import ForecastCache, Hour
+from allskyhub_server.logconfig import OutgoingFilter
 from allskyhub_server.mail.send import MemoryMailer
 from allskyhub_server.models import Device, NotifyRule, SkySample, User
-from allskyhub_server.push import rules
+from allskyhub_server.push import rules, webhook
 from allskyhub_server.push.fcm import Message
 from allskyhub_server.push.notify import Notifier
 from allskyhub_server.push.rules import Sample, Spec
@@ -147,6 +150,10 @@ async def _public(host: str, port: int) -> list[str]:
         ("https://ntfy.example:8443/x", "bad_url"),
         ("https://ntfy.example:80/x", "bad_url"),
         ("ftp://ntfy.example/x", "bad_url"),
+        ("https://a..example/x", "bad_url"),
+        (f"https://{'a' * 64}.example/x", "bad_url"),
+        ("https://-a.example/x", "bad_url"),
+        ("https://ntfy.example/a\x01b", "bad_url"),
         ("https://inside.example/x", "not_public"),
         ("https://mixed.example/x", "not_public"),
         ("https://127.0.0.1/x", "not_public"),
@@ -192,6 +199,65 @@ async def test_webhook_formats_and_answers() -> None:
     status = 302
     assert await hooks.send(url, "json", message, "") == "refused"  # not followed
     assert len(asked) == 3
+
+
+async def test_webhook_to_a_name_with_umlauts() -> None:
+    asked: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(200)
+
+    hooks = Webhooks(resolve=_public, transport=httpx.MockTransport(answer))
+    assert await hooks.send("https://müller.example/ä", "text", Message("t", "b", {}), "") is None
+    assert asked[0].headers["host"] == "xn--mller-kva.example"
+    assert asked[0].extensions["sni_hostname"] == "xn--mller-kva.example"
+
+
+async def test_webhook_that_never_finishes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A server may answer each step in time and still never end; so may a name lookup."""
+    monkeypatch.setattr(webhook, "TOTAL_S", 0.05)
+
+    async def slow_answer(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200)
+
+    async def slow_lookup(host: str, port: int) -> list[str]:
+        await asyncio.sleep(5)
+        return ["93.184.216.34"]
+
+    message = Message("t", "b", {})
+    hooks = Webhooks(resolve=_public, transport=httpx.MockTransport(slow_answer))
+    assert await hooks.send("https://ntfy.example/x", "json", message, "") == "timeout"
+    assert await Webhooks(resolve=slow_lookup).send(
+        "https://ntfy.example/", "json", message, ""
+    ) == ("timeout")
+
+
+async def test_webhook_never_raises() -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("surprise")
+
+    hooks = Webhooks(resolve=_public, transport=httpx.MockTransport(broken))
+    assert await hooks.send("https://ntfy.example/x", "json", Message("t", "b", {}), "") == (
+        "unreachable"
+    )
+
+
+async def test_webhook_secrets_stay_out_of_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    outgoing = logging.getLogger("httpx")
+    outgoing.addFilter(kept := OutgoingFilter())
+    try:
+        hooks = Webhooks(
+            resolve=_public, transport=httpx.MockTransport(lambda _: httpx.Response(200))
+        )
+        url = "https://ntfy.example/SECRET?auth=SECRET"
+        assert await hooks.send(url, "json", Message("t", "b", {}), "") is None
+    finally:
+        outgoing.removeFilter(kept)
+    assert "HTTP Request: POST" in caplog.text
+    assert "SECRET" not in caplog.text
 
 
 # --- sending ------------------------------------------------------------------------------

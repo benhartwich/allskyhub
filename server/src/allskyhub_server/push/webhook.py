@@ -10,6 +10,7 @@ status counts; the user learns just "arrived" or a kind of problem, never its te
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Literal
@@ -23,7 +24,8 @@ from allskyhub_server.push.fcm import Message
 
 log = logging.getLogger(__name__)
 
-TIMEOUT_S = 8.0
+TIMEOUT_S = 8.0  # for each step
+TOTAL_S = 15.0  # for everything: a server that trickles its answer never misses a step
 MAX_LENGTH = 500
 USER_AGENT = "allskyhub (+https://allskyhub.org)"
 Format = Literal["json", "text"]
@@ -50,6 +52,11 @@ def check(url: str) -> str:
     parts = image_url.check_url(url)
     if len(url) > MAX_LENGTH or parts.scheme != "https" or parts.port not in (None, 443):
         raise image_url.FetchError("bad_url")
+    image_url.ascii_host(parts.hostname or "")
+    try:
+        httpx.URL(url)  # control characters and the like
+    except (httpx.InvalidURL, UnicodeError):
+        raise image_url.FetchError("bad_url") from None
     return url
 
 
@@ -65,10 +72,23 @@ class Webhooks:
         self._transport = transport
 
     async def send(self, url: str, form: str, message: Message, link: str) -> str | None:
-        """None when it arrived, else the problem's code."""
+        """None when it arrived, else the problem's code. Never raises, and never takes
+        longer than ``TOTAL_S``, name lookup included."""
+        try:
+            async with asyncio.timeout(TOTAL_S):
+                return await self._send(url, form, message, link)
+        except TimeoutError:
+            return "timeout"
+        except (httpx.InvalidURL, UnicodeError):
+            return "bad_url"
+        except Exception:
+            log.exception("webhook failed")
+            return "unreachable"
+
+    async def _send(self, url: str, form: str, message: Message, link: str) -> str | None:
         try:
             parts = image_url.check_url(check(url))
-            host = parts.hostname or ""
+            host = image_url.ascii_host(parts.hostname or "")
             ip = await image_url.pinned_address(host, 443, self._resolve, self._own)
         except image_url.FetchError as e:
             return e.code

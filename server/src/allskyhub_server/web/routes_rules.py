@@ -240,6 +240,14 @@ async def preview(
     if _empty(form.spec):
         return render(request, "_rule_preview.html", {"problem": _no_condition()}, session=session)
     found = await queries.visible_one(db, session.user.id, form.device)
+    try:
+        await ratelimit.hit(
+            request.app.state.engine,
+            f"rule-preview:{session.user.id}",
+            ratelimit.RULE_PREVIEW_PER_USER,
+        )
+    except ratelimit.RateLimitedError:
+        found = None  # the sentence alone
     nights = await _history(db, found[0], form.spec) if found else []
     return render(
         request,

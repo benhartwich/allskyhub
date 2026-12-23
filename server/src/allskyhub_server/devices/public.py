@@ -372,6 +372,8 @@ async def night_video(
             Product.kind == "timelapse",
             Product.has_full.is_(True),
             Product.full_at >= since.videos,
+            # A star may fetch an old night's video anew: `full_at` alone would show it again.
+            Product.created_at >= since.pictures,
         )
     )
 

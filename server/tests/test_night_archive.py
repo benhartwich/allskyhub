@@ -580,6 +580,65 @@ async def test_a_star_does_not_keep_a_night_public(
         assert "keogram.jpg" in mine
 
 
+async def test_a_video_fetched_again_for_a_star_stays_private(
+    app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
+) -> None:
+    device_id = await _camera(client)
+    await _fill(app, device_id, NIGHT)  # its video is here since a moment
+    async with _maker(app)() as db:
+        old = dt.datetime.now(dt.UTC) - dt.timedelta(days=40)
+        await db.execute(update(Product).values(created_at=old))
+        device = await db.get(Device, device_id)
+        assert device
+        device.public_slug = "garten"
+        await db.commit()
+    url = f"/sky/garten/nights/{NIGHT}/timelapse.mp4"
+    assert (await new_client.get(url)).status_code == 404
+    async with _maker(app)() as db:
+        await db.execute(update(Product).values(created_at=dt.datetime.now(dt.UTC)))
+        await db.commit()
+    assert (await new_client.get(url)).status_code == 200
+
+
+async def test_the_archive_in_the_app(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device_id = await _camera(client)
+    await _fill(app, device_id, NIGHT)
+    async with _maker(app)() as db:
+        email = await db.scalar(select(User.email))
+        db.add(NightStat(device_id=device_id, night_id="20250101", clear_hours=1.234, meteors=0,
+                         showers={}))  # fmt: skip
+        await db.commit()
+    r = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    base = f"/api/v1/cameras/{device_id}"
+    found = (await client.get(f"{base}/archive", headers=auth)).json()
+    assert (found["may_star"], found["max_favorites"]) == (True, 50)
+    night, bare = found["nights"]
+    assert (night["night_id"], night["shower"], night["products"]) == (NIGHT, "Leoniden", 4)
+    assert (night["frames"], night["events"], night["sky"]) == (3, 1, 3)
+    assert night["keogram"] is True
+    assert (bare["clear_hours"], bare["first"], bare["frames"]) == (1.23, None, 0)
+    english = await client.get(f"{base}/archive", headers={**auth, "Accept-Language": "en"})
+    assert english.json()["nights"][0]["shower"] == "Leonids"
+
+    async def put(path: str, body: dict[str, Any]) -> httpx.Response:
+        return await client.put(f"{base}/nights/{path}", json=body, headers=auth)
+
+    assert (await put(f"{NIGHT}/favorite", {"on": True})).status_code == 204
+    assert (await put(f"{NIGHT}/note", {"text": " schön "})).status_code == 204
+    night = (await client.get(f"{base}/archive", headers=auth)).json()["nights"][0]
+    assert (night["favorite"], night["note"]) == (True, "schön")
+    monkeypatch.setattr(night_archive, "MAX_FAVORITES", 1)
+    r = await put("20250101/favorite", {"on": True})
+    assert r.status_code == 409
+    assert "Mehr als 1" in r.json()["detail"]
+    assert (await put(f"{NIGHT}/favorite", {"on": False})).status_code == 204
+    assert (await put("20270101/note", {"text": "x"})).status_code == 404
+    assert (await client.get(f"{base}/archive")).status_code == 401
+
+
 def test_public_time_is_the_clean_ups() -> None:
     now = dt.datetime(2026, 12, 23, tzinfo=dt.UTC)
     settings = Settings(database_url="postgresql://x")

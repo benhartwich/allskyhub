@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 
 import '../l10n.dart';
 import 'late_fireballs.dart';
+import 'night_archive.dart';
 import 'notify_rules.dart';
 import 'test_update.dart';
 
@@ -634,6 +635,26 @@ class HubClient {
         await _send('GET', '/cameras/$cameraId/nights') as List<dynamic>;
     return [for (final n in json) Night.fromJson(n as Map<String, dynamic>)];
   }
+
+  /// Roadmap N13: every night in numbers; a 404 from a hub that does not know it yet.
+  Future<NightArchive> nightArchive(String cameraId) async =>
+      NightArchive.fromJson(
+        await _send('GET', '/cameras/$cameraId/archive')
+            as Map<String, dynamic>,
+      );
+
+  Future<void> setFavorite(String cameraId, String nightId, bool on) => _send(
+    'PUT',
+    '/cameras/$cameraId/nights/$nightId/favorite',
+    body: {'on': on},
+  );
+
+  /// The user's own note on a night; an empty one deletes it.
+  Future<void> setNote(String cameraId, String nightId, String text) => _send(
+    'PUT',
+    '/cameras/$cameraId/nights/$nightId/note',
+    body: {'text': text},
+  );
 
   /// Archived frames of one night, oldest first.
   Future<List<FrameItem>> frames(String cameraId, String nightId) async {

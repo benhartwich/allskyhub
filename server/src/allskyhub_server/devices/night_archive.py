@@ -78,6 +78,10 @@ class Night:
     aurora: int = 0
     storms: int = 0
     frames: int = 0
+    first: dt.datetime | None = None
+    last: dt.datetime | None = None
+    events: int = 0
+    sky: int = 0
     kinds: list[str] = field(default_factory=list[str])
     keogram: bool = False  # the hub has its picture
     favorite: bool = False
@@ -188,7 +192,8 @@ async def nights(db: AsyncSession, device_id: str, user_id: uuid.UUID) -> list[N
         n.shower = _main_shower(s.showers)
     for s in stored:
         n = at(s.night_id)
-        n.frames, n.kinds = s.frames, s.kinds
+        n.frames, n.first, n.last, n.kinds = s.frames, s.first, s.last, s.kinds
+        n.events, n.sky = s.events, s.sky
     for guess in await db.scalars(
         select(EstimatedNight).where(EstimatedNight.device_id == device_id)
     ):

@@ -80,9 +80,17 @@ def version_in(name: str, text: str) -> str | None:
     return None
 
 
+# What the stores and GitHub last said about an app (apps.refresh_live).
+LIVE_FILE = "live-{key}.json"
+
+
 def listing_version(stores: Stores, app: OtherApp) -> str:
     """A further app's version, from its repository as the last listing fetch left it
-    (listings/<key>/), else its fixed fallback."""
+    (listings/<key>/), else its fixed fallback. Without listing fetches
+    (``listing_by_hand``) main's, as last asked (apps.refresh_live)."""
+    if app.listing_by_hand:
+        main = (stores.vault.read_json(LIVE_FILE.format(key=app.key)) or {}).get("main_version")
+        return main if isinstance(main, str) else app.version
     return app_version(stores.vault.root / "listings" / app.key / app.version_name, app.version)
 
 

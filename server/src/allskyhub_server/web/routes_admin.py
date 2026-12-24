@@ -260,7 +260,7 @@ async def page(
             "store_titles": admin_stores.titles(),
             "youtube_redirect": youtube.redirect_uri(request.app.state.settings.base_url),
             "other_apps": [
-                a for a in admin_stores.OTHER_APPS.values() if a.stores and not a.android_only
+                a for a in admin_stores.OTHER_APPS.values() if a.stores and a.capabilities
             ],
             "screenshots": len(stores.screenshots()),
             "uploaded_screenshots": stores.screenshot_dir.is_dir()

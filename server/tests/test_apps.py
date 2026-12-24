@@ -490,27 +490,43 @@ async def test_krok_only_a_test_apk(
     assert (await client.get("/download/krok-test.apk")).content == b"PK\x03\x04krok"
 
 
-async def test_planetarino_only_for_android(
+async def test_planetarino_keeps_its_listings_by_hand(
     app: FastAPI,
     client: httpx.AsyncClient,
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Benjamin, 2026-12-23: Planetarino for the TV, Google Play and a test APK, no iOS."""
-    asked: list[str] = []
+    """Benjamin, 2026-12-23: Planetarino for the TV, Google Play and a test APK; 2026-12-24:
+    also iOS at Codemagic. The hub never sends its listings or submits it to Apple."""
+    started: list[tuple[str, Any]] = []
+    groups: list[str] = []
 
-    def github(request: httpx.Request) -> httpx.Response:
-        asked.append(request.url.host)
-        return httpx.Response(404 if "Runner" in request.url.path else 200, json={})
+    def outside(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.url.host == "api.github.com":
+            return httpx.Response(404 if "Runner" in path else 200, json={})
+        assert request.url.host == "codemagic.io"
+        if path.endswith("/user/apps"):
+            return httpx.Response(200, json={"data": [{"id": "cm1", "name": "planetarino"}]})
+        if path.endswith("/apps/cm1/builds"):
+            started.append((path, json.loads(request.content)))
+            return httpx.Response(200, json={"data": {"id": "b1"}})
+        if path.endswith("/builds/b1"):
+            return httpx.Response(200, json={"data": {"status": "finished"}})
+        if path.endswith("/variable-groups") and request.method == "POST":
+            groups.append(json.loads(request.content)["name"])
+            return httpx.Response(201, json={"data": {"id": "g1"}})
+        return httpx.Response(200, json={"data": []})
 
     hub = stores.Stores(
         tmp_path / "store",
         "benhartwich/allskyhub",
-        httpx.AsyncClient(transport=httpx.MockTransport(github)),
+        httpx.AsyncClient(transport=httpx.MockTransport(outside)),
         release_out=tmp_path / "release",
     )
     hub.vault.put("github", ("github_pat_" + "x" * 30).encode(), {}, "a")
+    hub.vault.put("codemagic", b"token", {}, "a")
     hub.vault.write_json(
         "live-planetarino.json",
         {"at": dt.datetime.now(dt.UTC).isoformat(), "main_version": "0.1.6"},
@@ -530,21 +546,38 @@ async def test_planetarino_only_for_android(
 
     text = await card()
     assert "Version 0.1.6" in text
-    assert "iOS" not in text
-    assert "Apple" not in text
     assert 'value="setup"' in text
+    assert 'value="build-ios"' in text
     assert 'value="play-listing"' not in text
-    for action in ("build-ios", "appstore", "review-appstore", "play-listing"):
+    assert 'value="appstore"' not in text
+    for action in ("appstore", "review-appstore", "play-listing"):
         r = await act(action)
-        assert "nur für Android" in r.text
+        assert "gehen von Hand" in r.text
+    r = await act("build-ios")
+    assert "Erst „Prüfen und einrichten“" in r.text
     assert not (tmp_path / "android-release" / "request").exists()
 
-    asked.clear()
     r = await act("setup")
     assert "Das GitHub-Token liest benhartwich/planetarino" in r.text
-    assert set(asked) <= {"api.github.com"}  # neither Apple nor Codemagic
+    assert "Die App ist in Codemagic vorhanden" in r.text
+    assert groups == ["planetarino_store"]
     assert hub.vault.has("planetarino_android_upload")
-    assert not hub.vault.has("ios_certificate")
+
+    r = await act("build-ios")
+    assert "schickt den Build nach TestFlight" in r.text
+    assert [body["workflow_id"] for _, body in started] == ["ios-release"]
+    text = await card()
+    assert "TestFlight für eigene Tester" in text
+    assert 'value="appstore"' not in text  # nothing to send from here
+
+    async def closed(*_: object) -> str:  # Apple has released main's version
+        return "0.1.7"
+
+    monkeypatch.setattr(appstore, "choose_version", closed)
+    r = await act("build-ios")
+    assert "bekommt automatisch 0.1.7" in r.text
+    assert "Standardtext" not in r.text  # the hub sends no texts for it
+    assert started[-1][1]["environment"] == {"variables": {"APP_VERSION": "0.1.7"}}
 
     r = await act("build-android")
     assert "baut das App Bundle" in r.text
@@ -572,9 +605,25 @@ async def test_planetarinos_first_bundle_goes_by_hand(tmp_path: Path) -> None:
     hub.vault.write_json("live-planetarino.json", {"main_version": "0.1.6"})  # asked before
     [card] = await apps.cards(hub, "planetarino")
     assert card.version == "0.1.7"
-    [way] = card.steps
+    way, ios = card.steps
     assert (way.store, way.row.action) == ("Android", None)
     assert "von Hand" in way.row.status
+    assert (ios.store, ios.row.action) == ("iOS", "setup")
+
+
+async def test_planetarinos_automatic_version_is_only_for_ios(tmp_path: Path) -> None:
+    """Apple closed main's version: iOS gets the next one, Android keeps main's (its Gradle
+    build reads pyproject.toml)."""
+    hub = stores.Stores(tmp_path / "store", "benhartwich/allskyhub", release_out=tmp_path / "rel")
+    other = stores.OTHER_APPS["planetarino"]
+    hub.vault.put(other.android_upload, *stores.make_android_upload(other.title), by="a")
+    hub.vault.write_json("live-planetarino.json", {"main_version": "0.1.9"})
+    released = [{"version": "0.1.9", "state": "READY_FOR_SALE"}]
+    assert appstore.remember_version(hub, other, "0.1.9", released) == "0.1.10"
+    [card] = await apps.cards(hub, "planetarino")
+    assert [way.version for way in card.steps] == ["0.1.9", "0.1.10"]
+    await hub.build("android", "a", app=other)
+    assert "version=" not in (hub.release_dir / "request").read_text()
 
 
 def test_the_version_of_a_pyproject() -> None:

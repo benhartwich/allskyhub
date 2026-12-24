@@ -144,7 +144,7 @@ async def fcm_app(
         **{
             a.package: a.key
             for a in admin_stores.OTHER_APPS.values()
-            if a.stores and not a.android_only
+            if a.stores and a.capabilities  # the others have no push
         },
     }
     found: dict[str, dict[str, str]] = {}  # package -> identifiers from the files
@@ -308,7 +308,7 @@ async def other_app(
         other is None
         or not other.stores
         or action not in ("setup", "build", "android", "play", "appstore")
-        or (other.android_only and action not in ("setup", "android"))
+        or (other.listing_by_hand and action in ("play", "appstore"))
     ):
         return await page(request, db, session, 400, error=tr("Unbekannte App.", "Unknown app."))
     stores: admin_stores.Stores = request.app.state.stores
@@ -372,7 +372,7 @@ async def submit_review(
     if (
         (app and (other is None or not other.stores))
         or store not in ("appstore", "play")
-        or (other is not None and other.android_only and store != "play")
+        or (other is not None and other.listing_by_hand and store != "play")
     ):
         return await page(
             request,

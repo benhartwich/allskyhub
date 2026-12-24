@@ -2,7 +2,7 @@
 <section class="card stack" id="app-{{ card.key }}"{% if card.waiting or android_busy %} hx-get="/admin/apps/card/{{ card.key }}" hx-trigger="every 10s" hx-swap="outerHTML"{% endif %}>
   <h2>{{ card.title }} <span class="muted small">· Version {{ card.version }}</span></h2>
   {% if card.stores %}
-  <p class="muted small">{% if card.live_at %}{{ t('Stand bei Google:', 'State at Google:') if card.android_only else t('Stand bei Apple und Google:', 'State at Apple and Google:') }} {{ card.live_at[:16] | replace('T', ' ') }} UTC ({{ t('alle zehn Minuten neu', 'renewed every ten minutes') }}){% else %}{{ t('Apple und Google werden gerade gefragt; Seite gleich neu laden.', 'Apple and Google are being asked right now; reload the page shortly.') }}{% endif %}</p>
+  <p class="muted small">{% if card.live_at %}{{ t('Stand bei Apple und Google:', 'State at Apple and Google:') }} {{ card.live_at[:16] | replace('T', ' ') }} UTC ({{ t('alle zehn Minuten neu', 'renewed every ten minutes') }}){% else %}{{ t('Apple und Google werden gerade gefragt; Seite gleich neu laden.', 'Apple and Google are being asked right now; reload the page shortly.') }}{% endif %}</p>
   {% from "_pending.html" import pending %}
   <p class="small">{{ t('Seit dem letzten Build:', 'Since the last build:') }} {{ pending(card, en) }}</p>
   {% else %}
@@ -76,7 +76,7 @@
   <details data-fold="apps-{{ card.key }}-more">
     <summary>{{ t('Mehr: neu bauen, Store-Einträge, Protokolle', 'More: build again, store listings, logs') }}</summary>
     <div class="row-links wrap">
-      {% for action in (('build-android', 'apk', 'setup') if card.android_only else ('build-android', 'build-ios', 'build-screenshots', 'take-screenshots', 'play-listing', 'appstore', 'apk', 'setup')) %}
+      {% for action in (('build-android', 'build-ios', 'apk', 'setup') if card.listing_by_hand else ('build-android', 'build-ios', 'build-screenshots', 'take-screenshots', 'play-listing', 'appstore', 'apk', 'setup')) %}
       {% if not (action == 'build-android' and android_busy) and (card.screenshots or action not in ('build-screenshots', 'take-screenshots')) %}
       <form method="post" action="/admin/apps" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -102,8 +102,8 @@
       </form>
     </details>
     {% endif %}
-    {% if card.android_only %}
-    <p class="muted small">{{ t('Gebaut wird immer main auf diesem Server, danach liegt der Build im internen Test bei Google Play. Store-Eintrag, TV-Banner und TV-Screenshots pflegst du in der Play Console. Amazon nimmt dasselbe App Bundle, von Hand hochgeladen. „Einrichten“ prüft das GitHub-Token und legt den Upload-Schlüssel an.', 'Always main is built, on this server; then the build is in internal testing on Google Play. Keep the store listing, TV banner and TV screenshots in the Play Console. Amazon takes the same App Bundle, uploaded by hand. "Set up" checks the GitHub token and makes the upload key.') }}</p>
+    {% if card.listing_by_hand %}
+    <p class="muted small">{{ t('Gebaut wird immer main: Android auf diesem Server (danach im internen Test bei Google Play), iOS bei Codemagic (danach in TestFlight für eigene Tester). Store-Einträge, Bilder und Apples Prüfung pflegst du in der Play Console und in App Store Connect. Amazon nimmt dasselbe App Bundle, von Hand hochgeladen. „Einrichten“ prüft die Zugänge und legt fehlende Schlüssel an.', 'Always main is built: Android on this server (then in internal testing on Google Play), iOS at Codemagic (then in TestFlight for your own testers). Keep the store listings, pictures and Apple\'s review in the Play Console and App Store Connect. Amazon takes the same App Bundle, uploaded by hand. "Set up" checks the access keys and makes missing keys.') }}</p>
     {% elif en %}
     <p class="muted small">Always <code>main</code> is built: Android on this server (then in internal testing on Google Play), iOS at Codemagic (then in TestFlight). The store texts come from the repository, and so do the screenshots, unless "Make screenshots" (the real app at Codemagic in the simulator and emulator) followed by "Take over screenshots" fetched newer ones. "Set up" checks the access keys and makes missing keys. "Fetch APK for download" downloads Google's installable APK of the last App Bundle and offers it publicly for download.</p>
     {% else %}

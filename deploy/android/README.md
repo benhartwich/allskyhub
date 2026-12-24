@@ -93,10 +93,10 @@ Further apps (admin/stores.py `OTHER_APPS`) come from the request's first line,
   `/var/lib/allskyhub-android/keys/krok-test.{p12,env}` (made on the first run; back it up),
   `--dart-define=KROK_BUILD=<commit count>` and `KROK_CHANNEL=test`. Public at
   `/download/krok-test.apk` and `/download/krok-test.json`.
-- `app=planetarino`: Planetarino for Fire TV and Google TV (Benjamin, 2026-12-23), only for
-  Android (`OtherApp.android_only`: no Apple, no Codemagic), as an App Bundle for Google
-  Play; Amazon takes the same file, uploaded by hand. The store listing with TV banner and TV
-  screenshots is kept in the Play Console. Do not switch the app to Play's own release track
+- `app=planetarino`: Planetarino for Fire TV and Google TV (Benjamin, 2026-12-23), as an App
+  Bundle for Google Play; Amazon takes the same file, uploaded by hand. The store listing with
+  TV banner and TV screenshots is kept in the Play Console (`OtherApp.listing_by_hand`; the
+  iPhone app is built at Codemagic, also without the hub touching its listing). Do not switch the app to Play's own release track
   for Android TV: `play-upload` uses the normal internal track.
 - `app=planetarino-test`: the same as a test APK for sideloading. Both: a plain Gradle
   project (no Flutter) in `android/` of the private

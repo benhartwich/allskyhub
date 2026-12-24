@@ -227,10 +227,11 @@ class OtherApp:
     # False: nothing in the stores, only the test APK (Wichtl, Benjamin 2026-11-08: no
     # store before 2027); Apple, Google Play and Codemagic are never asked for it.
     stores: bool = True
-    # Only Google Play: no iOS app, no Codemagic (Planetarino for the TV, Benjamin
-    # 2026-12-23). Its listing is kept by hand: a TV app has a banner and TV screenshots,
-    # which push_listing does not know.
-    android_only: bool = False
+    # Its store listings are kept by hand (Planetarino, Benjamin 2026-12-23): a TV app has a
+    # banner and TV screenshots, which push_listing does not know. The hub builds it for
+    # Google's internal test and TestFlight and never touches texts, pictures or Apple's
+    # review; its version is main's own, as no listing fetch keeps a copy.
+    listing_by_hand: bool = False
     # App Store age-rating answers other than "none"/"no" (appstore.AGE_RATING).
     age_rating: dict[str, Any] = field(default_factory=dict[str, Any])
     # The folders whose commits change the app (admin/apps.py, "N neue Commits"); empty:
@@ -371,21 +372,31 @@ OTHER_APPS = {
     # Benjamin, 2026-12-23: Planetarino, a planetarium for the TV (Fire TV, Google TV; plain
     # Gradle in android/ of a private repository), built here for Google Play
     # (app=planetarino; Amazon takes the same App Bundle, by hand) and as a test APK for
-    # sideloading (app=planetarino-test).
+    # sideloading (app=planetarino-test). Benjamin, 2026-12-24: also for iPhone and iPad
+    # (Swift in ios/, no entitlements), at Codemagic like the others.
     "planetarino": OtherApp(
         key="planetarino",
         title="Planetarino",
         package="org.planetarino.tv",
         name="Planetarino",
         repo="benhartwich/planetarino",
-        codemagic_name="",
-        group="",
+        codemagic_name="planetarino",
+        group="planetarino_store",
         website="https://planetarino.org",
         version_file="pyproject.toml",
         private=True,
         test_apk=True,
-        android_only=True,
-        app_paths=("android", "static", "shows", "tools/tv.py"),
+        listing_by_hand=True,
+        app_paths=(
+            "android",
+            "ios",
+            "static",
+            "shows",
+            "codemagic.yaml",
+            "tools/tv.py",
+            "tools/inside.py",
+            "tools/inside.json",
+        ),
         capabilities=(),
     ),
     "currywursttest": OtherApp(
@@ -1514,7 +1525,7 @@ class Stores:
         """Like ``setup`` for a further iOS app, with the same Apple key, Codemagic token
         and distribution certificate (Apple allows only a few per team)."""
         report = Report()
-        if not app.android_only and not self.vault.has("ios_certificate"):
+        if not self.vault.has("ios_certificate"):
             secret, meta = make_ios_certificate_key()
             self.vault.put("ios_certificate", secret, meta, by)
             report.add(TITLES["ios_certificate"], "ok", "Neu erzeugt.")
@@ -1531,8 +1542,6 @@ class Stores:
                 report.add(
                     GITHUB_ACCESS, "warn", f"GitHub nicht erreichbar ({type(exc).__name__})."
                 )
-            if app.android_only:  # neither Apple nor Codemagic
-                return report
             try:
                 await self._check_asc(client, report, app.package, app.name, capabilities)
             except httpx.HTTPError as exc:
@@ -1686,10 +1695,6 @@ class Stores:
         repository's (appstore.choose_version)."""
         if app is not None and not app.stores:
             raise StoreError(_test_apk_only(app))
-        if app is not None and app.android_only and platform != "android":
-            raise StoreError(
-                tr(f"{app.title} gibt es nur für Android.", f"{app.title} is for Android only.")
-            )
         if platform == "screenshots" and app is not None and not app.screenshots:
             raise StoreError(
                 tr(
@@ -1702,7 +1707,10 @@ class Stores:
             # Imported here: appstore imports this module.
             from allskyhub_server.admin import appstore
 
-            self.request_android(by, app, version or appstore.automatic(self, app))
+            # Not for a listing kept by hand: Planetarino's Gradle build takes main's.
+            if version is None and not (app and app.listing_by_hand):
+                version = appstore.automatic(self, app)
+            self.request_android(by, app, version)
             return "local"
         meta = self.vault.meta("codemagic") or {}
         app_id = self.other_app_id(app) if app else meta.get("app_id")

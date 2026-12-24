@@ -611,6 +611,84 @@ async def test_planetarinos_first_bundle_goes_by_hand(tmp_path: Path) -> None:
     assert (ios.store, ios.row.action) == ("iOS", "setup")
 
 
+async def test_planetarinos_public_testflight_link(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Benjamin, 2026-12-24: the link and Apple's beta review, nothing of the App Store entry."""
+    sent: list[tuple[str, str, Any]] = []
+    builds: list[dict[str, Any]] = []
+
+    def apple(request: httpx.Request) -> httpx.Response:
+        path, method = request.url.path.removeprefix("/v1"), request.method
+        if request.url.host != "api.appstoreconnect.apple.com":
+            return httpx.Response(404)
+        if method != "GET":
+            body: Any = json.loads(request.content)
+            sent.append((method, path, body["data"]))
+            if path == "/betaGroups":
+                attrs = {"publicLink": "https://tf.example/join/P"}
+                return httpx.Response(201, json={"data": {"id": "G", "attributes": attrs}})
+            return httpx.Response(200, json={"data": {"id": "X"}})
+        data: Any = []
+        if path == "/apps":
+            package = request.url.params["filter[bundleId]"]
+            data = [{"id": "PLAN" if package == "org.planetarino.tv" else "HUB"}]
+        elif path == "/builds":
+            assert request.url.params["filter[app]"] == "PLAN"
+            data = builds
+        elif path == "/apps/HUB/betaAppReviewDetail":
+            attrs = {"contactPhone": "+49 1", "demoAccountPassword": "s3cret"}
+            data = {"id": "HUB", "attributes": attrs}
+        elif path == "/apps/PLAN/betaAppReviewDetail":
+            data = {"id": "PLAN", "attributes": {"contactPhone": None}}
+        return httpx.Response(200, json={"data": data})
+
+    hub = stores.Stores(
+        tmp_path / "store",
+        "benhartwich/allskyhub",
+        httpx.AsyncClient(transport=httpx.MockTransport(apple)),
+        release_out=tmp_path / "release",
+    )
+    monkeypatch.setattr(hub, "asc_auth", lambda: {"Authorization": "Bearer x"})
+    hub.vault.put("asc", b"x", {}, "a")
+    now = dt.datetime.now(dt.UTC).isoformat()
+    for key in ("allskyhub", *stores.OTHER_APPS):  # the page asks nobody by itself
+        hub.vault.write_json(apps.live_file(key), {"at": now})
+    monkeypatch.setitem(app_state(app), "stores", hub)
+    email = await make_account(client)
+    monkeypatch.setattr(settings, "admin_emails", email)
+
+    async def press(key: str) -> httpx.Response:
+        page = await client.get("/admin/apps")
+        data = {"csrf_token": csrf_from(page.text), "app": key, "action": "testflight"}
+        return await client.post("/admin/apps", follow_redirects=True, data=data)
+
+    assert "macht „App Store übertragen“" in (await press("bortle")).text
+    assert "Noch kein fertig verarbeiteter Build" in (await press("planetarino")).text
+    assert not sent
+
+    builds.append({"id": "B7", "attributes": {"version": "7", "usesNonExemptEncryption": False}})
+    r = await press("planetarino")
+    assert "https://tf.example/join/P" in r.text
+    assert "Zur Beta-Prüfung eingereicht" in r.text
+    by_path = {path: data for _, path, data in sent}
+    assert by_path["/betaGroups/G/relationships/builds"] == [{"type": "builds", "id": "B7"}]
+    # The developer's own contact, never allskyhub's test account.
+    assert by_path["/betaAppReviewDetails/PLAN"]["attributes"] == {"contactPhone": "+49 1"}
+    about = [data["attributes"] for _, path, data in sent if path == "/betaAppLocalizations"]
+    assert [a["locale"] for a in about] == ["de-DE", "en-US"]
+    assert about[0]["privacyPolicyUrl"] == "https://planetarino.org/datenschutz"
+    assert "/betaAppReviewSubmissions" in by_path
+    assert not [path for path in by_path if path.startswith(("/appStore", "/appInfo"))]
+    # The link stays on the card.
+    card = (await client.get("/admin/apps/card/planetarino")).text
+    assert "https://tf.example/join/P" in card
+
+
 async def test_planetarinos_automatic_version_is_only_for_ios(tmp_path: Path) -> None:
     """Apple closed main's version: iOS gets the next one, Android keeps main's (its Gradle
     build reads pyproject.toml)."""

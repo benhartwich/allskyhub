@@ -216,6 +216,8 @@ class OtherApp:
     categories: tuple[str, str] = ("", "")
     version: str = "1.0.0"
     what_to_test: dict[str, str] = field(default_factory=dict[str, str])
+    # What the app is, for TestFlight, where no store/ folder says it (listing_by_hand).
+    about: dict[str, str] = field(default_factory=dict[str, str])
     # Where its version is: a Flutter app's pubspec.yaml, or an Expo app's app.json.
     version_file: str = "pubspec.yaml"
     # A private repository: its store files come with the hub's GitHub token.
@@ -229,8 +231,9 @@ class OtherApp:
     stores: bool = True
     # Its store listings are kept by hand (Planetarino, Benjamin 2026-12-23): a TV app has a
     # banner and TV screenshots, which push_listing does not know. The hub builds it for
-    # Google's internal test and TestFlight and never touches texts, pictures or Apple's
-    # review; its version is main's own, as no listing fetch keeps a copy.
+    # Google's internal test and TestFlight (appstore.testflight_report: the public link)
+    # and never touches the stores' texts, pictures or the App Store review; its version is
+    # main's own, as no listing fetch keeps a copy.
     listing_by_hand: bool = False
     # App Store age-rating answers other than "none"/"no" (appstore.AGE_RATING).
     age_rating: dict[str, Any] = field(default_factory=dict[str, Any])
@@ -382,7 +385,24 @@ OTHER_APPS = {
         repo="benhartwich/planetarino",
         codemagic_name="planetarino",
         group="planetarino_store",
+        contact_email="support@webinx.eu",
         website="https://planetarino.org",
+        privacy_url="https://planetarino.org/datenschutz",
+        what_to_test={
+            "de-DE": "Die Show starten und den Sternenhimmel ansehen, das Gerät dabei auch "
+            "quer halten. Läuft alles flüssig, sind Stimme und Musik gut zu hören? "
+            "Rückmeldungen gern über TestFlight.",
+            "en-US": "Start the show and look around the night sky, also with the device held "
+            "sideways. Does it run smoothly, are voice and music clear? Feedback is welcome "
+            "through TestFlight.",
+        },
+        about={
+            "de-DE": "Planetarino ist ein kleines Planetarium für zu Hause: Sterne, "
+            "Sternbilder und Planeten, dazu erzählte Shows für Kinder und Erwachsene. Ein "
+            "Konto ist nicht nötig.",
+            "en-US": "Planetarino is a small planetarium for your home: stars, constellations "
+            "and planets, with narrated shows for children and adults. No account is needed.",
+        },
         version_file="pyproject.toml",
         private=True,
         test_apk=True,

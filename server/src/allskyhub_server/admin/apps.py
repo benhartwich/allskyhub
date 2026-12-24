@@ -51,11 +51,12 @@ CM_FAILED = frozenset({"failed", "canceled", "timeout", "skipped"})
 ACTIONS = (
     "setup", "build-android", "build-ios", "play-listing", "appstore",
     "review-play", "review-appstore", "apk", "build-test-apk", "build-screenshots",
-    "take-screenshots",
+    "take-screenshots", "testflight",
 )  # fmt: skip
 # The ones for an app whose listings are kept by hand (OtherApp.listing_by_hand).
 BY_HAND_ACTIONS = (
     "setup", "build-android", "build-ios", "review-play", "apk", "build-test-apk",
+    "testflight",
 )  # fmt: skip
 # What the stores say, kept this long before the page asks again.
 LIVE_MAX_AGE = dt.timedelta(minutes=10)
@@ -943,7 +944,9 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
         card.apk = found[1] if found else None
         card.test = stores.test_job(app) if app and app.test_apk else None
         results = ((tr("Google-Play-Eintrag", "Google Play listing"), listing),
-                   ("App Store", pushed), ("APK", stores.apk_state(app)))  # fmt: skip
+                   ("App Store", pushed), ("APK", stores.apk_state(app)),
+                   (tr("Öffentlicher TestFlight-Link", "Public TestFlight link"),
+                    stores.vault.read_json(review_file(key, "testflight"))))  # fmt: skip
         for name, result in results:
             if result:
                 card.results.append((name, result))

@@ -476,28 +476,8 @@ async def push(
         await _version_texts(api, report, version, root, play, p, made, update, ipad, automatic)
         await _soft(report, "Prüfnotizen", _review_notes(api, str(version["id"]), root))
 
-    builds = await api.items(
-        "/builds",
-        "Builds",
-        **{
-            "filter[app]": app_id,
-            "filter[processingState]": "VALID",
-            "filter[expired]": "false",
-            "sort": "-uploadedDate",
-            "limit": "1",
-        },
-    )
-    if builds:
-        build = builds[0]
-        if _dict(build.get("attributes")).get("usesNonExemptEncryption") is None:
-            body = {
-                "data": {
-                    "type": "builds",
-                    "id": build["id"],
-                    "attributes": {"usesNonExemptEncryption": False},
-                }
-            }
-            await api.call("PATCH", f"/builds/{build['id']}", "Verschlüsselung", body=body)
+    build = await _newest_build(api, app_id)
+    if build is not None:
         number = _dict(build.get("attributes")).get("version")
         if version is not None:
             await api.call(
@@ -518,8 +498,7 @@ async def push(
                 api,
                 app_id,
                 str(build["id"]),
-                root,
-                play,
+                {locale: texts(locale, root, play)["description"] for locale in LOCALES},
                 str(reviewed["id"]) if reviewed is not None else None,
                 p,
             ),
@@ -538,6 +517,34 @@ async def push(
         "Bildschirmaufnahme als Anhang unter App-Review-Informationen; dann hier „zur "
         "Prüfung einreichen“.",
     )
+
+
+async def _newest_build(api: _Api, app_id: str) -> dict[str, Any] | None:
+    """The newest build Apple has processed, its export compliance answered."""
+    builds = await api.items(
+        "/builds",
+        "Builds",
+        **{
+            "filter[app]": app_id,
+            "filter[processingState]": "VALID",
+            "filter[expired]": "false",
+            "sort": "-uploadedDate",
+            "limit": "1",
+        },
+    )
+    if not builds:
+        return None
+    build = builds[0]
+    if _dict(build.get("attributes")).get("usesNonExemptEncryption") is None:
+        body = {
+            "data": {
+                "type": "builds",
+                "id": build["id"],
+                "attributes": {"usesNonExemptEncryption": False},
+            }
+        }
+        await api.call("PATCH", f"/builds/{build['id']}", "Verschlüsselung", body=body)
+    return build
 
 
 async def _version_string(api: _Api, version: dict[str, Any], wanted: str) -> str:
@@ -778,8 +785,7 @@ async def _beta_review(
     api: _Api,
     app_id: str,
     build: str,
-    root: Path,
-    play: Path,
+    about: dict[str, str],
     version: str | None,
     p: Profile = ALLSKYHUB,
 ) -> str:
@@ -798,7 +804,7 @@ async def _beta_review(
             known.get(locale),
             "betaAppLocalizations",
             {
-                "description": texts(locale, root, play)["description"],
+                "description": about[locale],
                 "feedbackEmail": p.contact_email,
                 "marketingUrl": p.support_url,
                 "privacyPolicyUrl": p.privacy_url,
@@ -862,11 +868,27 @@ async def _beta_contact(api: _Api, app_id: str, version: str) -> None:
             ).get("data")
         ).get("attributes")
     )
-    beta = _dict(
-        (await api.call("GET", f"/apps/{app_id}/betaAppReviewDetail", "Beta-Prüfkontakt")).get(
-            "data"
-        )
-    )
+    await _fill_beta_contact(api, app_id, review)
+
+
+async def _beta_detail(api: _Api, app_id: str) -> dict[str, Any]:
+    path = f"/apps/{app_id}/betaAppReviewDetail"
+    return _dict((await api.call("GET", path, "Beta-Prüfkontakt")).get("data"))
+
+
+async def _own_contact(api: _Api, app_id: str) -> None:
+    """The review contact of allskyhub's own beta (the same developer) for an app whose App
+    Store entry is kept by hand; never its test account."""
+    apps = await api.items("/apps", "App", **{"filter[bundleId]": PACKAGE})
+    if not apps:
+        return
+    own = _dict((await _beta_detail(api, str(apps[0]["id"]))).get("attributes"))
+    contact = {k: v for k, v in own.items() if k.startswith("contact")}
+    await _fill_beta_contact(api, app_id, contact)
+
+
+async def _fill_beta_contact(api: _Api, app_id: str, review: dict[str, Any]) -> None:
+    beta = await _beta_detail(api, app_id)
     have = _dict(beta.get("attributes"))
     missing = {
         k: review[k]
@@ -956,6 +978,55 @@ async def _screenshots(
             }
         }
         await api.call("PATCH", f"/appScreenshots/{shot['id']}", what, body=body)
+
+
+async def testflight(
+    client: httpx.AsyncClient, auth: Auth, report: Report, p: Profile, about: dict[str, str]
+) -> None:
+    """Only the public TestFlight link: the newest build into the external group and to
+    Apple's beta review. The App Store entry stays untouched (``listing_by_hand``)."""
+    api = _Api(client, auth)
+    apps = await api.items("/apps", "App", **{"filter[bundleId]": p.package})
+    if not apps:
+        raise StoreError(
+            f"Die App fehlt in App Store Connect: Apps → + → Neue App, Bundle-ID {p.package}."
+        )
+    app_id = str(apps[0]["id"])
+    build = await _newest_build(api, app_id)
+    if build is None:
+        report.add(
+            "Build",
+            "warn",
+            "Noch kein fertig verarbeiteter Build in TestFlight; in einigen Minuten noch "
+            "einmal versuchen.",
+        )
+        return
+    number, build_id = _dict(build.get("attributes")).get("version"), str(build["id"])
+    report.add("Build", "ok", f"Build {number} für TestFlight.")
+    await _soft(report, "TestFlight-Link", _public_group(api, app_id, build_id))
+    try:
+        await _own_contact(api, app_id)
+    except StoreError as exc:  # Apple may have one already; the review below says if not
+        report.add("Prüfkontakt", "warn", str(exc))
+    await _soft(report, "TestFlight-Prüfung", _beta_review(api, app_id, build_id, about, None, p))
+
+
+async def testflight_report(stores: Stores, app: OtherApp) -> Report:
+    report = Report()
+    if not stores.vault.has("asc"):
+        report.add(TITLE, "warn", "Kein App-Store-Connect-Schlüssel hinterlegt.")
+        return report
+    client = stores.client or httpx.AsyncClient(timeout=UPLOAD_TIMEOUT)
+    try:
+        await testflight(client, stores.asc_auth, report, profile(app), app.about)
+    except StoreError as exc:
+        report.add("TestFlight", "fail", str(exc))
+    except httpx.HTTPError as exc:
+        report.add("TestFlight", "fail", f"Apple nicht erreichbar ({type(exc).__name__}).")
+    finally:
+        if client is not stores.client:
+            await client.aclose()
+    return report
 
 
 async def push_report(stores: Stores, app: OtherApp | None = None) -> Report:

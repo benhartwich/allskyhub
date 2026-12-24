@@ -35,6 +35,7 @@ TITLES = {
     "build-test-apk": "Test-APK bauen",
     "build-screenshots": "Screenshots erzeugen",
     "take-screenshots": "Screenshots übernehmen",
+    "testflight": "Öffentlicher TestFlight-Link",
 }
 TITLES_EN = {
     "setup": "Set up",
@@ -48,6 +49,7 @@ TITLES_EN = {
     "build-test-apk": "Build test APK",
     "build-screenshots": "Make screenshots",
     "take-screenshots": "Take over screenshots",
+    "testflight": "Public TestFlight link",
 }
 
 
@@ -144,6 +146,16 @@ async def apps_action(
                 "store listings and Apple's review are done by hand.",
             ),
         )
+    if action == "testflight" and (other is None or not other.listing_by_hand):
+        return await apps_page(
+            request,
+            session,
+            400,
+            error=tr(
+                "Den TestFlight-Link dieser App macht „App Store übertragen“.",
+                'This app gets its TestFlight link with "Send to App Store".',
+            ),
+        )
     stores: admin_stores.Stores = request.app.state.stores
     by = session.user.email
     name = other.title if other else "allskyhub"
@@ -167,6 +179,12 @@ async def apps_action(
                 session,
                 report=report,
                 report_title=f"{name}: {titles()['take-screenshots']}",
+            )
+        if action == "testflight" and other is not None:
+            report = await appstore.testflight_report(stores, other)
+            apps.save_review(stores, other.key, "testflight", by, report)
+            return await apps_page(
+                request, session, report=report, report_title=f"{name}: {titles()[action]}"
             )
         if action in ("build-android", "build-ios"):
             platform = action.removeprefix("build-")

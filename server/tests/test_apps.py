@@ -570,6 +570,15 @@ async def test_planetarino_keeps_its_listings_by_hand(
     assert "TestFlight für eigene Tester" in text
     assert 'value="appstore"' not in text  # nothing to send from here
 
+    async def closed(*_: object) -> str:  # Apple has released main's version
+        return "0.1.7"
+
+    monkeypatch.setattr(appstore, "choose_version", closed)
+    r = await act("build-ios")
+    assert "bekommt automatisch 0.1.7" in r.text
+    assert "Standardtext" not in r.text  # the hub sends no texts for it
+    assert started[-1][1]["environment"] == {"variables": {"APP_VERSION": "0.1.7"}}
+
     r = await act("build-android")
     assert "baut das App Bundle" in r.text
     request = (tmp_path / "android-release" / "request").read_text()

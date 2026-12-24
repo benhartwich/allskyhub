@@ -186,7 +186,15 @@ async def apps_action(
                     "Codemagic builds (about 20 minutes) and sends the build to TestFlight.",
                 )
             )
-            if version:
+            if version and other is not None and other.listing_by_hand:
+                notice += " " + tr(
+                    f"Die Version auf main ist im App Store schon freigegeben; dieser Build "
+                    f"bekommt automatisch {version}. „Neu in dieser Version“ trägst du in App "
+                    "Store Connect ein.",
+                    f"The version on main is already approved in the App Store; this build "
+                    f'gets {version} automatically. Enter "What\'s new" in App Store Connect.',
+                )
+            elif version:
                 notice += " " + tr(
                     f"Die Version auf main ist im App Store schon freigegeben; dieser Build "
                     f"bekommt automatisch {version}, mit einem Standardtext unter „Neu in "

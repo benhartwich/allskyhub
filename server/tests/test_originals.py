@@ -3,6 +3,7 @@ roadmap L28, L29)."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import re
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import func, select
 from websockets.asyncio.client import ClientConnection
 
 from allskyhub_protocol import CommandName, Event, EventKind, EventVariant, event_id
@@ -72,6 +74,18 @@ async def _requests(ws: ClientConnection, first: float = 15.0) -> list[tuple[str
         wait = 0.5
         if cmd.name is CommandName.UPLOAD_EVENT:
             out.append((cmd.args["event_id"], EventVariant(cmd.args["variant"])))
+
+
+async def _stored(app: FastAPI, device_id: str, count: int) -> None:
+    """Wait until the hub has ``count`` events of the device. Silence on the connection does
+    not say so: closed too early, the hub drops the ones it has not read (CI, 2026-12-25)."""
+    async with asyncio.timeout(15):
+        while True:
+            async with app.state.sessionmaker() as db:
+                query = select(func.count()).select_from(EventRecord)
+                if await db.scalar(query.where(EventRecord.device_id == device_id)) == count:
+                    return
+            await asyncio.sleep(0.05)
 
 
 FRAME = {"frame": "image-20261014210000.jpg", "crop_x": 100, "crop_y": 50, "crop_w": 400,
@@ -191,7 +205,7 @@ async def test_overflight_page_and_summary(
                                   "start_altitude_deg": 20.0, "end_azimuth_deg": 90.0,
                                   "end_altitude_deg": 40.0}))  # fmt: skip
         await send(ws, _event(9, {"trail": "dashed"}))
-        await _requests(ws)
+        await _stored(app, dev.device_id, 3)
     top = START - dt.timedelta(hours=6)
     async with app.state.sessionmaker() as db:
         db.add_all(

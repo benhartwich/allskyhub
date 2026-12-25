@@ -2163,6 +2163,17 @@ async def test_screenshots_from_codemagic(tmp_path: Path) -> None:
     assert len(appstore.screenshots("de-DE", tmp_path, made / "appstore")) == 2
 
 
+def test_app_store_screenshots_as_jpeg(tmp_path: Path) -> None:
+    """Planetarino, 2026-12-25; the iPad folder beside them is no picture."""
+    folder = tmp_path / "screenshots" / "de-DE"
+    (folder / "ipad").mkdir(parents=True)
+    for name in ("2.png", "1.jpg", "notes.txt", "ipad/1.jpg"):
+        (folder / name).write_bytes(b"x")
+    assert [p.name for p in appstore.screenshots("de-DE", tmp_path)] == ["1.jpg", "2.png"]
+    ipad = appstore.screenshots("de-DE", tmp_path, device="ipad")
+    assert ipad == [folder / "ipad" / "1.jpg"]
+
+
 async def test_screenshots_only_where_the_workflow_is() -> None:
     hub = stores.Stores.__new__(stores.Stores)
     app = replace(stores.OTHER_APPS["vinventory"], screenshots=False)

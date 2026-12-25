@@ -494,9 +494,11 @@ async def push(
         # Apple wants "what's new" for every update and refuses it on an app's first one.
         update = any(_state(v) in RELEASED for v in versions)
         await _version_texts(api, report, version, root, play, p, made, update, ipad, automatic)
-        await _soft(report, "Prüfnotizen", _review_notes(api, str(version["id"]), root))
+        # The contact first: Apple makes a version's review details only with one, never
+        # with the notes alone (409 on contactFirstName, 2026-12-25).
         if p.no_account:
             await _soft(report, "Prüfkontakt", _review_contact(api, app_id, str(version["id"])))
+        await _soft(report, "Prüfnotizen", _review_notes(api, str(version["id"]), root))
 
     build = await _newest_build(api, app_id)
     if build is not None:
@@ -925,7 +927,7 @@ async def _review_contact(api: _Api, app_id: str, version: str) -> str:
     )
     if r.status_code >= 300 and r.status_code != 404:
         raise StoreError(f"Prüfkontakt nicht lesbar (HTTP {r.status_code}).")
-    # None yet when the notes could not make one (review_notes.txt missing).
+    # None yet on a new version.
     detail = _dict(_dict(r.json()).get("data")) if r.status_code < 300 and r.content else {}
     have = _dict(detail.get("attributes"))
     new = {k: v for k, v in developer.items() if v and have.get(k) in (None, "")}
@@ -1167,9 +1169,9 @@ async def push_tvos(
             "ok",
             f"Version {number}, {len(shots[locale])} Apple-TV-Screenshots.",
         )
-    await _soft(report, "Prüfnotizen", _review_notes(api, version_id, root, TV_NOTES))
-    if p.no_account:
+    if p.no_account:  # before the notes, as in push()
         await _soft(report, "Prüfkontakt", _review_contact(api, app_id, version_id))
+    await _soft(report, "Prüfnotizen", _review_notes(api, version_id, root, TV_NOTES))
     await _soft(report, "Copyright", _copyright(api, app_id, version))
     await _soft(report, "Datenschutztext", _privacy_text(api, app_id, material))
     await api.call(

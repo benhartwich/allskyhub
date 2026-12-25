@@ -48,6 +48,7 @@ class Apple:
         ]  # fmt: skip
         self.info_state = "WAITING_FOR_REVIEW"
         self.privacy: str | None = "as entered by hand"
+        self.details = True  # the version has its review details already
         self.builds = [
             {"id": "B1", "attributes": {"version": "1", "usesNonExemptEncryption": False}}
         ]
@@ -70,6 +71,11 @@ class Apple:
             data: dict[str, Any] = {}
             if request.content:
                 data = json.loads(request.content)["data"]
+            if path == "/appStoreReviewDetails":
+                if "contactPhone" not in data["attributes"]:
+                    detail = "You must provide a value for the attribute 'contactFirstName'"
+                    return httpx.Response(409, json={"errors": [{"detail": detail}]})
+                self.details = True
             self.sent.append((request.method, path, data))
             return httpx.Response(200, json={"data": {"id": "NEW", "attributes": {}}})
         found: Any = []
@@ -95,6 +101,8 @@ class Apple:
             found = {"id": "B1", "attributes": {"version": "1"}}
         elif path == "/apps/APP/reviewSubmissions":
             assert params["filter[platform]"] == "TV_OS"
+        elif path == "/appStoreVersions/TV/appStoreReviewDetail" and not self.details:
+            return httpx.Response(404)
         elif path.endswith(("/appStoreReviewDetail", "/betaAppReviewDetail")):
             attrs = {"contactPhone": "+49 1", "demoAccountRequired": False}
             found = {"id": "D", "attributes": attrs}
@@ -140,6 +148,19 @@ async def test_the_apple_tv_version_is_sent(hub: stores.Stores, apple: Apple) ->
     assert notes == [{"notes": "Use the remote."}]
     # Nothing of the iOS version or what both share.
     assert not [path for _, path, _ in apple.sent if "IOS" in path or "/appInfo" in path]
+
+
+async def test_a_new_versions_review_details(hub: stores.Stores, apple: Apple) -> None:
+    """Benjamin, 2026-12-25: Apple refused the notes before there was a contact."""
+    apple.details = False
+    report = await appstore.push_report(hub, PLANETARINO, tvos=True)
+    assert {s.state for s in report.steps} == {"ok"}, report.steps
+    made = [(method, d["attributes"]) for method, path, d in apple.sent
+            if path.startswith("/appStoreReviewDetails")]  # fmt: skip
+    assert made == [
+        ("POST", {"contactPhone": "+49 1", "demoAccountRequired": False}),
+        ("PATCH", {"notes": "Use the remote."}),
+    ]
 
 
 async def test_missing_material_sends_nothing(hub: stores.Stores, apple: Apple) -> None:

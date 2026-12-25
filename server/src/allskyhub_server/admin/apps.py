@@ -31,6 +31,8 @@ from allskyhub_server.admin.deploy import API as GITHUB
 from allskyhub_server.admin.deploy import github_headers
 from allskyhub_server.admin.stores import (
     APP_PATHS,
+    CM_DONE,
+    CM_FAILED,
     OTHER_APPS,
     PACKAGE,
     AndroidJob,
@@ -45,13 +47,10 @@ from allskyhub_server.i18n import english, tr
 
 log = logging.getLogger(__name__)
 
-# Codemagic's build states that are over; anything else is still on its way.
-CM_DONE = frozenset({"finished"})
-CM_FAILED = frozenset({"failed", "canceled", "timeout", "skipped"})
 ACTIONS = (
     "setup", "build-android", "build-ios", "play-listing", "appstore",
     "review-play", "review-appstore", "apk", "build-test-apk", "build-screenshots",
-    "take-screenshots", "testflight", "play-listing-confirm",
+    "take-screenshots", "testflight", "play-listing-confirm", "check-tvos", "build-tvos",
 )  # fmt: skip
 # What the stores say, kept this long before the page asks again.
 LIVE_MAX_AGE = dt.timedelta(minutes=10)
@@ -83,6 +82,8 @@ APPLE_REVIEW_EN = {
 APPLE_REJECTED = {"REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 # main's commits read per app and path at most (GitHub's page); more show as "100+".
 COMMITS_MAX = 100
+# All the hub keeps: the newest ten and each app's newest per platform (Vault.add_build).
+BUILDS = 100
 COMMITS_DEFAULT_DAYS = 30  # how far back when no build is known
 
 
@@ -99,11 +100,12 @@ class Step:
     link_label: str = ""
     action: str | None = None  # one of ACTIONS
     label: str = ""
+    more: tuple[tuple[str, str], ...] = ()  # further links: address, label
 
 
 @dataclass(frozen=True)
 class Steps:
-    store: str  # "Android" or "iOS"
+    store: str  # "Android", "iOS" or "Apple TV"
     version: str
     steps: tuple[Step, ...]
 
@@ -123,7 +125,7 @@ class Steps:
 
 @dataclass(frozen=True)
 class Row:
-    store: str  # "Android" or "iOS"
+    store: str  # "Android", "iOS" or "Apple TV"
     tone: str  # done, todo, wait, fail
     status: str
     action: str | None = None  # one of ACTIONS
@@ -157,6 +159,8 @@ class Card:
     review_at: str = ""  # when the demo account was saved
     stores: bool = True  # False: only the test APK (OtherApp.stores)
     tv: bool = False  # OtherApp.tv
+    tvos: bool = False  # OtherApp.tvos_check
+    tvos_ready: bool = False  # its last check was green
     # The last Play listing transfer stopped and waits for a second button (playlisting.py).
     listing_waits: bool = False
 
@@ -236,6 +240,13 @@ async def refresh_live(stores: Stores) -> None:
                     )
                 except (StoreError, httpx.HTTPError, KeyError, ValueError) as exc:
                     log.info("live state %s at Apple: %s", key, exc)
+            if stores.vault.has("asc") and app is not None and app.tvos_release:
+                try:
+                    found["tvos"] = await appstore.tvos_build(
+                        client, stores.asc_auth, appstore.profile(app)
+                    )
+                except (StoreError, httpx.HTTPError, KeyError, ValueError) as exc:
+                    log.info("Apple TV build of %s at Apple: %s", key, exc)
             # Not while an App Bundle goes up: Google lets a new edit expire the upload's
             # (vinventory build 25, 2026-10-29: "This edit has expired").
             # Nor while the hub has an edit of its own open (listing, submission).
@@ -809,6 +820,85 @@ def ios_steps(
                verdict)  # fmt: skip
 
 
+TVOS = ("Check", "Gebaut", "Bei Apple")
+
+
+def tvos_steps(
+    key: str,
+    codemagic: bool,
+    check: dict[str, Any] | None,
+    build: dict[str, Any] | None,
+    apple: dict[str, str] | None = None,
+    version: str = "",
+) -> Steps:
+    """Apple TV (Benjamin, 2026-12-25): a check in the simulator, and only after a green one
+    the release build. Texts and submission for the App Store come later."""
+
+    def way(*done: Step) -> Steps:
+        return _steps("Apple TV", version, TVOS, *done)
+
+    def running(name: str, status: str, at: str, link: str | None) -> Step:
+        text = tr(f"Codemagic baut ({status or 'gestartet'}) …",
+                  f"Codemagic is building ({status or 'started'}) …")  # fmt: skip
+        return Step(name, "wait", text, at, link, _at_codemagic())
+
+    if not codemagic:
+        return way(Step("Check", "current", _not_set_up(), action="setup",
+                        label=tr("Einrichten", "Set up")))  # fmt: skip
+    if check is None:
+        return way(Step("Check", "current", tr("Baut die App und startet sie im Apple-TV-"
+                        "Simulator; bei Apple landet dabei nichts.", "Builds the app and starts it "
+                        "in the Apple TV simulator; nothing goes to Apple."),
+                        action="check-tvos", label=tr("Check starten", "Start check")))  # fmt: skip
+    status, at, link = str(check.get("status") or ""), str(check.get("at", "")), build_url(check)
+    built = (f"/admin/apps/check/{key}/xcodebuild.txt", tr("Bauprotokoll", "Build log"))
+    seen = (
+        (f"/admin/apps/check/{key}/start.png", tr("Bild ansehen", "View picture")),
+        (f"/admin/apps/check/{key}/log.txt", tr("Meldungen der App", "Messages of the app")),
+    )
+    if status in CM_FAILED:
+        return way(Step("Check", "fail", tr(f"Der letzte Check: {status}.",
+                        f"The last check: {status}."), at, link, _at_codemagic(), "check-tvos",
+                        tr("Neu prüfen", "Check again"), (built, *seen)))  # fmt: skip
+    if status not in CM_DONE:
+        return way(running("Check", status, at, link))
+    green = Step("Check", "done", tr("läuft im Simulator", "runs in the simulator"), at, link,
+                 "Codemagic ↗", more=(*seen, built))  # fmt: skip
+    if build is None or str(build.get("at", "")) < at:  # none yet, or from before this check
+        return way(green, Step("Gebaut", "current", tr("Der Check ist grün.", "The check is "
+                   "green."), action="build-tvos", label=_build_release()))  # fmt: skip
+    status, at, link = str(build.get("status") or ""), str(build.get("at", "")), build_url(build)
+    if status in CM_FAILED:
+        return way(green, Step("Gebaut", "fail", tr(f"Der letzte Build bei Codemagic: {status}.",
+                   f"The last build at Codemagic: {status}."), at, link, _at_codemagic(),
+                   "build-tvos", _build_again()))  # fmt: skip
+    if status not in CM_DONE:
+        return way(green, running("Gebaut", status, at, link))
+    made = Step("Gebaut", "done", tr("bei Codemagic", "at Codemagic"), at, link, "Codemagic ↗")
+    start, there = _when(at), _when((apple or {}).get("at", ""))
+    if apple is None or start is None or there is None or there < start:
+        return way(green, made, Step("Bei Apple", "store", tr("Hochgeladen; Apple zeigt den Build "
+                   "noch nicht.", "Uploaded; Apple does not show the build yet.")))  # fmt: skip
+    number, state = apple.get("build", ""), apple.get("state", "")
+    if state == "VALID":
+        return way(green, made, Step("Bei Apple", "done", f"Build {number} in TestFlight."))
+    if state == "PROCESSING":
+        return way(green, made, Step("Bei Apple", "store", tr(f"Apple verarbeitet Build {number}.",
+                   f"Apple is processing build {number}.")))  # fmt: skip
+    return way(green, made, Step("Bei Apple", "fail", tr(f"Apple nimmt Build {number} nicht an "
+               f"({state}).", f"Apple does not accept build {number} ({state}).")))  # fmt: skip
+
+
+def _newest(builds: list[dict[str, Any]], key: str, platform: str) -> dict[str, Any] | None:
+    return next((b for b in builds if b.get("platform") == platform and b.get("app") == key), None)
+
+
+async def tvos_ready(stores: Stores, app: OtherApp) -> bool:
+    """Whether the newest Apple TV check was green: only then a release build."""
+    check = _newest(await stores.recent_builds(limit=BUILDS), app.key, "tvos-check")
+    return check is not None and check.get("status") in CM_DONE
+
+
 def _build_number(text: str) -> str:
     """ "Build 57 gewählt." → "57"."""
     found = re.search(r"Build (\S+?)[ .]", text)
@@ -872,7 +962,7 @@ def _ios_way(
 
 async def cards(stores: Stores, only: str | None = None) -> list[Card]:
     """Every app's card, or only the one with the key ``only`` (a card polling itself)."""
-    builds = await stores.recent_builds(limit=10)
+    builds = await stores.recent_builds(limit=BUILDS)
     out: list[Card] = []
     for app in (None, *OTHER_APPS.values()):
         key = app.key if app else "allskyhub"
@@ -926,6 +1016,20 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
             )
         )
         card.steps.append(_ios_way(stores, app, key, ios_version, builds, live))
+        if app is not None and app.tvos_check:
+            check = _newest(builds, key, "tvos-check")
+            card.tvos = True
+            card.tvos_ready = check is not None and check.get("status") in CM_DONE
+            card.steps.append(
+                tvos_steps(
+                    key,
+                    bool(stores.other_app_id(app)),
+                    check,
+                    _newest(builds, key, "tvos"),
+                    cast(dict[str, str] | None, live.get("tvos")),
+                    version,
+                )
+            )
         card.rows = [s.row for s in card.steps]
         listing = stores.listing_state(app)
         pushed = appstore.state(stores, app)

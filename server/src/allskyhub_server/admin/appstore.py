@@ -532,12 +532,14 @@ async def push(
 
 
 async def _newest_build(api: _Api, app_id: str) -> dict[str, Any] | None:
-    """The newest build Apple has processed, its export compliance answered."""
+    """The newest iOS build Apple has processed, its export compliance answered. Only iOS:
+    Planetarino's Apple TV builds are under the same app at Apple."""
     builds = await api.items(
         "/builds",
         "Builds",
         **{
             "filter[app]": app_id,
+            "filter[preReleaseVersion.platform]": "IOS",
             "filter[processingState]": "VALID",
             "filter[expired]": "false",
             "sort": "-uploadedDate",
@@ -1286,6 +1288,32 @@ async def live(client: httpx.AsyncClient, auth: Auth, p: Profile) -> list[dict[s
         {"version": str(_dict(v.get("attributes")).get("versionString", "")), "state": _state(v)}
         for v in versions
     ]
+
+
+async def tvos_build(client: httpx.AsyncClient, auth: Auth, p: Profile) -> dict[str, str] | None:
+    """The newest Apple TV build Apple has: number, state (PROCESSING, VALID, ...), upload."""
+    api = _Api(client, auth)
+    apps = await api.items("/apps", "App", **{"filter[bundleId]": p.package})
+    if not apps:
+        return None
+    builds = await api.items(
+        "/builds",
+        "Builds",
+        **{
+            "filter[app]": str(apps[0]["id"]),
+            "filter[preReleaseVersion.platform]": "TV_OS",
+            "sort": "-uploadedDate",
+            "limit": "1",
+        },
+    )
+    if not builds:
+        return None
+    attrs = _dict(builds[0].get("attributes"))
+    return {
+        "build": str(attrs.get("version", "")),
+        "state": str(attrs.get("processingState", "")),
+        "at": str(attrs.get("uploadedDate", "")),
+    }
 
 
 # A version Apple has approved or released takes no new builds ("Invalid Pre-Release

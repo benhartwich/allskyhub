@@ -991,8 +991,8 @@ async def test_admin_page_offers_the_further_app(
     monkeypatch.setitem(app_state(app), "stores", stores.Stores(tmp_path, "benhartwich/allskyhub"))
     page = await client.get("/admin/apps")
     assert 'id="app-bortle"' in page.text
-    # Five apps, both stores: in the card and in "Was ist zu tun?".
-    assert page.text.count("Noch nicht eingerichtet.") == 20
+    # Five apps, both stores, and Planetarino for Apple TV: in the card and in "Was ist zu tun?".
+    assert page.text.count("Noch nicht eingerichtet.") == 22
     page = await client.get("/admin")
     token = csrf_from(page.text)
     r = await client.post(

@@ -147,7 +147,9 @@ async def test_event_notifications(
 
         third = later.model_copy(update={"id": "meteor-20261008T215112Z"})
         await send(ws, third)  # within 10 minutes: throttled
-        await asyncio.sleep(0.3)
+        # Handled only after the clear() below, it would count as new (CI, 2026-12-25).
+        await _stored(client, auth, dev.device_id, third.id)
+        await _hub_tasks_done()
         assert len(fake_push.sent) == 1
 
     # A detection from days ago (an import, a long outage) never notifies.
@@ -160,16 +162,12 @@ async def test_event_notifications(
         # SPEC §6.4: an imported detection never notifies, however recent.
         imported = first.model_copy(update={"id": "meteor-20261008T215212Z", "imported": True})
         await send(ws, imported)
-        await asyncio.sleep(0.3)
+        for event in (old, imported):
+            await _stored(client, auth, dev.device_id, event.id)
+        await _hub_tasks_done()
     assert fake_push.sent == []
-    # The hub stores events in the background; a slow runner needs longer than 0.3 s.
-    imported_flags: dict[str, object] = {}
-    for _ in range(50):
-        listed = (await client.get(f"/api/v1/cameras/{dev.device_id}/events", headers=auth)).json()
-        imported_flags = {e["id"]: e["data"].get("imported") for e in listed}
-        if "meteor-20261008T215212Z" in imported_flags:
-            break
-        await asyncio.sleep(0.1)
+    listed = (await client.get(f"/api/v1/cameras/{dev.device_id}/events", headers=auth)).json()
+    imported_flags = {e["id"]: e["data"].get("imported") for e in listed}
     assert imported_flags["meteor-20261008T215212Z"] is True
 
     # SPEC §6.4 Trail verdicts: a streak the camera judged no meteor never notifies, also

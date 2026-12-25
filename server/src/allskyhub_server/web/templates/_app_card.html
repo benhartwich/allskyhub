@@ -76,7 +76,7 @@
   <details data-fold="apps-{{ card.key }}-more">
     <summary>{{ t('Mehr: neu bauen, Store-Einträge, Protokolle', 'More: build again, store listings, logs') }}</summary>
     <div class="row-links wrap">
-      {% for action in (('build-android', 'build-ios', 'testflight', 'apk', 'setup') if card.listing_by_hand else ('build-android', 'build-ios', 'build-screenshots', 'take-screenshots', 'play-listing', 'appstore', 'apk', 'setup')) %}
+      {% for action in (('build-android', 'build-ios', 'build-screenshots', 'take-screenshots', 'testflight', 'play-listing', 'appstore', 'apk', 'setup') if card.tv else ('build-android', 'build-ios', 'build-screenshots', 'take-screenshots', 'play-listing', 'appstore', 'apk', 'setup')) %}
       {% if not (action == 'build-android' and android_busy) and (card.screenshots or action not in ('build-screenshots', 'take-screenshots')) %}
       <form method="post" action="/admin/apps" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -102,8 +102,8 @@
       </form>
     </details>
     {% endif %}
-    {% if card.listing_by_hand %}
-    <p class="muted small">{{ t('Gebaut wird immer main: Android auf diesem Server (danach im internen Test bei Google Play), iOS bei Codemagic (danach in TestFlight für eigene Tester). Store-Einträge, Bilder und Apples Prüfung pflegst du in der Play Console und in App Store Connect. „Öffentlicher TestFlight-Link“ gibt den neuesten iOS-Build zur Beta-Prüfung an Apple; danach kann ihn jeder mit dem Link installieren. Nach jedem neuen Build noch einmal drücken. Amazon nimmt dasselbe App Bundle, von Hand hochgeladen. „Einrichten“ prüft die Zugänge und legt fehlende Schlüssel an.', 'Always main is built: Android on this server (then in internal testing on Google Play), iOS at Codemagic (then in TestFlight for your own testers). Keep the store listings, pictures and Apple\'s review in the Play Console and App Store Connect. "Public TestFlight link" hands the newest iOS build to Apple\'s beta review; after that anyone with the link can install it. Press it again after each new build. Amazon takes the same App Bundle, uploaded by hand. "Set up" checks the access keys and makes missing keys.') }}</p>
+    {% if card.tv %}
+    <p class="muted small">{{ t('Gebaut wird immer main: Android auf diesem Server (danach im internen Test bei Google Play), iOS bei Codemagic (danach in TestFlight). Store-Texte und Bilder kommen aus dem Repository. „Google-Play-Eintrag übertragen“ veröffentlicht nichts; steht bei Google schon etwas anderes, fragt der Hub erst. „App Store übertragen“ ersetzt die Texte und Bilder der Version in Vorbereitung. „Öffentlicher TestFlight-Link“ gibt nur den neuesten iOS-Build zur Beta-Prüfung an Apple; danach kann ihn jeder mit dem Link installieren. Amazon nimmt dasselbe App Bundle, von Hand hochgeladen. „Einrichten“ prüft die Zugänge und legt fehlende Schlüssel an.', 'Always main is built: Android on this server (then in internal testing on Google Play), iOS at Codemagic (then in TestFlight). Store texts and pictures come from the repository. "Send Google Play listing" publishes nothing; if Google already has something else, the hub asks first. "Send to App Store" replaces the texts and pictures of the version in preparation. "Public TestFlight link" only hands the newest iOS build to Apple\'s beta review; after that anyone with the link can install it. Amazon takes the same App Bundle, uploaded by hand. "Set up" checks the access keys and makes missing keys.') }}</p>
     {% elif en %}
     <p class="muted small">Always <code>main</code> is built: Android on this server (then in internal testing on Google Play), iOS at Codemagic (then in TestFlight). The store texts come from the repository, and so do the screenshots, unless "Make screenshots" (the real app at Codemagic in the simulator and emulator) followed by "Take over screenshots" fetched newer ones. "Set up" checks the access keys and makes missing keys. "Fetch APK for download" downloads Google's installable APK of the last App Bundle and offers it publicly for download.</p>
     {% else %}
@@ -137,6 +137,14 @@
     </ul>
     {% endif %}
     {% endfor %}
+    {% if card.listing_waits %}
+    <form method="post" action="/admin/apps" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="app" value="{{ card.key }}">
+      <input type="hidden" name="action" value="play-listing-confirm">
+      <button type="submit" class="secondary">{{ titles['play-listing-confirm'] }}</button>
+    </form>
+    {% endif %}
   </details>
   {% endif %}
 </section>

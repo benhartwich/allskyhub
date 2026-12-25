@@ -308,7 +308,6 @@ async def other_app(
         other is None
         or not other.stores
         or action not in ("setup", "build", "android", "play", "appstore")
-        or (other.listing_by_hand and action in ("play", "appstore"))
     ):
         return await page(request, db, session, 400, error=tr("Unbekannte App.", "Unknown app."))
     stores: admin_stores.Stores = request.app.state.stores
@@ -369,11 +368,7 @@ async def submit_review(
     """Submit to the stores' review: Apple's App Store, Google Play's production."""
     admin_only(session, settings)
     other = admin_stores.OTHER_APPS.get(app) if app else None
-    if (
-        (app and (other is None or not other.stores))
-        or store not in ("appstore", "play")
-        or (other is not None and other.listing_by_hand and store != "play")
-    ):
+    if (app and (other is None or not other.stores)) or store not in ("appstore", "play"):
         return await page(
             request,
             db,

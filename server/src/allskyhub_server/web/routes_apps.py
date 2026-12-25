@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from allskyhub_server.admin import apps, appstore
+from allskyhub_server.admin import apps, appstore, playlisting
 from allskyhub_server.admin import stores as admin_stores
 from allskyhub_server.auth.sessions import SessionInfo
 from allskyhub_server.i18n import english, tr
@@ -28,6 +28,7 @@ TITLES = {
     "build-android": "Android-Release bauen",
     "build-ios": "iOS-Release bauen",
     "play-listing": "Google-Play-Eintrag übertragen",
+    "play-listing-confirm": "Google-Play-Eintrag ersetzen",
     "appstore": "App Store übertragen",
     "review-play": "Android zur Prüfung einreichen",
     "review-appstore": "iOS zur Prüfung einreichen",
@@ -42,6 +43,7 @@ TITLES_EN = {
     "build-android": "Build Android release",
     "build-ios": "Build iOS release",
     "play-listing": "Send Google Play listing",
+    "play-listing-confirm": "Replace Google Play listing",
     "appstore": "Send to App Store",
     "review-play": "Submit Android for review",
     "review-appstore": "Submit iOS for review",
@@ -135,18 +137,7 @@ async def apps_action(
             400,
             error=f"{other.title}: " + tr("nur die Test-APK.", "only the test APK."),
         )
-    if other is not None and other.listing_by_hand and action not in apps.BY_HAND_ACTIONS:
-        return await apps_page(
-            request,
-            session,
-            400,
-            error=f"{other.title}: "
-            + tr(
-                "Store-Einträge und Apples Prüfung gehen von Hand.",
-                "store listings and Apple's review are done by hand.",
-            ),
-        )
-    if action == "testflight" and (other is None or not other.listing_by_hand):
+    if action == "testflight" and (other is None or not other.tv):
         return await apps_page(
             request,
             session,
@@ -204,15 +195,7 @@ async def apps_action(
                     "Codemagic builds (about 20 minutes) and sends the build to TestFlight.",
                 )
             )
-            if version and other is not None and other.listing_by_hand:
-                notice += " " + tr(
-                    f"Die Version auf main ist im App Store schon freigegeben; dieser Build "
-                    f"bekommt automatisch {version}. „Neu in dieser Version“ trägst du in App "
-                    "Store Connect ein.",
-                    f"The version on main is already approved in the App Store; this build "
-                    f'gets {version} automatically. Enter "What\'s new" in App Store Connect.',
-                )
-            elif version:
+            if version:
                 notice += " " + tr(
                     f"Die Version auf main ist im App Store schon freigegeben; dieser Build "
                     f"bekommt automatisch {version}, mit einem Standardtext unter „Neu in "
@@ -221,7 +204,13 @@ async def apps_action(
                     f'gets {version} automatically, with a standard text under "What\'s new".',
                 )
             return await apps_page(request, session, notice=f"{name}: {notice}")
-        if action == "play-listing":
+        if action == "play-listing-confirm":
+            if other is None or playlisting.waiting(stores, other.key) is None:
+                raise admin_stores.StoreError(
+                    tr("Hier wartet nichts auf dich.", "Nothing is waiting for you here.")
+                )
+            started = stores.start_listing(by, other, confirmed=True)
+        elif action == "play-listing":
             started = stores.start_listing(by, other)
         elif action == "appstore":
             started = appstore.start(stores, by, other)

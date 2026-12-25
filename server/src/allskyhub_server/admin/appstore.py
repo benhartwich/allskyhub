@@ -86,9 +86,9 @@ LIVE_FILE = "live-{key}.json"
 
 def listing_version(stores: Stores, app: OtherApp) -> str:
     """A further app's version, from its repository as the last listing fetch left it
-    (listings/<key>/), else its fixed fallback. Without listing fetches
-    (``listing_by_hand``) main's, as last asked (apps.refresh_live)."""
-    if app.listing_by_hand:
+    (listings/<key>/), else its fixed fallback. A TV app's is main's,
+    as last asked (apps.refresh_live)."""
+    if app.tv:
         main = (stores.vault.read_json(LIVE_FILE.format(key=app.key)) or {}).get("main_version")
         return main if isinstance(main, str) else app.version
     return app_version(stores.vault.root / "listings" / app.key / app.version_name, app.version)
@@ -242,6 +242,7 @@ class Profile:
     what_to_test: dict[str, str]
     # Age-rating answers that differ from "none"/"no" (stores.OtherApp.age_rating).
     age_rating: dict[str, Any] = field(default_factory=dict[str, Any])
+    no_account: bool = False  # stores.OtherApp.no_account
 
     @property
     def state_file(self) -> str:
@@ -277,6 +278,7 @@ def profile(app: OtherApp | None) -> Profile:
         version=app.version,
         what_to_test=app.what_to_test,
         age_rating=app.age_rating,
+        no_account=app.no_account,
     )
 
 
@@ -354,7 +356,10 @@ def texts(locale: str, root: Path = APPSTORE, play: Path = LISTING) -> dict[str,
         "subtitle": read(own, "subtitle.txt"),
         "keywords": read(own, "keywords.txt"),
         "promotionalText": read(own, "promotional_text.txt"),
-        "description": read(play / locale, "full_description.txt"),
+        # Its own where the Play text does not fit (Planetarino: a TV there, an iPhone here).
+        "description": read(own, "description.txt")
+        if (own / "description.txt").is_file()
+        else read(play / locale, "full_description.txt"),
     }
 
 
@@ -475,6 +480,8 @@ async def push(
         update = any(_state(v) in RELEASED for v in versions)
         await _version_texts(api, report, version, root, play, p, made, update, ipad, automatic)
         await _soft(report, "Prüfnotizen", _review_notes(api, str(version["id"]), root))
+        if p.no_account:
+            await _soft(report, "Prüfkontakt", _review_contact(api, app_id, str(version["id"])))
 
     build = await _newest_build(api, app_id)
     if build is not None:
@@ -513,7 +520,9 @@ async def push(
     report.add(
         "Noch in App Store Connect",
         "warn",
-        "App-Datenschutz, Preis und Länder, Kontakt und Testkonto für die Prüfung, die "
+        "App-Datenschutz, Preis und Länder; dann hier „zur Prüfung einreichen“."
+        if p.no_account
+        else "App-Datenschutz, Preis und Länder, Kontakt und Testkonto für die Prüfung, die "
         "Bildschirmaufnahme als Anhang unter App-Review-Informationen; dann hier „zur "
         "Prüfung einreichen“.",
     )
@@ -876,18 +885,40 @@ async def _beta_detail(api: _Api, app_id: str) -> dict[str, Any]:
     return _dict((await api.call("GET", path, "Beta-Prüfkontakt")).get("data"))
 
 
-async def _own_contact(api: _Api, app_id: str) -> None:
-    """The review contact of allskyhub's own beta (the same developer) for an app whose App
-    Store entry is kept by hand; never its test account."""
+async def _developer(api: _Api) -> dict[str, Any]:
+    """The review contact of allskyhub's own beta (the same developer), for an app without
+    accounts; never its test account."""
     apps = await api.items("/apps", "App", **{"filter[bundleId]": PACKAGE})
     if not apps:
-        return
+        return {}
     own = _dict((await _beta_detail(api, str(apps[0]["id"]))).get("attributes"))
-    contact = {k: v for k, v in own.items() if k.startswith("contact")}
-    await _fill_beta_contact(api, app_id, contact)
+    return {k: v for k, v in own.items() if k.startswith("contact") and k in REVIEW_FIELDS}
 
 
-async def _fill_beta_contact(api: _Api, app_id: str, review: dict[str, Any]) -> None:
+async def _own_contact(api: _Api, app_id: str) -> None:
+    await _fill_beta_contact(api, app_id, await _developer(api), no_account=True)
+
+
+async def _review_contact(api: _Api, app_id: str, version: str) -> str:
+    """Contact and "no sign-in needed" for the App Review and the beta review of an app
+    without accounts; what is entered there already stays."""
+    developer = await _developer(api)
+    path = f"/appStoreVersions/{version}/appStoreReviewDetail"
+    detail = _dict((await api.call("GET", path, "Prüfkontakt")).get("data"))
+    have = _dict(detail.get("attributes"))
+    new = {k: v for k, v in developer.items() if v and have.get(k) in (None, "")}
+    if have.get("demoAccountRequired") is not False:
+        new["demoAccountRequired"] = False
+    if new and detail.get("id"):
+        body = {"data": {"type": "appStoreReviewDetails", "id": detail["id"], "attributes": new}}
+        await api.call("PATCH", f"/appStoreReviewDetails/{detail['id']}", "Prüfkontakt", body=body)
+    await _fill_beta_contact(api, app_id, developer, no_account=True)
+    return "Kontakt wie bei allskyhub, ohne Testkonto."
+
+
+async def _fill_beta_contact(
+    api: _Api, app_id: str, review: dict[str, Any], no_account: bool = False
+) -> None:
     beta = await _beta_detail(api, app_id)
     have = _dict(beta.get("attributes"))
     missing = {
@@ -895,6 +926,8 @@ async def _fill_beta_contact(api: _Api, app_id: str, review: dict[str, Any]) -> 
         for k in REVIEW_FIELDS
         if review.get(k) not in (None, "") and have.get(k) in (None, "")
     }
+    if no_account and have.get("demoAccountRequired") is not False:
+        missing["demoAccountRequired"] = False
     if not missing or not beta.get("id"):
         return
     body = {"data": {"type": "betaAppReviewDetails", "id": beta["id"], "attributes": missing}}
@@ -984,7 +1017,7 @@ async def testflight(
     client: httpx.AsyncClient, auth: Auth, report: Report, p: Profile, about: dict[str, str]
 ) -> None:
     """Only the public TestFlight link: the newest build into the external group and to
-    Apple's beta review. The App Store entry stays untouched (``listing_by_hand``)."""
+    Apple's beta review. The App Store entry stays untouched."""
     api = _Api(client, auth)
     apps = await api.items("/apps", "App", **{"filter[bundleId]": p.package})
     if not apps:

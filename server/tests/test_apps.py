@@ -490,7 +490,7 @@ async def test_krok_only_a_test_apk(
     assert (await client.get("/download/krok-test.apk")).content == b"PK\x03\x04krok"
 
 
-async def test_planetarino_keeps_its_listings_by_hand(
+async def test_planetarino_on_the_apps_page(
     app: FastAPI,
     client: httpx.AsyncClient,
     settings: Settings,
@@ -498,7 +498,7 @@ async def test_planetarino_keeps_its_listings_by_hand(
     tmp_path: Path,
 ) -> None:
     """Benjamin, 2026-12-23: Planetarino for the TV, Google Play and a test APK; 2026-12-24:
-    also iOS at Codemagic. The hub never sends its listings or submits it to Apple."""
+    also iOS at Codemagic; 2026-12-25: its store listings too."""
     started: list[tuple[str, Any]] = []
     groups: list[str] = []
 
@@ -548,11 +548,10 @@ async def test_planetarino_keeps_its_listings_by_hand(
     assert "Version 0.1.6" in text
     assert 'value="setup"' in text
     assert 'value="build-ios"' in text
-    assert 'value="play-listing"' not in text
-    assert 'value="appstore"' not in text
-    for action in ("appstore", "review-appstore", "play-listing"):
-        r = await act(action)
-        assert "gehen von Hand" in r.text
+    assert 'value="play-listing"' in text
+    assert 'value="play-listing-confirm"' not in text  # nothing waits
+    assert 'value="appstore"' in text
+    assert "Hier wartet nichts" in (await act("play-listing-confirm")).text
     r = await act("build-ios")
     assert "Erst „Prüfen und einrichten“" in r.text
     assert not (tmp_path / "android-release" / "request").exists()
@@ -567,8 +566,7 @@ async def test_planetarino_keeps_its_listings_by_hand(
     assert "schickt den Build nach TestFlight" in r.text
     assert [body["workflow_id"] for _, body in started] == ["ios-release"]
     text = await card()
-    assert "TestFlight für eigene Tester" in text
-    assert 'value="appstore"' not in text  # nothing to send from here
+    assert "Jetzt Texte, Screenshots und Build zum App Store übertragen" in text
 
     async def closed(*_: object) -> str:  # Apple has released main's version
         return "0.1.7"
@@ -576,7 +574,6 @@ async def test_planetarino_keeps_its_listings_by_hand(
     monkeypatch.setattr(appstore, "choose_version", closed)
     r = await act("build-ios")
     assert "bekommt automatisch 0.1.7" in r.text
-    assert "Standardtext" not in r.text  # the hub sends no texts for it
     assert started[-1][1]["environment"] == {"variables": {"APP_VERSION": "0.1.7"}}
 
     r = await act("build-android")
@@ -678,7 +675,10 @@ async def test_planetarinos_public_testflight_link(
     by_path = {path: data for _, path, data in sent}
     assert by_path["/betaGroups/G/relationships/builds"] == [{"type": "builds", "id": "B7"}]
     # The developer's own contact, never allskyhub's test account.
-    assert by_path["/betaAppReviewDetails/PLAN"]["attributes"] == {"contactPhone": "+49 1"}
+    assert by_path["/betaAppReviewDetails/PLAN"]["attributes"] == {
+        "contactPhone": "+49 1",
+        "demoAccountRequired": False,
+    }
     about = [data["attributes"] for _, path, data in sent if path == "/betaAppLocalizations"]
     assert [a["locale"] for a in about] == ["de-DE", "en-US"]
     assert about[0]["privacyPolicyUrl"] == "https://planetarino.org/datenschutz"

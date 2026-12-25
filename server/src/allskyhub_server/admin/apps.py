@@ -26,7 +26,7 @@ from typing import Any, cast
 
 import httpx
 
-from allskyhub_server.admin import appstore
+from allskyhub_server.admin import appstore, playlisting
 from allskyhub_server.admin.deploy import API as GITHUB
 from allskyhub_server.admin.deploy import github_headers
 from allskyhub_server.admin.stores import (
@@ -51,12 +51,7 @@ CM_FAILED = frozenset({"failed", "canceled", "timeout", "skipped"})
 ACTIONS = (
     "setup", "build-android", "build-ios", "play-listing", "appstore",
     "review-play", "review-appstore", "apk", "build-test-apk", "build-screenshots",
-    "take-screenshots", "testflight",
-)  # fmt: skip
-# The ones for an app whose listings are kept by hand (OtherApp.listing_by_hand).
-BY_HAND_ACTIONS = (
-    "setup", "build-android", "build-ios", "review-play", "apk", "build-test-apk",
-    "testflight",
+    "take-screenshots", "testflight", "play-listing-confirm",
 )  # fmt: skip
 # What the stores say, kept this long before the page asks again.
 LIVE_MAX_AGE = dt.timedelta(minutes=10)
@@ -161,7 +156,9 @@ class Card:
     review_login: str | None = None
     review_at: str = ""  # when the demo account was saved
     stores: bool = True  # False: only the test APK (OtherApp.stores)
-    listing_by_hand: bool = False  # OtherApp.listing_by_hand
+    tv: bool = False  # OtherApp.tv
+    # The last Play listing transfer stopped and waits for a second button (playlisting.py).
+    listing_waits: bool = False
 
     @property
     def waiting(self) -> bool:
@@ -704,7 +701,6 @@ def ios_steps(
     review: dict[str, Any] | None,
     apple: list[dict[str, str]] | None = None,
     version: str = "",
-    by_hand: bool = False,
 ) -> Steps:
     def way(*done: Step) -> Steps:
         return _steps("iOS", version, IOS, *done)
@@ -761,13 +757,6 @@ def ios_steps(
         "todo",
         tr(f"zuletzt: {version} abgelehnt", f"last: {version} rejected") if rejected else note,
     )
-    if by_hand:  # Codemagic uploaded it; texts and review are not the hub's (listing_by_hand)
-        text = tr("Bei Apple hochgeladen; nach der Verarbeitung (meist 10–30 Minuten) in "
-                  "TestFlight für eigene Tester. Texte und Einreichung gehen von Hand in App "
-                  "Store Connect.", "Uploaded to Apple; after processing (mostly 10–30 minutes) "
-                  "in TestFlight for your own testers. Texts and submission are done by hand in "
-                  "App Store Connect.")  # fmt: skip
-        return Steps("iOS", version, (made, Step("TestFlight", "done", text), verdict))
     if pushed and pushed.get("running"):
         return way(made, Step("Übertragen", "wait", tr("Die Übertragung zum App Store läuft …",
                                                        "Sending to the App Store …")),
@@ -878,7 +867,6 @@ def _ios_way(
         stores.vault.read_json(review_file(key, "appstore")),
         live.get("apple"),
         version,
-        by_hand=app is not None and app.listing_by_hand,
     )
 
 
@@ -910,9 +898,10 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
         commits = cast(list[dict[str, str]] | None, live.get("commits"))
         main = cast(str | None, live.get("main_version"))
         ios_version = version
-        if app is not None and app.listing_by_hand:
-            # No listing fetch keeps a copy of its version: main's own counts.
-            card.listing_by_hand = True
+        if app is not None and app.tv:
+            # Its version is main's own, not the last listing fetch's.
+            card.tv = True
+            card.listing_waits = playlisting.waiting(stores, key) is not None
             built = str((job.latest or {}).get("version") or "")
             version = built if not main or _newer(built, main) else main
             version = card.version = version or app.version

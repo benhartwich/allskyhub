@@ -216,7 +216,7 @@ class OtherApp:
     categories: tuple[str, str] = ("", "")
     version: str = "1.0.0"
     what_to_test: dict[str, str] = field(default_factory=dict[str, str])
-    # What the app is, for TestFlight, where no store/ folder says it (listing_by_hand).
+    # What the app is, for the TestFlight link alone (appstore.testflight_report).
     about: dict[str, str] = field(default_factory=dict[str, str])
     # Where its version is: a Flutter app's pubspec.yaml, or an Expo app's app.json.
     version_file: str = "pubspec.yaml"
@@ -229,12 +229,17 @@ class OtherApp:
     # False: nothing in the stores, only the test APK (Wichtl, Benjamin 2026-11-08: no
     # store before 2027); Apple, Google Play and Codemagic are never asked for it.
     stores: bool = True
-    # Its store listings are kept by hand (Planetarino, Benjamin 2026-12-23): a TV app has a
-    # banner and TV screenshots, which push_listing does not know. The hub builds it for
-    # Google's internal test and TestFlight (appstore.testflight_report: the public link)
-    # and never touches the stores' texts, pictures or the App Store review; its version is
-    # main's own, as no listing fetch keeps a copy.
-    listing_by_hand: bool = False
+    # A TV app (Planetarino, Benjamin 2026-12-23): its Google Play listing, with TV banner
+    # and TV screenshots, goes through playlisting.py, which asks before it replaces
+    # anything; Android always takes main's version. The App Store entry is sent like every
+    # app's (Benjamin, 2026-12-25), the TestFlight link also on its own (testflight_report).
+    tv: bool = False
+    # No sign-in: Apple's reviewers are told that no test account is needed, and get the
+    # developer's contact as in allskyhub's own beta (appstore.py).
+    no_account: bool = False
+    # Its Xcode project in the repository, for "runs on iPad" (appstore.on_ipad); empty:
+    # Flutter's place next to the version file.
+    xcode_project: str = ""
     # App Store age-rating answers other than "none"/"no" (appstore.AGE_RATING).
     age_rating: dict[str, Any] = field(default_factory=dict[str, Any])
     # The folders whose commits change the app (admin/apps.py, "N neue Commits"); empty:
@@ -406,7 +411,10 @@ OTHER_APPS = {
         version_file="pyproject.toml",
         private=True,
         test_apk=True,
-        listing_by_hand=True,
+        categories=("EDUCATION", "REFERENCE"),
+        tv=True,
+        no_account=True,
+        xcode_project="ios/Planetarino.xcodeproj/project.pbxproj",
         app_paths=(
             "android",
             "ios",
@@ -454,7 +462,9 @@ PRIVATE_TARBALL = "https://api.github.com/repos/{repo}/tarball/main"
 LISTING_MAX_BYTES = 200_000_000
 
 
-def extract_listing(tarball: bytes, dest: Path, version_file: str = "pubspec.yaml") -> Path:
+def extract_listing(
+    tarball: bytes, dest: Path, version_file: str = "pubspec.yaml", xcode_project: str = ""
+) -> Path:
     """Unpack only ``store/`` and the file with the app's version (``pubspec.yaml``, or
     an Expo app's ``app.json``, kept under its own name) of a GitHub tarball into
     ``dest`` (replaced), with the tarfile data filter: no links, devices or paths
@@ -464,7 +474,7 @@ def extract_listing(tarball: bytes, dest: Path, version_file: str = "pubspec.yam
     import shutil
     import tarfile
 
-    project = (Path(version_file).parent / IOS_PROJECT).as_posix()
+    project = xcode_project or (Path(version_file).parent / IOS_PROJECT).as_posix()
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
@@ -1727,8 +1737,8 @@ class Stores:
             # Imported here: appstore imports this module.
             from allskyhub_server.admin import appstore
 
-            # Not for a listing kept by hand: Planetarino's Gradle build takes main's.
-            if version is None and not (app and app.listing_by_hand):
+            # Not for a TV app: Planetarino's Gradle build takes main's.
+            if version is None and not (app and app.tv):
                 version = appstore.automatic(self, app)
             self.request_android(by, app, version)
             return "local"
@@ -2424,7 +2434,9 @@ class Stores:
             "fullDescription": (folder / "full_description.txt").read_text().strip(),
         }
 
-    def start_listing(self, by: str, other: OtherApp | None = None) -> bool:
+    def start_listing(
+        self, by: str, other: OtherApp | None = None, confirmed: bool = False
+    ) -> bool:
         """Push the listing in the background (it takes longer than the proxy waits for a
         page); False while one is still running. The result lands in ``listing.json``
         (``listing-<app>.json`` for a further app)."""
@@ -2436,7 +2448,7 @@ class Stores:
 
         async def run() -> Report:
             try:
-                report = await self.push_listing(other)
+                report = await self.push_listing(other, confirmed)
             except Exception:  # a bug, not Google: say so instead of "restarted"
                 log.exception("store listing push failed")
                 report = Report()
@@ -2471,8 +2483,11 @@ class Stores:
             ]}  # fmt: skip
         return state
 
-    async def push_listing(self, other: OtherApp | None = None) -> Report:
-        """Texts, icon, feature graphic and screenshots of every language to Play."""
+    async def push_listing(self, other: OtherApp | None = None, confirmed: bool = False) -> Report:
+        """Texts, icon, feature graphic and screenshots of every language to Play.
+        ``confirmed`` counts only for an app of playlisting.py."""
+        from allskyhub_server.admin import playlisting
+
         report = Report()
         if not self.vault.has("play"):
             report.add("Store-Eintrag", "warn", "Kein Google-Play-Dienstkonto hinterlegt.")
@@ -2483,7 +2498,10 @@ class Stores:
         client = self._client or httpx.AsyncClient(timeout=UPLOAD_TIMEOUT)
         try:
             async with self.play_edits:
-                await self._push_listing(client, report, other)
+                if other and other.tv:
+                    await playlisting.push(self, client, report, other, confirmed)
+                else:
+                    await self._push_listing(client, report, other)
         except StoreError as exc:
             report.add("Store-Eintrag", "fail", str(exc))
         except httpx.HTTPError as exc:
@@ -2510,7 +2528,9 @@ class Stores:
             hint = " (hat das GitHub-Token Lesezugriff darauf?)" if app.private else ""
             raise StoreError(f"Store-Dateien von {app.repo} nicht ladbar ({r.status_code}){hint}.")
         dest = self.vault.root / "listings" / app.key
-        return await asyncio.to_thread(extract_listing, r.content, dest, app.version_file)
+        return await asyncio.to_thread(
+            extract_listing, r.content, dest, app.version_file, app.xcode_project
+        )
 
     async def _push_listing(
         self, client: httpx.AsyncClient, report: Report, other: OtherApp | None = None

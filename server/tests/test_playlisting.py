@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from allskyhub_server.admin import apps, appstore, playlisting, stores
+from allskyhub_server.admin.stores import StoreError
 from tests.test_stores import _play_json, _png  # pyright: ignore[reportPrivateUsage]
 
 APP = stores.OTHER_APPS["planetarino"]
@@ -273,3 +274,43 @@ async def test_the_app_store_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert sent["PATCH /betaAppReviewDetails/PLAN"] == [{"demoAccountRequired": False}]
     assert "s3cret" not in json.dumps(sent)
     assert not [key for key in sent if "Submission" in key]  # nothing to review by itself
+
+
+@pytest.mark.parametrize("status", [200, 404])
+@pytest.mark.parametrize("refused", [False, True])
+async def test_the_review_contact_without_a_detail(status: int, refused: bool) -> None:
+    """No review detail at Apple yet: it is made; a refusal never quotes the number."""
+    sent: list[tuple[str, str, Any]] = []
+
+    def apple(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/v1")
+        if request.method != "GET":
+            sent.append((request.method, path, json.loads(request.content)["data"]))
+            if refused and path == "/appStoreReviewDetails":
+                return httpx.Response(409, json={"errors": [{"detail": "bad phone +49 1"}]})
+            return httpx.Response(200, json={"data": {}})
+        if path == "/apps":
+            return httpx.Response(200, json={"data": [{"id": "HUB"}]})
+        if path.startswith("/appStoreVersions/"):
+            return httpx.Response(status, json={"data": None})
+        attributes = {"contactPhone": "+49 1"} if "/HUB/" in path else {}
+        return httpx.Response(200, json={"data": {"id": "B", "attributes": attributes}})
+
+    api = appstore._Api(  # pyright: ignore[reportPrivateUsage]
+        httpx.AsyncClient(transport=httpx.MockTransport(apple)), lambda: {}
+    )
+    step = appstore._review_contact(api, "PLAN", "V")  # pyright: ignore[reportPrivateUsage]
+    if refused:
+        with pytest.raises(StoreError) as error:
+            await step
+        assert "HTTP 409" in str(error.value)
+        assert "+49" not in str(error.value)
+    else:
+        assert "kein Testkonto" in await step
+    wanted = {"contactPhone": "+49 1", "demoAccountRequired": False}
+    assert [(m, p, d["attributes"]) for m, p, d in sent] == [
+        ("POST", "/appStoreReviewDetails", wanted),
+        ("PATCH", "/betaAppReviewDetails/B", wanted),  # also after a refusal
+    ]
+    version = {"data": {"type": "appStoreVersions", "id": "V"}}
+    assert sent[0][2]["relationships"] == {"appStoreVersion": version}

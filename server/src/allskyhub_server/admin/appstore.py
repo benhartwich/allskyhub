@@ -903,17 +903,36 @@ async def _review_contact(api: _Api, app_id: str, version: str) -> str:
     """Contact and "no sign-in needed" for the App Review and the beta review of an app
     without accounts; what is entered there already stays."""
     developer = await _developer(api)
-    path = f"/appStoreVersions/{version}/appStoreReviewDetail"
-    detail = _dict((await api.call("GET", path, "Prüfkontakt")).get("data"))
+    r = await api.client.request(
+        "GET", f"{ASC}/appStoreVersions/{version}/appStoreReviewDetail", headers=api.auth()
+    )
+    if r.status_code >= 300 and r.status_code != 404:
+        raise StoreError(f"Prüfkontakt nicht lesbar (HTTP {r.status_code}).")
+    # None yet when the notes could not make one (review_notes.txt missing).
+    detail = _dict(_dict(r.json()).get("data")) if r.status_code < 300 and r.content else {}
     have = _dict(detail.get("attributes"))
     new = {k: v for k, v in developer.items() if v and have.get(k) in (None, "")}
     if have.get("demoAccountRequired") is not False:
         new["demoAccountRequired"] = False
-    if new and detail.get("id"):
-        body = {"data": {"type": "appStoreReviewDetails", "id": detail["id"], "attributes": new}}
-        await api.call("PATCH", f"/appStoreReviewDetails/{detail['id']}", "Prüfkontakt", body=body)
+    refused = 0
+    if new:
+        data: dict[str, Any] = {"type": "appStoreReviewDetails", "attributes": new}
+        method, path = "POST", "/appStoreReviewDetails"
+        if detail.get("id"):
+            data["id"] = detail["id"]
+            method, path = "PATCH", f"{path}/{detail['id']}"
+        else:
+            data["relationships"] = {"appStoreVersion": _rel("appStoreVersions", version)}
+        r = await api.client.request(
+            method, f"{ASC}{path}", json={"data": data}, headers=api.auth()
+        )
+        refused = r.status_code if r.status_code >= 300 else 0
     await _fill_beta_contact(api, app_id, developer, no_account=True)
-    return "Kontakt wie bei allskyhub, ohne Testkonto."
+    if refused:  # Not Apple's text, as in _fill_beta_contact
+        raise StoreError(f"Prüfkontakt: Apple lehnt ab (HTTP {refused}).")
+    if not (have.get("contactPhone") or developer.get("contactPhone")):
+        raise StoreError("Kein Testkonto nötig, aber bei allskyhub steht kein Kontakt.")
+    return "Kontakt eingetragen, kein Testkonto nötig."
 
 
 async def _fill_beta_contact(

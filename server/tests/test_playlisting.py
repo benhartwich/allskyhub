@@ -268,10 +268,11 @@ async def test_the_app_store_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert "2064 x 2752" in steps["iPad-Screenshots"][1]
     texts = sent["POST /appStoreVersionLocalizations"]
     assert [t["description"] for t in texts] == ["description de-DE", "description en-US"]
-    assert sent["PATCH /appStoreReviewDetails/R"][-1] == {
-        "contactPhone": "+49 1",
-        "demoAccountRequired": False,
-    }
+    # The contact before the notes: Apple refuses notes without one.
+    assert sent["PATCH /appStoreReviewDetails/R"] == [
+        {"contactPhone": "+49 1", "demoAccountRequired": False},
+        {"notes": "Start a show."},
+    ]
     # The beta contact that is there stays.
     assert sent["PATCH /betaAppReviewDetails/PLAN"] == [{"demoAccountRequired": False}]
     assert "s3cret" not in json.dumps(sent)

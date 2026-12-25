@@ -365,7 +365,10 @@ def screenshots(
     with ``device="ipad"`` the iPad ones in the ``ipad/`` folder below."""
     for folder in ((made / locale,) if made else ()) + (root / "screenshots" / locale,):
         folder = folder / device if device else folder
-        if folder.is_dir() and (found := sorted(folder.glob("*.png"))):
+        if not folder.is_dir():
+            continue
+        # Apple takes both (Planetarino's are JPEG: as PNG about 40 MB in its repository).
+        if found := sorted(p for p in folder.iterdir() if p.suffix in (".png", ".jpg")):
             return found
     return []
 

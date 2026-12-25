@@ -197,7 +197,9 @@ async def _transfer(
     differs: list[tuple[str, str]] = []
     for name, label in CONTACT.items():
         old = str(details.get(name) or "")
-        if old and old != contact[name]:
+        if old.rstrip("/") == contact[name].rstrip("/"):
+            contact[name] = old or contact[name]  # Google adds a slash to the website
+        elif old:
             differs.append((label, f"Bei Google „{old}“, neu „{contact[name]}“."))
     for language in LANGUAGES:
         for name, (label, _) in TEXTS.items():

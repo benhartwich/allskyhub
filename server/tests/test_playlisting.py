@@ -129,8 +129,10 @@ async def test_an_empty_entry_is_filled(tmp_path: Path) -> None:
     assert playlisting.waiting(hub, APP.key) is None
 
     google.sent.clear()  # the same once more: no picture goes again
+    google.details["contactWebsite"] += "/"  # as Google keeps it (Benjamin, 2026-12-25)
     assert (await hub.push_listing(APP)).ok
     assert not [p for m, p in google.sent if m in ("POST", "DELETE") and p != ":commit"]
+    assert "/details" not in [p for _, p in google.sent]
 
 
 async def test_another_entry_is_shown_first(tmp_path: Path) -> None:

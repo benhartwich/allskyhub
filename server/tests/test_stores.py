@@ -2117,13 +2117,17 @@ async def test_screenshots_from_codemagic(tmp_path: Path) -> None:
     seen: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "files.example":  # never with Codemagic's token
+            assert "x-auth-token" not in request.headers
+            return httpx.Response(200, content=files[request.url.path.rsplit("/", 1)[1]])
         assert request.headers["x-auth-token"]
         seen.append(request.url.path)
         if request.url.path == "/builds":
             assert request.url.params["appId"] == "APP3"
             return httpx.Response(200, json={"builds": builds})
         if request.url.path.startswith("/artifacts/NEW/"):
-            return httpx.Response(200, content=files[request.url.path.rsplit("/", 1)[1]])
+            name = request.url.path.rsplit("/", 1)[1]
+            return httpx.Response(302, headers={"location": f"https://files.example/{name}"})
         return httpx.Response(404)
 
     hub = stores.Stores(

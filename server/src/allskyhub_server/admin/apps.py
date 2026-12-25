@@ -893,7 +893,9 @@ def tvos_steps(
     number, state = apple.get("build", ""), apple.get("state", "")
     if state == "VALID":
         there_ = Step("Bei Apple", "done", f"Build {number} in TestFlight.")
-        return way(green, made, there_, *_tvos_store(version, at, pushed, review, versions))
+        # main may have moved on; Apple has the version under the build's number.
+        own = apple.get("version") or version
+        return way(green, made, there_, *_tvos_store(own, at, pushed, review, versions))
     if state == "PROCESSING":
         return way(green, made, Step("Bei Apple", "store", tr(f"Apple verarbeitet Build {number}.",
                    f"Apple is processing build {number}.")))  # fmt: skip

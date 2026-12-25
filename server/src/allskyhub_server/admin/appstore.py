@@ -1104,9 +1104,7 @@ async def push_tvos(
     if build is None:
         raise StoreError("Apple hat noch keinen fertig verarbeiteten Apple-TV-Build.")
     # The build's own version: Apple takes a build only into the version of its number.
-    path = f"/builds/{build['id']}/preReleaseVersion"
-    train = _dict((await api.call("GET", path, "Version des Builds")).get("data"))
-    number = str(_dict(train.get("attributes")).get("version") or "")
+    number = await _build_version(api, str(build["id"]))
     if not number:
         raise StoreError("Apple nennt die Version des Apple-TV-Builds nicht.")
 
@@ -1506,8 +1504,16 @@ async def live(client: httpx.AsyncClient, auth: Auth, p: Profile) -> list[dict[s
     ]
 
 
+async def _build_version(api: _Api, build: str) -> str:
+    """The app version a build was made for; empty when Apple names none."""
+    path = f"/builds/{build}/preReleaseVersion"
+    train = _dict((await api.call("GET", path, "Version des Builds")).get("data"))
+    return str(_dict(train.get("attributes")).get("version") or "")
+
+
 async def tvos_build(client: httpx.AsyncClient, auth: Auth, p: Profile) -> dict[str, str] | None:
-    """The newest Apple TV build Apple has: number, state (PROCESSING, VALID, ...), upload."""
+    """The newest Apple TV build Apple has: number, version, state (PROCESSING, VALID, ...),
+    upload. The App Store version carries the build's version (push_tvos), not main's."""
     api = _Api(client, auth)
     apps = await api.items("/apps", "App", **{"filter[bundleId]": p.package})
     if not apps:
@@ -1527,6 +1533,7 @@ async def tvos_build(client: httpx.AsyncClient, auth: Auth, p: Profile) -> dict[
     attrs = _dict(builds[0].get("attributes"))
     return {
         "build": str(attrs.get("version", "")),
+        "version": await _build_version(api, str(builds[0]["id"])),
         "state": str(attrs.get("processingState", "")),
         "at": str(attrs.get("uploadedDate", "")),
     }

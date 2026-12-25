@@ -202,13 +202,20 @@ async def test_the_apple_tv_version_is_submitted(hub: stores.Stores, apple: Appl
 
 
 def test_the_steps_to_the_store() -> None:
-    def way(pushed: Any = None, review: Any = None, state: str = "") -> apps.Steps:
+    def way(
+        pushed: Any = None, review: Any = None, state: str = "", main: str = "0.7.0"
+    ) -> apps.Steps:
         check = {"id": "c", "app_id": "a", "status": "finished", "at": "2026-12-25T10:00:00+00:00"}
         build = {**check, "at": "2026-12-25T11:00:00+00:00"}
-        there = {"build": "1", "state": "VALID", "at": "2026-12-25T11:20:00+00:00"}
+        there = {
+            "build": "1",
+            "version": "0.7.0",
+            "state": "VALID",
+            "at": "2026-12-25T11:20:00+00:00",
+        }
         versions = [{"version": "0.7.0", "state": state}] if state else None
         return apps.tvos_steps(
-            "planetarino", True, check, build, there, "0.7.0", pushed, review, versions
+            "planetarino", True, check, build, there, main, pushed, review, versions
         )
 
     def result(hour: int, state: str) -> dict[str, Any]:
@@ -228,6 +235,9 @@ def test_the_steps_to_the_store() -> None:
     assert way(result(12, "ok"), result(13, "ok"), "REJECTED").row.action == "review-tvos"
     assert way(state="WAITING_FOR_REVIEW").steps[-1].state == "store"
     assert way(state="READY_FOR_SALE").steps[-1].state == "done"
+    # main has moved on to 0.8.0: Apple's word on the build's own version still counts.
+    later = way(result(12, "ok"), result(13, "ok"), "REJECTED", main="0.8.0").row
+    assert (later.action, "0.7.0" in later.status) == ("review-tvos", True)
 
 
 async def test_the_buttons(

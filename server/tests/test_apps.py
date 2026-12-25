@@ -588,6 +588,136 @@ async def test_planetarino_on_the_apps_page(
     assert request.startswith("app=planetarino-test\n")
 
 
+def test_tvos_steps() -> None:
+    def way(check: Any, build: Any = None, apple: Any = None) -> apps.Steps:
+        return apps.tvos_steps("planetarino", True, check, build, apple, "0.7.0")
+
+    def run(status: str, hour: int) -> dict[str, Any]:
+        at = f"2026-12-25T{hour:02d}:00:00+00:00"
+        return {"id": "b", "app_id": "a", "status": status, "at": at}
+
+    assert way(None).row.action == "check-tvos"
+    assert way(run("building", 10)).row.tone == "wait"
+    failed = way(run("failed", 10), run("finished", 9)).steps[0]
+    assert (failed.state, failed.action) == ("fail", "check-tvos")
+    assert failed.more[0][0].endswith("/planetarino/xcodebuild.txt")
+    green = run("finished", 10)
+    assert way(green).row.action == "build-tvos"
+    assert way(green, run("finished", 9)).row.action == "build-tvos"  # before this check
+    assert way(green, run("building", 11)).row.tone == "wait"
+    assert way(green, run("failed", 11)).row.action == "build-tvos"
+    done = run("finished", 11)
+    old = {"build": "4", "state": "VALID", "at": "2026-12-25T01:00:00-08:00"}
+    assert _names(way(green, done, old))[-1] == ("Bei Apple", "store")
+    # Apple's times are in California: 03:20 there is 11:20 UTC.
+    new = {"build": "5", "state": "PROCESSING", "at": "2026-12-25T03:20:00-08:00"}
+    assert _names(way(green, done, new))[-1] == ("Bei Apple", "store")
+    assert way(green, done, new | {"state": "VALID"}).steps[-1].text == "Build 5 in TestFlight."
+    assert _names(way(green, done, new | {"state": "INVALID"}))[-1] == ("Bei Apple", "fail")
+
+
+async def test_planetarino_for_apple_tv(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Benjamin, 2026-12-25: check and release at Codemagic, the release only after a green
+    check; the check's files come through the hub."""
+    started: list[Any] = []
+    status = {"T1": "failed", "T2": "finished", "T3": "queued"}
+    names = ["build/xcodebuild.txt", "start.png"]
+
+    def outside(request: httpx.Request) -> httpx.Response:
+        host, path = request.url.host, request.url.path
+        if host == "files.example":  # never with Codemagic's token
+            assert "x-auth-token" not in request.headers
+            return httpx.Response(200, content=b"<b>error:</b> no such module")
+        assert request.headers["x-auth-token"] == "token"
+        if path.endswith("/apps/cm1/builds"):
+            started.append(json.loads(request.content))
+            return httpx.Response(200, json={"data": {"id": f"T{len(started)}"}})
+        if host == "api.codemagic.io" and path.startswith("/builds/"):
+            found = [{"name": n, "url": f"https://api.codemagic.io/artifacts/{n}"} for n in names]
+            return httpx.Response(200, json={"build": {"artefacts": found}})
+        if path.startswith("/artifacts/"):
+            return httpx.Response(302, headers={"location": "https://files.example/x"})
+        return httpx.Response(200, json={"data": {"status": status[path.rsplit("/", 1)[-1]]}})
+
+    hub = stores.Stores(
+        tmp_path / "store",
+        "benhartwich/allskyhub",
+        httpx.AsyncClient(transport=httpx.MockTransport(outside)),
+        release_out=tmp_path / "release",
+    )
+    hub.vault.put("codemagic", b"token", {"planetarino_app_id": "cm1", "bortle_app_id": "cm2"}, "a")
+    now = dt.datetime.now(dt.UTC).isoformat()
+    for key in ("allskyhub", *stores.OTHER_APPS):
+        hub.vault.write_json(apps.live_file(key), {"at": now})
+    monkeypatch.setitem(app_state(app), "stores", hub)
+    address = "/admin/apps/check/planetarino/xcodebuild.txt"
+    email = await make_account(client)
+    assert (await client.get(address)).status_code in (403, 404)  # only the admin
+    monkeypatch.setattr(settings, "admin_emails", email)
+
+    async def act(action: str, key: str = "planetarino") -> str:
+        page = await client.get("/admin/apps")
+        data = {"csrf_token": csrf_from(page.text), "app": key, "action": action}
+        return (await client.post("/admin/apps", follow_redirects=True, data=data)).text
+
+    async def card() -> str:
+        return (await client.get("/admin/apps/card/planetarino")).text
+
+    assert "Noch kein Apple-TV-Check" in (await client.get(address)).text
+    assert "gibt es nicht für Apple TV" in await act("check-tvos", "bortle")
+    assert "Erst muss ein Apple-TV-Check grün sein" in await act("build-tvos")
+    assert not started
+
+    assert "Apple-TV-Simulator" in await act("check-tvos")
+    text = await card()
+    assert address in text
+    assert 'value="build-tvos"' not in text
+    r = await client.get(address)
+    assert r.headers["content-type"].startswith("text/plain")  # never shown as a page
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "no such module" in r.text
+    missing = await client.get("/admin/apps/check/planetarino/log.txt")
+    assert "hat log.txt nicht abgelegt" in missing.text
+    assert (await client.get("/admin/apps/check/planetarino/other")).status_code == 404
+    assert (await client.get("/admin/apps/check/bortle/log.txt")).status_code == 404
+    assert "Erst muss ein Apple-TV-Check grün sein" in await act("build-tvos")
+
+    await act("check-tvos")
+    assert 'value="build-tvos"' in await card()
+    assert "lädt den Build zu Apple hoch" in await act("build-tvos")
+    assert started == [
+        {"workflow_id": w, "branch": "main"} for w in ("tvos-check", "tvos-check", "tvos-release")
+    ]
+    assert "Codemagic baut (queued)" in await card()
+
+
+async def test_the_apple_tv_build_at_apple() -> None:
+    def apple(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/apps"):
+            return httpx.Response(200, json={"data": [{"id": "PLAN"}]})
+        assert request.url.params["filter[preReleaseVersion.platform]"] == "TV_OS"
+        attrs = {
+            "version": "5",
+            "processingState": "VALID",
+            "uploadedDate": "2026-12-25T03:20:00-08:00",
+        }
+        return httpx.Response(200, json={"data": [{"id": "B", "attributes": attrs}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(apple)) as client:
+        found = await appstore.tvos_build(
+            client,
+            lambda: {"Authorization": "Bearer x"},
+            appstore.profile(stores.OTHER_APPS["planetarino"]),
+        )
+    assert found == {"build": "5", "state": "VALID", "at": "2026-12-25T03:20:00-08:00"}
+
+
 async def test_planetarinos_first_bundle_goes_by_hand(tmp_path: Path) -> None:
     hub = stores.Stores(tmp_path / "store", "benhartwich/allskyhub", release_out=tmp_path / "rel")
     other = stores.OTHER_APPS["planetarino"]
@@ -602,10 +732,11 @@ async def test_planetarinos_first_bundle_goes_by_hand(tmp_path: Path) -> None:
     hub.vault.write_json("live-planetarino.json", {"main_version": "0.1.6"})  # asked before
     [card] = await apps.cards(hub, "planetarino")
     assert card.version == "0.1.7"
-    way, ios = card.steps
+    way, ios, apple_tv = card.steps
     assert (way.store, way.row.action) == ("Android", None)
     assert "von Hand" in way.row.status
     assert (ios.store, ios.row.action) == ("iOS", "setup")
+    assert (apple_tv.store, apple_tv.row.action) == ("Apple TV", "setup")
 
 
 async def test_planetarinos_public_testflight_link(
@@ -636,6 +767,8 @@ async def test_planetarinos_public_testflight_link(
             data = [{"id": "PLAN" if package == "org.planetarino.tv" else "HUB"}]
         elif path == "/builds":
             assert request.url.params["filter[app]"] == "PLAN"
+            # Never an Apple TV build, which Apple keeps under the same app.
+            assert request.url.params["filter[preReleaseVersion.platform]"] == "IOS"
             data = builds
         elif path == "/apps/HUB/betaAppReviewDetail":
             attrs = {"contactPhone": "+49 1", "demoAccountPassword": "s3cret"}
@@ -699,7 +832,7 @@ async def test_planetarinos_automatic_version_is_only_for_ios(tmp_path: Path) ->
     released = [{"version": "0.1.9", "state": "READY_FOR_SALE"}]
     assert appstore.remember_version(hub, other, "0.1.9", released) == "0.1.10"
     [card] = await apps.cards(hub, "planetarino")
-    assert [way.version for way in card.steps] == ["0.1.9", "0.1.10"]
+    assert [way.version for way in card.steps] == ["0.1.9", "0.1.10", "0.1.9"]
     await hub.build("android", "a", app=other)
     assert "version=" not in (hub.release_dir / "request").read_text()
 
@@ -816,6 +949,8 @@ async def test_the_last_ios_build_from_codemagic(tmp_path: Path) -> None:
     hub.vault.update_meta("codemagic", app_id="APP1", bortle_app_id="APP2")
 
     def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/builds/I1"):  # kept past the newest ten, asked too
+            return httpx.Response(200, json={"data": {"status": "finished"}})
         assert request.url.path == "/builds"
         assert request.url.params["appId"] == "APP2"
         ios, fin = "ios-release", "finished"
@@ -840,6 +975,7 @@ async def test_the_last_ios_build_from_codemagic(tmp_path: Path) -> None:
     )
     card = (await apps.cards(hub, only="bortle"))[0]
     assert card.pending["ios"] == 1
+    assert card.steps[1].steps[0].state == "done"  # not "Noch kein Build"
 
 
 async def test_demo_account_for_screenshots(

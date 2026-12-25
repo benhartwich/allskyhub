@@ -37,6 +37,8 @@ TITLES = {
     "build-screenshots": "Screenshots erzeugen",
     "take-screenshots": "Screenshots übernehmen",
     "testflight": "Öffentlicher TestFlight-Link",
+    "check-tvos": "Apple TV prüfen",
+    "build-tvos": "Apple-TV-Release bauen",
 }
 TITLES_EN = {
     "setup": "Set up",
@@ -52,6 +54,8 @@ TITLES_EN = {
     "build-screenshots": "Make screenshots",
     "take-screenshots": "Take over screenshots",
     "testflight": "Public TestFlight link",
+    "check-tvos": "Check Apple TV",
+    "build-tvos": "Build Apple TV release",
 }
 
 
@@ -116,6 +120,27 @@ async def app_card(
     )
 
 
+@router.get("/admin/apps/check/{key}/{name}")
+async def check_file(
+    request: Request, session: CurrentSession, settings: SettingsDep, key: str, name: str
+) -> Response:
+    """The picture and the logs of an app's last Apple TV check, fetched from Codemagic."""
+    admin_only(session, settings)
+    other = admin_stores.OTHER_APPS.get(key)
+    if other is None or not other.tvos_check or name not in admin_stores.CHECK_FILES:
+        raise HTTPException(404)
+    stores: admin_stores.Stores = request.app.state.stores
+    try:
+        data = await stores.check_file(other, name)
+    except admin_stores.StoreError as exc:
+        return await apps_page(request, session, 404, error=f"{other.title}: {exc}")
+    return Response(
+        data,
+        media_type=admin_stores.CHECK_FILES[name],
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @router.post("/admin/apps")
 async def apps_action(
     request: Request,
@@ -177,6 +202,19 @@ async def apps_action(
             return await apps_page(
                 request, session, report=report, report_title=f"{name}: {titles()[action]}"
             )
+        if action in ("check-tvos", "build-tvos"):
+            if action == "build-tvos" and not (other and await apps.tvos_ready(stores, other)):
+                raise admin_stores.StoreError(
+                    tr("Erst muss ein Apple-TV-Check grün sein.",
+                       "An Apple TV check must be green first."))  # fmt: skip
+            await stores.build("tvos" if action == "build-tvos" else "tvos-check", by, app=other)
+            return await apps_page(request, session, notice=f"{name}: " + (tr(
+                "Codemagic baut für Apple TV (höchstens 30 Minuten) und lädt den Build zu Apple "
+                "hoch.", "Codemagic builds for Apple TV (30 minutes at most) and uploads the build "
+                "to Apple.") if action == "build-tvos" else tr(
+                "Codemagic baut die App und startet sie im Apple-TV-Simulator (höchstens 20 "
+                "Minuten).", "Codemagic builds the app and starts it in the Apple TV simulator (20 "
+                "minutes at most).")))  # fmt: skip
         if action in ("build-android", "build-ios"):
             platform = action.removeprefix("build-")
             # Apple closed main's version: the next patch version, without a commit.

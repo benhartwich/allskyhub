@@ -66,6 +66,13 @@ SHOT_NAME = re.compile(r"^(appstore|play)_(de-DE|en-US)_(\d{2}-[a-z0-9-]{1,40})\
 IPHONE_SHOT = (1290, 2796)  # appstore.DISPLAY_TYPE, APP_IPHONE_67
 SHOTS_MAX = {"appstore": 10, "play": 8}
 SHOT_MAX_BYTES = 8_000_000
+# What an Apple TV check leaves at Codemagic, by file name (Stores.check_file).
+CHECK_FILES = {
+    "xcodebuild.txt": "text/plain; charset=utf-8",
+    "start.png": "image/png",
+    "log.txt": "text/plain; charset=utf-8",
+}
+CHECK_MAX_BYTES = 30_000_000  # xcodebuild writes a lot
 PLATFORMS = ("android", "ios")
 KEY_ALIAS = "upload"
 MAX_UPLOAD = 64 * 1024
@@ -104,6 +111,10 @@ CONTACT_WEBSITE = "https://allskyhub.org"
 SCREENSHOTS = (2, 8)
 SCREENSHOT_MAX = 8 * 1024 * 1024
 LOG_TAIL = 60
+# Codemagic's states of a build that is over: they never change again.
+CM_DONE = frozenset({"finished"})
+CM_FAILED = frozenset({"failed", "canceled", "timeout", "skipped"})
+CM_OVER = CM_DONE | CM_FAILED
 CM_STATUS_TTL = 25.0  # seconds a Codemagic build status is reused (Stores.recent_builds)
 APK_MAX = 300 * 1024 * 1024  # a universal APK holds every ABI; Vinventory's is some 100 MB
 
@@ -208,6 +219,10 @@ class OtherApp:
     codemagic_name: str  # Codemagic names an app after its repository
     group: str
     workflow: str = "ios-release"
+    # Its own app for Apple TV (same bundle id and App Store entry as iOS): the workflows
+    # that try it in the simulator and that build and upload it; empty: none.
+    tvos_check: str = ""
+    tvos_release: str = ""
     # Its store listings, from ``store/`` of the repository's main branch (layout as
     # app/store here): contact, links, App Store categories and the first version.
     contact_email: str = ""
@@ -415,6 +430,8 @@ OTHER_APPS = {
         tv=True,
         no_account=True,
         xcode_project="ios/Planetarino.xcodeproj/project.pbxproj",
+        tvos_check="tvos-check",  # Benjamin, 2026-12-25
+        tvos_release="tvos-release",
         app_paths=(
             "android",
             "ios",
@@ -1748,6 +1765,11 @@ class Stores:
             raise StoreError(_set_up_first())
         if platform == "screenshots":
             workflow = SCREENSHOT_WORKFLOW
+        elif platform in ("tvos", "tvos-check"):
+            workflow = (app.tvos_release if platform == "tvos" else app.tvos_check) if app else ""
+            if not workflow:
+                raise StoreError(tr("Diese App gibt es nicht für Apple TV.",
+                                    "This app does not exist for Apple TV."))  # fmt: skip
         else:
             workflow = app.workflow if app else WORKFLOWS[platform]
         client = self._http()
@@ -1804,7 +1826,9 @@ class Stores:
                     continue
                 build_id = str(b["id"])
                 cached = self._cm_status.get(build_id)
-                if cached is not None and time.monotonic() - cached[0] < CM_STATUS_TTL:
+                if cached is not None and (
+                    cached[1] in CM_OVER or time.monotonic() - cached[0] < CM_STATUS_TTL
+                ):
                     out.append({**b, "status": cached[1]})
                     continue
                 status = "unbekannt"
@@ -1821,6 +1845,56 @@ class Stores:
         finally:
             await self._close(client)
         return out
+
+    async def check_file(self, app: OtherApp, name: str) -> bytes:
+        """A file (CHECK_FILES) of the newest Apple TV check started here."""
+        build = next(
+            (b for b in self.vault.builds()
+             if b.get("platform") == "tvos-check" and b.get("app") == app.key),
+            None,
+        )  # fmt: skip
+        if name not in CHECK_FILES or build is None or not self.vault.has("codemagic"):
+            raise StoreError(tr("Noch kein Apple-TV-Check.", "No Apple TV check yet."))
+        client = self._http()
+        try:
+            auth = self._cm_auth("Apple-TV-Check")
+            r = await client.get(f"{CODEMAGIC_V1}/builds/{build['id']}", headers=auth)
+            if r.status_code != 200:
+                raise StoreError(f"Codemagic: {_message(r)}")
+            url = next(
+                (str(a.get("url", ""))
+                 for a in _list(_dict(_dict(r.json()).get("build")).get("artefacts"))
+                 if str(a.get("name", "")).rsplit("/", 1)[-1] == name),
+                "",
+            )  # fmt: skip
+            if not url.startswith(f"{CODEMAGIC_V1}/"):
+                raise StoreError(
+                    tr(
+                        f"Der letzte Check hat {name} nicht abgelegt.",
+                        f"The last check left no {name}.",
+                    )
+                )
+            r = await client.get(url, headers=auth, follow_redirects=False)
+            if r.next_request is not None and r.next_request.url.scheme == "https":
+                # To the file store, without Codemagic's token.
+                r = await client.get(r.next_request.url)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise StoreError(
+                tr(
+                    f"Codemagic nicht erreichbar ({type(exc).__name__}).",
+                    f"Codemagic cannot be reached ({type(exc).__name__}).",
+                )
+            ) from None
+        finally:
+            await self._close(client)
+        if r.status_code != 200 or len(r.content) > CHECK_MAX_BYTES:
+            raise StoreError(
+                tr(
+                    f"{name} ist nicht ladbar ({r.status_code}).",
+                    f"{name} cannot be loaded ({r.status_code}).",
+                )
+            )
+        return r.content
 
     def generated_dir(self, key: str) -> Path:
         """The screenshots an app made at Codemagic: ``<store>/<locale>/NN-name.png``."""

@@ -701,6 +701,8 @@ async def test_the_apple_tv_build_at_apple() -> None:
     def apple(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/apps"):
             return httpx.Response(200, json={"data": [{"id": "PLAN"}]})
+        if request.url.path.endswith("/builds/B/preReleaseVersion"):
+            return httpx.Response(200, json={"data": {"attributes": {"version": "0.7.0"}}})
         assert request.url.params["filter[preReleaseVersion.platform]"] == "TV_OS"
         attrs = {
             "version": "5",
@@ -715,7 +717,12 @@ async def test_the_apple_tv_build_at_apple() -> None:
             lambda: {"Authorization": "Bearer x"},
             appstore.profile(stores.OTHER_APPS["planetarino"]),
         )
-    assert found == {"build": "5", "state": "VALID", "at": "2026-12-25T03:20:00-08:00"}
+    assert found == {
+        "build": "5",
+        "version": "0.7.0",
+        "state": "VALID",
+        "at": "2026-12-25T03:20:00-08:00",
+    }
 
 
 async def test_planetarinos_first_bundle_goes_by_hand(tmp_path: Path) -> None:

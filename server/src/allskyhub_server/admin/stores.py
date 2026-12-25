@@ -657,6 +657,15 @@ class Vault:
         self._write("builds.json", json.dumps(kept).encode())
 
 
+async def _artefact(client: httpx.AsyncClient, url: str, auth: dict[str, str]) -> httpx.Response:
+    """A build's file from Codemagic. A redirect to the file store is followed without the
+    token: httpx drops only ``Authorization`` for another host, not ``x-auth-token``."""
+    r = await client.get(url, headers=auth, follow_redirects=False)
+    if r.next_request is not None and r.next_request.url.scheme == "https":
+        r = await client.get(r.next_request.url)
+    return r
+
+
 def _now() -> str:
     return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
 
@@ -1874,10 +1883,7 @@ class Stores:
                         f"The last check left no {name}.",
                     )
                 )
-            r = await client.get(url, headers=auth, follow_redirects=False)
-            if r.next_request is not None and r.next_request.url.scheme == "https":
-                # To the file store, without Codemagic's token.
-                r = await client.get(r.next_request.url)
+            r = await _artefact(client, url, auth)
         except (httpx.HTTPError, ValueError) as exc:
             raise StoreError(
                 tr(
@@ -1937,7 +1943,7 @@ class Stores:
                 if m is None or not url.startswith(("https://api.codemagic.io/", CODEMAGIC_V1)):
                     continue
                 store, locale, name = m.groups()
-                r = await client.get(url, headers=auth, follow_redirects=True)
+                r = await _artefact(client, url, auth)
                 if r.status_code != 200 or len(r.content) > SHOT_MAX_BYTES:
                     raise StoreError(f"{a.get('name')}: nicht ladbar ({r.status_code}).")
                 size, suffix = image_size(r.content)

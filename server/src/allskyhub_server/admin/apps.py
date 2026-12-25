@@ -51,6 +51,7 @@ ACTIONS = (
     "setup", "build-android", "build-ios", "play-listing", "appstore",
     "review-play", "review-appstore", "apk", "build-test-apk", "build-screenshots",
     "take-screenshots", "testflight", "play-listing-confirm", "check-tvos", "build-tvos",
+    "appstore-tvos", "review-tvos",
 )  # fmt: skip
 # What the stores say, kept this long before the page asks again.
 LIVE_MAX_AGE = dt.timedelta(minutes=10)
@@ -247,6 +248,12 @@ async def refresh_live(stores: Stores) -> None:
                     )
                 except (StoreError, httpx.HTTPError, KeyError, ValueError) as exc:
                     log.info("Apple TV build of %s at Apple: %s", key, exc)
+                try:
+                    found["apple_tvos"] = await appstore.live(
+                        client, stores.asc_auth, appstore.tv_profile(app)
+                    )
+                except (StoreError, httpx.HTTPError, KeyError, ValueError) as exc:
+                    log.info("Apple TV versions of %s at Apple: %s", key, exc)
             # Not while an App Bundle goes up: Google lets a new edit expire the upload's
             # (vinventory build 25, 2026-10-29: "This edit has expired").
             # Nor while the hub has an edit of its own open (listing, submission).
@@ -820,7 +827,7 @@ def ios_steps(
                verdict)  # fmt: skip
 
 
-TVOS = ("Check", "Gebaut", "Bei Apple")
+TVOS = ("Check", "Gebaut", "Bei Apple", "Übertragen", "Eingereicht", "Apple")
 
 
 def tvos_steps(
@@ -830,9 +837,13 @@ def tvos_steps(
     build: dict[str, Any] | None,
     apple: dict[str, str] | None = None,
     version: str = "",
+    pushed: dict[str, Any] | None = None,
+    review: dict[str, Any] | None = None,
+    versions: list[dict[str, str]] | None = None,
 ) -> Steps:
-    """Apple TV (Benjamin, 2026-12-25): a check in the simulator, and only after a green one
-    the release build. Texts and submission for the App Store come later."""
+    """Apple TV (Benjamin, 2026-12-25): a check in the simulator, only after a green one the
+    release build, then texts, pictures and build to the App Store, and the submission.
+    ``apple`` is Apple's newest build, ``versions`` its Apple TV versions."""
 
     def way(*done: Step) -> Steps:
         return _steps("Apple TV", version, TVOS, *done)
@@ -881,12 +892,67 @@ def tvos_steps(
                    "noch nicht.", "Uploaded; Apple does not show the build yet.")))  # fmt: skip
     number, state = apple.get("build", ""), apple.get("state", "")
     if state == "VALID":
-        return way(green, made, Step("Bei Apple", "done", f"Build {number} in TestFlight."))
+        there_ = Step("Bei Apple", "done", f"Build {number} in TestFlight.")
+        return way(green, made, there_, *_tvos_store(version, at, pushed, review, versions))
     if state == "PROCESSING":
         return way(green, made, Step("Bei Apple", "store", tr(f"Apple verarbeitet Build {number}.",
                    f"Apple is processing build {number}.")))  # fmt: skip
     return way(green, made, Step("Bei Apple", "fail", tr(f"Apple nimmt Build {number} nicht an "
                f"({state}).", f"Apple does not accept build {number} ({state}).")))  # fmt: skip
+
+
+def _tvos_store(
+    version: str,
+    built_at: str,
+    pushed: dict[str, Any] | None,
+    review: dict[str, Any] | None,
+    versions: list[dict[str, str]] | None,
+) -> tuple[Step, ...]:
+    """Sent, submitted and Apple's verdict, once Apple has processed the build."""
+    state = next((v["state"] for v in versions or [] if v.get("version") == version), "")
+    if state in APPLE_REVIEW:  # also when submitted in App Store Connect
+        out = state in ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION")
+        text = f"Version {version} {(APPLE_REVIEW_EN if english() else APPLE_REVIEW)[state]}."
+        return (Step("Übertragen", "done"), Step("Eingereicht", "done"),
+                Step("Apple", "done" if out else "store", text))  # fmt: skip
+    steps: list[dict[str, Any]] = (pushed or {}).get("steps") or []
+    pushed_at = str((pushed or {}).get("at", ""))
+
+    def send(kind: str, text: str, at: str = "") -> tuple[Step, ...]:
+        return (Step("Übertragen", kind, text, at, action="appstore-tvos",
+                     label=_send_appstore()),)  # fmt: skip
+
+    if pushed and pushed.get("running"):
+        return (Step("Übertragen", "wait", tr("Die Übertragung zum App Store läuft …",
+                                              "Sending to the App Store …")),)  # fmt: skip
+    if not steps or pushed_at < built_at:
+        return send(
+            "current",
+            tr(
+                "Jetzt Texte, Bilder und Build zum App Store übertragen.",
+                "Now send texts, pictures and build to the App Store.",
+            ),
+        )
+    if _state(steps) != "ok":  # something is missing; Apple would refuse the review
+        return send("fail" if _state(steps) == "fail" else "current", _text(steps), pushed_at)
+    sent = Step("Übertragen", "done", tr("Texte, Bilder und Build", "Texts, pictures and build"),
+                pushed_at)  # fmt: skip
+    rsteps: list[dict[str, Any]] = (review or {}).get("steps") or []
+    sent_at = str((review or {}).get("at", ""))
+    rejected = state in APPLE_REJECTED
+    if rsteps and sent_at > pushed_at:
+        if _state(rsteps) != "ok":
+            return (sent, Step("Eingereicht", "fail", _submit_failed() + _text(rsteps), sent_at,
+                               action="review-tvos", label=_submit_again()))  # fmt: skip
+        verdict = Step("Apple", "fail", tr(f"Apple hat Version {version} abgelehnt; die Begründung "
+                       "steht in App Store Connect (App-Prüfung).", f"Apple rejected version "
+                       f"{version}; the reason is in App Store Connect (App Review)."),
+                       action="review-tvos", label=_submit_again())  # fmt: skip
+        done = Step("Eingereicht", "done", _text(rsteps), sent_at)
+        return (sent, done, verdict) if rejected else (sent, done)
+    return (sent, Step("Eingereicht", "current", tr("Bereit für die Prüfung.", "Ready for review."),
+                       action="review-tvos",
+                       label=_submit_again() if rejected else _submit()))  # fmt: skip
 
 
 def _newest(builds: list[dict[str, Any]], key: str, platform: str) -> dict[str, Any] | None:
@@ -1028,6 +1094,9 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
                     _newest(builds, key, "tvos"),
                     cast(dict[str, str] | None, live.get("tvos")),
                     version,
+                    appstore.state(stores, app, tvos=True),
+                    stores.vault.read_json(review_file(key, "appstore-tvos")),
+                    cast(list[dict[str, str]] | None, live.get("apple_tvos")),
                 )
             )
         card.rows = [s.row for s in card.steps]
@@ -1037,7 +1106,9 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
         card.apk = found[1] if found else None
         card.test = stores.test_job(app) if app and app.test_apk else None
         results = ((tr("Google-Play-Eintrag", "Google Play listing"), listing),
-                   ("App Store", pushed), ("APK", stores.apk_state(app)),
+                   ("App Store", pushed),
+                   ("App Store Apple TV", appstore.state(stores, app, tvos=True) if card.tvos
+                    else None), ("APK", stores.apk_state(app)),
                    (tr("Öffentlicher TestFlight-Link", "Public TestFlight link"),
                     stores.vault.read_json(review_file(key, "testflight"))))  # fmt: skip
         for name, result in results:

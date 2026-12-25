@@ -41,6 +41,7 @@ from allskyhub_server.admin.stores import (
     _message,  # pyright: ignore[reportPrivateUsage]
     _now,  # pyright: ignore[reportPrivateUsage]
     github_token,
+    image_size,
     whats_new,
 )
 
@@ -172,6 +173,11 @@ DISPLAY_TYPE = "APP_IPHONE_67"
 # it makes every smaller iPad size. Required once a build runs on iPad (bortle 0.7.2,
 # 2026-11-29: "A screenshot for ... IPAD_13_PROFILE is required").
 IPAD_DISPLAY_TYPE = "APP_IPAD_PRO_3GEN_129"
+# Apple TV (screenshots/<locale>/tv/), and the sizes Apple takes for it.
+TV_DISPLAY_TYPE = "APP_APPLE_TV"
+TV_SIZES = frozenset({(1920, 1080), (3840, 2160)})
+TV_SHOTS_MAX = 10
+TV_NOTES = "review_notes_tv.txt"
 SUPPORT_URL = "https://allskyhub.org"
 PRIVACY_URL = "https://allskyhub.org/datenschutz"
 # Versions whose metadata can still be changed.
@@ -243,6 +249,7 @@ class Profile:
     # Age-rating answers that differ from "none"/"no" (stores.OtherApp.age_rating).
     age_rating: dict[str, Any] = field(default_factory=dict[str, Any])
     no_account: bool = False  # stores.OtherApp.no_account
+    platform: str = "IOS"  # or "TV_OS" (tv_profile)
 
     @property
     def state_file(self) -> str:
@@ -280,6 +287,11 @@ def profile(app: OtherApp | None) -> Profile:
         age_rating=app.age_rating,
         no_account=app.no_account,
     )
+
+
+def tv_profile(app: OtherApp) -> Profile:
+    """The same app at Apple, its Apple TV version; the key only keeps its results apart."""
+    return replace(profile(app), key=f"{app.key}-tvos", platform="TV_OS")
 
 
 Auth = Callable[[], dict[str, str]]
@@ -531,15 +543,15 @@ async def push(
     )
 
 
-async def _newest_build(api: _Api, app_id: str) -> dict[str, Any] | None:
-    """The newest iOS build Apple has processed, its export compliance answered. Only iOS:
-    Planetarino's Apple TV builds are under the same app at Apple."""
+async def _newest_build(api: _Api, app_id: str, platform: str = "IOS") -> dict[str, Any] | None:
+    """The platform's newest build Apple has processed, its export compliance answered.
+    Planetarino's Apple TV builds are under the same app at Apple as the iOS ones."""
     builds = await api.items(
         "/builds",
         "Builds",
         **{
             "filter[app]": app_id,
-            "filter[preReleaseVersion.platform]": "IOS",
+            "filter[preReleaseVersion.platform]": platform,
             "filter[processingState]": "VALID",
             "filter[expired]": "false",
             "sort": "-uploadedDate",
@@ -664,16 +676,16 @@ async def _version_texts(
         report.add(f"Texte und Screenshots {locale}", "ok", text + ".")
 
 
-async def _review_notes(api: _Api, version: str, root: Path) -> str:
+async def _review_notes(api: _Api, version: str, root: Path, name: str = REVIEW_NOTES) -> str:
     """The notes for App Review (Benjamin, 2026-10-31: Guideline 2.1 asked every app for
     its purpose, how to reach its features, its services and regional differences). Only
     the notes: contact and test account stay as entered in App Store Connect."""
-    path = root / REVIEW_NOTES
+    path = root / name
     if not path.is_file():
-        raise StoreError(f"{REVIEW_NOTES} fehlt in store/appstore.")
+        raise StoreError(f"{name} fehlt in store/appstore.")
     notes = path.read_text().strip()
     if len(notes) > NOTES_MAX:
-        raise StoreError(f"{REVIEW_NOTES} hat {len(notes)} Zeichen, Apple nimmt {NOTES_MAX}.")
+        raise StoreError(f"{name} hat {len(notes)} Zeichen, Apple nimmt {NOTES_MAX}.")
     r = await api.client.request(
         "GET", f"{ASC}/appStoreVersions/{version}/appStoreReviewDetail", headers=api.auth()
     )
@@ -1037,6 +1049,200 @@ async def _screenshots(
         await api.call("PATCH", f"/appScreenshots/{shot['id']}", what, body=body)
 
 
+def tv_material(root: Path, play: Path) -> tuple[dict[str, dict[str, str]], dict[str, list[Path]]]:
+    """Texts and pictures for Apple TV by language, all checked before anything goes to
+    Apple. The description, the privacy text, the pictures and the review notes must be its
+    own: those for the iPhone speak of touching the screen."""
+    wrong: list[str] = []
+    found: dict[str, dict[str, str]] = {}
+    shots: dict[str, list[Path]] = {}
+    if not (root / TV_NOTES).is_file():
+        wrong.append(f"{TV_NOTES} fehlt")
+    for locale in LOCALES:
+        t = texts(locale, root, play)
+        own = root / locale / "tv"
+        for key, name, most, needed in (
+            ("description", "description.txt", 4000, True),
+            ("privacyPolicyText", "privacy_policy.txt", 4000, True),
+            ("keywords", "keywords.txt", 100, False),
+            ("promotionalText", "promotional_text.txt", 170, False),
+        ):
+            text = (own / name).read_text().strip() if (own / name).is_file() else ""
+            if needed and not text:
+                wrong.append(f"{locale}/tv/{name} fehlt")
+            t[key] = text or t.get(key, "")
+            if len(t[key]) > most:
+                wrong.append(f"{locale}/tv/{name} hat {len(t[key])} Zeichen, Apple nimmt {most}")
+        found[locale] = t
+        shots[locale] = screenshots(locale, root, None, "tv")
+        if not 1 <= len(shots[locale]) <= TV_SHOTS_MAX:
+            wrong.append(f"screenshots/{locale}/tv/ hat {len(shots[locale])} Bilder statt 1 bis 10")
+        for path in shots[locale]:
+            size, _ = image_size(path.read_bytes())
+            if size not in TV_SIZES:
+                wrong.append(f"screenshots/{locale}/tv/{path.name} ist nicht 1920x1080/3840x2160")
+    if wrong:
+        raise StoreError(
+            "Nichts übertragen; im Repository unter store/appstore: " + "; ".join(wrong) + "."
+        )
+    return found, shots
+
+
+async def push_tvos(
+    client: httpx.AsyncClient, auth: Auth, report: Report, root: Path, play: Path, p: Profile
+) -> None:
+    """The Apple TV version of an app that is in App Store Connect for iOS already
+    (Benjamin, 2026-12-25): texts, pictures and the newest tvOS build. Name, subtitle,
+    category and age rating belong to both and stay as the iOS transfer set them."""
+    material, shots = await asyncio.to_thread(tv_material, root, play)
+    api = _Api(client, auth)
+    apps = await api.items("/apps", "App", **{"filter[bundleId]": p.package})
+    if not apps:
+        raise StoreError(f"Die App {p.package} fehlt in App Store Connect.")
+    app_id = str(apps[0]["id"])
+    build = await _newest_build(api, app_id, p.platform)
+    if build is None:
+        raise StoreError("Apple hat noch keinen fertig verarbeiteten Apple-TV-Build.")
+    # The build's own version: Apple takes a build only into the version of its number.
+    path = f"/builds/{build['id']}/preReleaseVersion"
+    train = _dict((await api.call("GET", path, "Version des Builds")).get("data"))
+    number = str(_dict(train.get("attributes")).get("version") or "")
+    if not number:
+        raise StoreError("Apple nennt die Version des Apple-TV-Builds nicht.")
+
+    versions = await api.items(
+        f"/apps/{app_id}/appStoreVersions", "Versionen", **{"filter[platform]": p.platform}
+    )
+    version = next((v for v in versions if _state(v) in EDITABLE), None)
+    busy = next((v for v in versions if _state(v) not in EDITABLE | RELEASED), None)
+    if version is None and busy is not None:
+        name = _dict(busy.get("attributes")).get("versionString", "")
+        report.add("Version", "warn", f"Version {name} ist bei Apple ({_state(busy)}) und bleibt "
+                   "unverändert.")  # fmt: skip
+        return
+    if version is None:
+        body = {
+            "data": {
+                "type": "appStoreVersions",
+                "attributes": {"platform": p.platform, "versionString": number},
+                "relationships": {"app": _rel("apps", app_id)},
+            }
+        }
+        version = _dict(
+            (await api.call("POST", "/appStoreVersions", "Version", body=body)).get("data")
+        )
+    version_id = str(version["id"])
+    report.add("Versionsnummer", "ok", await _version_string(api, version, number))
+
+    update = any(_state(v) in RELEASED for v in versions)
+    news = {**WHATS_NEW_DEFAULT, **whats_new(play.parent / "whats_new")} if update else {}
+    known = {
+        str(_dict(x.get("attributes")).get("locale")): str(x["id"])
+        for x in await api.items(
+            f"/appStoreVersions/{version_id}/appStoreVersionLocalizations", "Texte"
+        )
+    }
+    for locale in LOCALES:
+        t = material[locale]
+        attributes = {
+            "description": t["description"],
+            "keywords": t["keywords"],
+            "promotionalText": t["promotionalText"],
+            "supportUrl": p.support_url,
+            "marketingUrl": p.support_url,
+        }
+        if locale in news:
+            attributes["whatsNew"] = news[locale]
+        localization = await api.upsert(
+            known.get(locale),
+            "appStoreVersionLocalizations",
+            attributes,
+            {
+                "attributes": {"locale": locale},
+                "relationships": {"appStoreVersion": _rel("appStoreVersions", version_id)},
+            },
+            f"Texte {locale}",
+        )
+        await _screenshots(api, localization, shots[locale], locale, TV_DISPLAY_TYPE)
+        report.add(
+            f"Texte und Screenshots {locale}",
+            "ok",
+            f"Version {number}, {len(shots[locale])} Apple-TV-Screenshots.",
+        )
+    await _soft(report, "Prüfnotizen", _review_notes(api, version_id, root, TV_NOTES))
+    if p.no_account:
+        await _soft(report, "Prüfkontakt", _review_contact(api, app_id, version_id))
+    await _soft(report, "Copyright", _copyright(api, app_id, version))
+    await _soft(report, "Datenschutztext", _privacy_text(api, app_id, material))
+    await api.call(
+        "PATCH",
+        f"/appStoreVersions/{version_id}/relationships/build",
+        "Build",
+        body=_rel("builds", str(build["id"])),
+    )
+    report.add("Build", "ok", f"Build {_dict(build.get('attributes')).get('version')} gewählt.")
+
+
+async def _copyright(api: _Api, app_id: str, version: dict[str, Any]) -> str:
+    """Apple wants one per version; the iOS version's, as entered there."""
+    if own := _dict(version.get("attributes")).get("copyright"):
+        return f"Unverändert: {own}"
+    ios = await api.items(
+        f"/apps/{app_id}/appStoreVersions", "Versionen", **{"filter[platform]": "IOS"}
+    )
+    found = next((c for v in ios if (c := _dict(v.get("attributes")).get("copyright"))), None)
+    if not found:
+        raise StoreError("Auch die iOS-Version hat keinen Copyright-Eintrag.")
+    body = {
+        "data": {
+            "type": "appStoreVersions",
+            "id": version["id"],
+            "attributes": {"copyright": found},
+        }
+    }
+    await api.call("PATCH", f"/appStoreVersions/{version['id']}", "Copyright", body=body)
+    return f"Von iOS übernommen: {found}"
+
+
+async def _privacy_text(api: _Api, app_id: str, material: dict[str, dict[str, str]]) -> str:
+    """The privacy policy as text, which Apple wants for Apple TV. It belongs to the app
+    info both platforms share: a text that is there stays, and while a version is in
+    review Apple takes no new one."""
+    infos = await api.items(f"/apps/{app_id}/appInfos", "App-Infos")
+    if not infos:
+        raise StoreError("App-Infos: Apple liefert keine.")
+    info = next((i for i in infos if _state(i) in EDITABLE), infos[0])
+    known = {
+        str(_dict(x.get("attributes")).get("locale")): x
+        for x in await api.items(f"/appInfos/{info['id']}/appInfoLocalizations", "Sprachen")
+    }
+    empty = [
+        locale
+        for locale in LOCALES
+        if not _dict(_dict(known.get(locale)).get("attributes")).get("privacyPolicyText")
+    ]
+    if not empty:
+        return "Steht schon bei Apple, unverändert."
+    if _state(info) not in EDITABLE:
+        raise StoreError(
+            f"Fehlt für {', '.join(empty)}; Apple nimmt ihn erst an, wenn die Prüfung der "
+            "iOS-Version vorbei ist. Danach noch einmal übertragen."
+        )
+    for locale in empty:
+        if locale not in known:
+            raise StoreError(f"Die Sprache {locale} fehlt bei Apple; erst iOS übertragen.")
+        body = {
+            "data": {
+                "type": "appInfoLocalizations",
+                "id": known[locale]["id"],
+                "attributes": {"privacyPolicyText": material[locale]["privacyPolicyText"]},
+            }
+        }
+        path = f"/appInfoLocalizations/{known[locale]['id']}"
+        await api.call("PATCH", path, f"Datenschutztext {locale}", body=body)
+    return ", ".join(empty)
+
+
 async def testflight(
     client: httpx.AsyncClient, auth: Auth, report: Report, p: Profile, about: dict[str, str]
 ) -> None:
@@ -1086,7 +1292,7 @@ async def testflight_report(stores: Stores, app: OtherApp) -> Report:
     return report
 
 
-async def push_report(stores: Stores, app: OtherApp | None = None) -> Report:
+async def push_report(stores: Stores, app: OtherApp | None = None, tvos: bool = False) -> Report:
     report = Report()
     if not stores.vault.has("asc"):
         report.add(TITLE, "warn", "Kein App-Store-Connect-Schlüssel hinterlegt.")
@@ -1107,6 +1313,12 @@ async def push_report(stores: Stores, app: OtherApp | None = None) -> Report:
         else:
             # A further app's texts and screenshots: store/ of its repository's main.
             store = await stores.fetch_listing(client, app)
+            if tvos:
+                tv = tv_profile(app)
+                await push_tvos(
+                    client, stores.asc_auth, report, store / "appstore", store / "play", tv
+                )
+                return report
             # Its version (pubspec.yaml or app.json), fetched with store/.
             p = profile(app)
             p = replace(p, version=store_version(stores, app))
@@ -1142,14 +1354,16 @@ async def submit(client: httpx.AsyncClient, auth: Auth, report: Report, p: Profi
         raise StoreError(f"Die App {p.package} fehlt in App Store Connect.")
     app_id = str(apps[0]["id"])
     versions = await api.items(
-        f"/apps/{app_id}/appStoreVersions", "Versionen", **{"filter[platform]": "IOS"}
+        f"/apps/{app_id}/appStoreVersions", "Versionen", **{"filter[platform]": p.platform}
     )
     version = next((v for v in versions if _state(v) in EDITABLE), None)
+    # An Apple TV version has its build's number (push_tvos), not main's.
+    numbered = p.platform == "IOS"
     if version is None:
         busy = next((v for v in versions if _state(v) not in RELEASED), None)
         if busy is not None:
             name = _dict(busy.get("attributes")).get("versionString", "")
-            if _state(busy) == "WAITING_FOR_REVIEW" and name != p.version:
+            if numbered and _state(busy) == "WAITING_FOR_REVIEW" and name != p.version:
                 back = await _withdraw(api, app_id, str(busy["id"]))
                 text = (
                     f"Version {name} wartete noch mit einem älteren Build auf die Prüfung und "
@@ -1165,7 +1379,9 @@ async def submit(client: httpx.AsyncClient, auth: Auth, report: Report, p: Profi
             return
         raise StoreError("Keine Version in Vorbereitung; erst „App Store übertragen“.")
     name = _dict(version.get("attributes")).get("versionString", "")
-    if name != p.version:  # its build is likely the old one too; the push renames and picks
+    if (
+        numbered and name != p.version
+    ):  # its build is likely the old one too; the push renames and picks
         report.add(
             OUTDATED,
             "warn",
@@ -1178,13 +1394,13 @@ async def submit(client: httpx.AsyncClient, auth: Auth, report: Report, p: Profi
     )
     if not build:
         raise StoreError(
-            f"Version {name} hat noch keinen Build; erst iOS-Release bauen, dann übertragen."
+            f"Version {name} hat noch keinen Build; erst den Release bauen, dann übertragen."
         )
     number = _dict(build.get("attributes")).get("version", "")
     open_ = await api.items(
         f"/apps/{app_id}/reviewSubmissions",
         "Einreichungen",
-        **{"filter[platform]": "IOS", "filter[state]": OPEN_SUBMISSIONS},
+        **{"filter[platform]": p.platform, "filter[state]": OPEN_SUBMISSIONS},
     )
     if open_:
         # The one Apple handed back first: its questions are what is being answered.
@@ -1194,7 +1410,7 @@ async def submit(client: httpx.AsyncClient, auth: Auth, report: Report, p: Profi
         body = {
             "data": {
                 "type": "reviewSubmissions",
-                "attributes": {"platform": "IOS"},
+                "attributes": {"platform": p.platform},
                 "relationships": {"app": _rel("apps", app_id)},
             }
         }
@@ -1282,7 +1498,7 @@ async def live(client: httpx.AsyncClient, auth: Auth, p: Profile) -> list[dict[s
     if not apps:
         return []
     versions = await api.items(
-        f"/apps/{apps[0]['id']}/appStoreVersions", "Versionen", **{"filter[platform]": "IOS"}
+        f"/apps/{apps[0]['id']}/appStoreVersions", "Versionen", **{"filter[platform]": p.platform}
     )
     return [
         {"version": str(_dict(v.get("attributes")).get("versionString", "")), "state": _state(v)}
@@ -1387,7 +1603,7 @@ def automatic_since(stores: Stores, app: OtherApp | None) -> str | None:
     return at if isinstance(at, str) else None
 
 
-async def submit_report(stores: Stores, app: OtherApp | None = None) -> Report:
+async def submit_report(stores: Stores, app: OtherApp | None = None, tvos: bool = False) -> Report:
     report = Report()
     if not stores.vault.has("asc"):
         report.add(TITLE, "warn", "Kein App-Store-Connect-Schlüssel hinterlegt.")
@@ -1395,7 +1611,11 @@ async def submit_report(stores: Stores, app: OtherApp | None = None) -> Report:
     client = stores.client or httpx.AsyncClient(timeout=UPLOAD_TIMEOUT)
     try:
         # Its version as the last listing push fetched it, or the automatic one.
-        p = replace(profile(app), version=store_version(stores, app))
+        p = (
+            tv_profile(app)
+            if app and tvos
+            else replace(profile(app), version=store_version(stores, app))
+        )
         await submit(client, stores.asc_auth, report, p)
     except StoreError as exc:
         report.add("Prüfung", "fail", str(exc))
@@ -1407,17 +1627,23 @@ async def submit_report(stores: Stores, app: OtherApp | None = None) -> Report:
     return report
 
 
-def start(stores: Stores, by: str, app: OtherApp | None = None) -> bool:
-    """Push in the background, like the Play listing; False while one still runs."""
-    p = profile(app)
-    task = stores.jobs.get(p.job)
-    if task is not None and not task.done():
-        return False
+def _profile(app: OtherApp | None, tvos: bool) -> Profile:
+    return tv_profile(app) if app and tvos else profile(app)
+
+
+def start(stores: Stores, by: str, app: OtherApp | None = None, tvos: bool = False) -> bool:
+    """Push in the background, like the Play listing; False while one of the app's still
+    runs (iOS and Apple TV read the same fetched folder)."""
+    p = _profile(app, tvos)
+    for other in (profile(app), _profile(app, True)):
+        task = stores.jobs.get(other.job)
+        if task is not None and not task.done():
+            return False
     stores.vault.write_json(p.state_file, {"at": _now(), "by": by, "running": True})
 
     async def run() -> Report:
         try:
-            report = await push_report(stores, app)
+            report = await push_report(stores, app, tvos)
         except Exception:  # a bug, not Apple: say so instead of "restarted"
             log.exception("app store listing push failed")
             report = Report()
@@ -1437,8 +1663,8 @@ def start(stores: Stores, by: str, app: OtherApp | None = None) -> bool:
     return True
 
 
-def state(stores: Stores, app: OtherApp | None = None) -> dict[str, Any] | None:
-    p = profile(app)
+def state(stores: Stores, app: OtherApp | None = None, tvos: bool = False) -> dict[str, Any] | None:
+    p = _profile(app, tvos)
     found = stores.vault.read_json(p.state_file)
     task = stores.jobs.get(p.job)
     if found and found.get("running") and (task is None or task.done()):

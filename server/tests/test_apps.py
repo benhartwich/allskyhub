@@ -608,12 +608,12 @@ def test_tvos_steps() -> None:
     assert way(green, run("failed", 11)).row.action == "build-tvos"
     done = run("finished", 11)
     old = {"build": "4", "state": "VALID", "at": "2026-12-25T01:00:00-08:00"}
-    assert _names(way(green, done, old))[-1] == ("Bei Apple", "store")
+    assert _names(way(green, done, old))[2] == ("Bei Apple", "store")
     # Apple's times are in California: 03:20 there is 11:20 UTC.
     new = {"build": "5", "state": "PROCESSING", "at": "2026-12-25T03:20:00-08:00"}
-    assert _names(way(green, done, new))[-1] == ("Bei Apple", "store")
-    assert way(green, done, new | {"state": "VALID"}).steps[-1].text == "Build 5 in TestFlight."
-    assert _names(way(green, done, new | {"state": "INVALID"}))[-1] == ("Bei Apple", "fail")
+    assert _names(way(green, done, new))[2] == ("Bei Apple", "store")
+    assert way(green, done, new | {"state": "VALID"}).steps[2].text == "Build 5 in TestFlight."
+    assert _names(way(green, done, new | {"state": "INVALID"}))[2] == ("Bei Apple", "fail")
 
 
 async def test_planetarino_for_apple_tv(

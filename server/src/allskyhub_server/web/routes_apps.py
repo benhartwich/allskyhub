@@ -39,6 +39,8 @@ TITLES = {
     "testflight": "Öffentlicher TestFlight-Link",
     "check-tvos": "Apple TV prüfen",
     "build-tvos": "Apple-TV-Release bauen",
+    "appstore-tvos": "App Store für Apple TV übertragen",
+    "review-tvos": "Apple TV zur Prüfung einreichen",
 }
 TITLES_EN = {
     "setup": "Set up",
@@ -56,6 +58,8 @@ TITLES_EN = {
     "testflight": "Public TestFlight link",
     "check-tvos": "Check Apple TV",
     "build-tvos": "Build Apple TV release",
+    "appstore-tvos": "Send to App Store for Apple TV",
+    "review-tvos": "Submit Apple TV for review",
 }
 
 
@@ -162,6 +166,15 @@ async def apps_action(
             400,
             error=f"{other.title}: " + tr("nur die Test-APK.", "only the test APK."),
         )
+    if action in ("appstore-tvos", "review-tvos") and not (other and other.tvos_release):
+        return await apps_page(
+            request,
+            session,
+            400,
+            error=tr(
+                "Diese App gibt es nicht für Apple TV.", "This app does not exist for Apple TV."
+            ),
+        )
     if action == "testflight" and (other is None or not other.tv):
         return await apps_page(
             request,
@@ -252,6 +265,16 @@ async def apps_action(
             started = stores.start_listing(by, other)
         elif action == "appstore":
             started = appstore.start(stores, by, other)
+        elif action == "appstore-tvos":
+            started = appstore.start(stores, by, other, tvos=True)
+        elif action == "review-tvos" and other is not None:
+            report = await appstore.submit_report(stores, other, tvos=True)
+            apps.save_review(stores, other.key, "appstore-tvos", by, report)
+            log.info("review Apple TV %s submitted by %s: %s", name, by,
+                     [(x.title, x.state, x.text) for x in report.steps])  # fmt: skip
+            return await apps_page(
+                request, session, report=report, report_title=f"{name}: {titles()[action]}"
+            )
         elif action == "apk":
             started = stores.start_apk(by, other)
         elif action == "build-test-apk":

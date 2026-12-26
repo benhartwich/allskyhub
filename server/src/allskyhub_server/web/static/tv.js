@@ -16,8 +16,15 @@
   function askForCode() {
     const shown = document.getElementById("code");
     fetch("/tv/code", { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": said.csrf } })
-      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then((r) => {
+        // The page's token no longer fits its cookie: only a fresh page has a new one.
+        if (r.status === 403) later(60000, () => location.reload());
+        else if (!r.ok) throw new Error(String(r.status));
+        else return r.json();
+        return null;
+      })
       .then((d) => {
+        if (!d) return;
         shown.textContent = `${d.code.slice(0, 3)}\u00a0${d.code.slice(3)}`;
         later(4000, waitForPhone);
       })
@@ -89,13 +96,25 @@
     return box;
   }
 
+  // Out of the page; a film also gives its memory back, which old televisions need.
+  function drop(box) {
+    const film = box.querySelector("video");
+    if (film) {
+      film.oncanplay = film.onended = film.onerror = null;
+      film.pause();
+      film.removeAttribute("src");
+      film.load();
+    }
+    if (box.parentNode) box.parentNode.removeChild(box);
+  }
+
   function put(next) {
     const old = node;
     node = next;
     stage.appendChild(next);
     void next.offsetWidth; // the fade starts from nothing
     next.classList.add("tv-on");
-    if (old) later(1600, () => { if (old.parentNode) old.parentNode.removeChild(old); });
+    if (old) later(1600, () => drop(old));
   }
 
   function step(by) {
@@ -129,6 +148,7 @@
     };
     // Not there (yet): the next one, but never in a spin when nothing loads at all.
     const skip = () => {
+      drop(box);
       if (mine !== turn) return;
       failed += 1;
       if (failed > show.scenes.length) { failed = 0; timer = later(REFRESH, () => step(1)); } else step(by < 0 ? -1 : 1);
@@ -146,7 +166,8 @@
       film.setAttribute("playsinline", "");
       let started = false;
       film.oncanplay = () => {
-        if (started || mine !== turn) return;
+        if (started) return;
+        if (mine !== turn) return drop(box);
         started = true;
         ready();
         const p = film.play();

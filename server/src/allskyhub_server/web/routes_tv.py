@@ -122,8 +122,7 @@ async def data(request: Request, db: DbSession, kamera: int = 0) -> Response:
     found = await tv.cameras(db, screen, user)
     if not found:
         return JSONResponse({"cameras": 0, "scenes": []}, headers=NO_STORE)
-    device = found[kamera % len(found)]
-    shown = await tv.show(db, screen, device, len(found), request.app.state.forecast, now)
+    shown = await tv.show(db, screen, found, kamera, request.app.state.forecast, now)
     return JSONResponse(shown.model_dump(mode="json"), headers=NO_STORE)
 
 

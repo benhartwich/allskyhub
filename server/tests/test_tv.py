@@ -232,7 +232,9 @@ async def test_order_by_the_time_of_day(
     assert live["corner"] == ""
 
 
-async def test_new_events_come_large(app: FastAPI, client: httpx.AsyncClient) -> None:
+async def test_new_events_come_large(
+    app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
+) -> None:
     device_id = await _camera(app, client)
     store: ImageStore = app.state.images
     async with _maker(app)() as db:
@@ -258,6 +260,26 @@ async def test_new_events_come_large(app: FastAPI, client: httpx.AsyncClient) ->
     assert (await client.get(event["url"])).content == JPEG
     false = event["url"].replace("meteor-new", "meteor-false")
     assert (await client.get(false)).status_code == 404
+    # With a second camera, also while that one is on the screen.
+    second = await _camera(app, new_client)
+    async with _maker(app)() as db:
+        first, other = await db.get(Device, device_id), await db.get(Device, second)
+        assert first is not None
+        assert other is not None
+        other.owner_id = first.owner_id
+        await db.commit()
+    rounds = [(await client.get("/tv/daten", params={"kamera": n})).json() for n in range(3)]
+    assert [r["cameras"] for r in rounds] == [2, 2, 2]
+    urls = [next(s["url"] for s in r["scenes"] if s["kind"] == "live") for r in rounds]
+    assert [u.split("/")[2] for u in urls] == [device_id, second, device_id]
+    assert {r["event"]["id"] for r in rounds} == {f"{device_id}/meteor-new"}
+
+
+async def test_the_privacy_policy_names_the_cookie(client: httpx.AsyncClient) -> None:
+    german = (await client.get("/datenschutz", params={"lang": "de"})).text
+    assert "Ansicht für den Fernseher" in german
+    english = (await client.get("/datenschutz", params={"lang": "en"})).text
+    assert "view for televisions" in english
 
 
 async def test_in_english(

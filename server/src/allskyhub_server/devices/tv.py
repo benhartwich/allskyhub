@@ -334,11 +334,12 @@ async def _tonight(
     )
 
 
-async def _event(db: AsyncSession, device: Device, now: dt.datetime) -> Event | None:
+async def _event(db: AsyncSession, found: list[Device], now: dt.datetime) -> Event | None:
+    """The newest one of all the screen's cameras, whichever is on it right now."""
     e = await db.scalar(
         select(EventRecord)
         .where(
-            EventRecord.device_id == device.id,
+            EventRecord.device_id.in_([d.id for d in found]),
             EventRecord.kind.in_(EVENT_KINDS),
             EventRecord.has_thumb.is_(True),
             EventRecord.start >= now - EVENT_FOR,
@@ -349,6 +350,7 @@ async def _event(db: AsyncSession, device: Device, now: dt.datetime) -> Event | 
     )
     if e is None:
         return None
+    device = next(d for d in found if d.id == e.device_id)
     zone = tonight.zone_for(_settings(device).get("timezone"))
     return Event(
         id=f"{device.id}/{e.event_id}",
@@ -361,11 +363,13 @@ async def _event(db: AsyncSession, device: Device, now: dt.datetime) -> Event | 
 async def show(
     db: AsyncSession,
     screen: TvScreen,
-    device: Device,
-    count: int,
+    found: list[Device],
+    turn: int,
     forecast: tonight.ForecastCache,
     now: dt.datetime,
 ) -> Show:
+    """``turn`` counts the rounds: with several cameras each has its own."""
+    device = found[turn % len(found)]
     part = phase(device, now)
     live = await _live(device, now, 90 if part == "night" else 30)
     outlook = await _tonight(device, forecast, now, 25 if part == "day" else 15)
@@ -378,9 +382,9 @@ async def show(
     }[part]
     return Show(
         camera=device.name or tr("Allsky-Kamera", "All-sky camera"),
-        cameras=count,
+        cameras=len(found),
         events=screen.events,
         red=screen.red,
         scenes=[s for s in order if s is not None],
-        event=await _event(db, device, now) if screen.events else None,
+        event=await _event(db, found, now) if screen.events else None,
     )

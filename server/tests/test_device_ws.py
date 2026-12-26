@@ -34,6 +34,7 @@ from tests.ws_helpers import (
     JPEG,
     closed_with,
     device_ws,
+    frame_handled,
     frame_info,
     next_command,
     online,
@@ -86,6 +87,7 @@ async def test_frame_triggers_upload_and_image_is_shown(
 
         # The latest image was just stored: the next frame asks for nothing.
         await send(ws, frame_info("image-20261006213100.jpg"))
+        await frame_handled(app, dev.device_id, "image-20261006213100.jpg")
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(ws.recv(), 0.5)
 

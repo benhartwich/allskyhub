@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_server.auth.passwords import hash_secret_async, verify_secret_async
 from allskyhub_server.i18n import tr
-from allskyhub_server.models import User
+from allskyhub_server.models import User, WidgetToken
 
 MIN_PASSWORD_LENGTH = 10
 
@@ -98,7 +98,14 @@ async def change_password(
     if keep_app_token is not None:
         tokens = tokens.where(AppToken.token_hash != keep_app_token)
     await db.execute(tokens)
+    await delete_widget_keys(db, user)
     await db.flush()
+
+
+async def delete_widget_keys(db: AsyncSession, user: User) -> None:
+    """The keys of home-screen widgets and of Home Assistant go with the sign-ins: whoever
+    had the account for a moment may have made one, and no page lists them."""
+    await db.execute(delete(WidgetToken).where(WidgetToken.user_id == user.id))
 
 
 async def delete_account(db: AsyncSession, user: User) -> list[str]:

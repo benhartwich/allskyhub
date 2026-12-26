@@ -269,6 +269,7 @@ async def _checked(
 async def _sign_out(db: AsyncSession, user: User) -> None:
     await db.execute(delete(WebSession).where(WebSession.user_id == user.id))
     await db.execute(delete(AppToken).where(AppToken.user_id == user.id))
+    await accounts.delete_widget_keys(db, user)
 
 
 @router.post("/admin/users/{user_id}/share")

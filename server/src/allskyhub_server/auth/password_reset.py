@@ -13,7 +13,12 @@ import secrets
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from allskyhub_server.auth.accounts import MIN_PASSWORD_LENGTH, AccountError, normalize_email
+from allskyhub_server.auth.accounts import (
+    MIN_PASSWORD_LENGTH,
+    AccountError,
+    delete_widget_keys,
+    normalize_email,
+)
 from allskyhub_server.auth.passwords import hash_secret_async
 from allskyhub_server.models import AppToken, PasswordReset, User, WebSession
 
@@ -67,6 +72,7 @@ async def use(db: AsyncSession, token: str, password: str) -> User:
     )
     await db.execute(delete(WebSession).where(WebSession.user_id == user.id))
     await db.execute(delete(AppToken).where(AppToken.user_id == user.id))
+    await delete_widget_keys(db, user)
     await db.flush()
     return user
 

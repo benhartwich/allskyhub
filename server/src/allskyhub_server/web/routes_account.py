@@ -115,8 +115,10 @@ async def change_password(
         request,
         session,
         notice=tr(
-            "Passwort geändert. Andere Geräte und die App sind abgemeldet.",
-            "Password changed. Other devices and the app are signed out.",
+            "Passwort geändert. Andere Geräte und die App sind abgemeldet. Widgets auf dem "
+            "Handy und Home Assistant bitte neu einrichten.",
+            "Password changed. Other devices and the app are signed out. Please set up "
+            "phone widgets and Home Assistant again.",
         ),
     )
 

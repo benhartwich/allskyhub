@@ -28,6 +28,9 @@
 #                                          "app=krok-test" the test APK of the Flutter
 #                                          app in app/ of the private
 #                                          github.com/benhartwich/krok (no store)
+#                                          "app=plantaro-test" the test APK of the Flutter
+#                                          app of the private
+#                                          github.com/benhartwich/plantaro-app
 #                                          "app=planetarino" the TV app (plain Gradle) in
 #                                          android/ of the private
 #                                          github.com/benhartwich/planetarino,
@@ -143,6 +146,15 @@ main() {
             SRC=$BASE/src-krok PRIVATE=1 VARIANT=test
             REPO_URL=${ALLSKYHUB_KROK_REPO_URL:-https://github.com/benhartwich/krok.git}
             RELEASE=$BASE/release-krok-test
+        elif [[ $first == app=plantaro-test ]]; then
+            # For now only a test APK (Benjamin, 2026-12-26; the stores come later): the
+            # garden app Plantaro, Flutter at the root of the private
+            # github.com/benhartwich/plantaro-app; its Gradle file signs from PLANTARO_* and
+            # takes the ".test" package from PLANTARO_VARIANT.
+            app=plantaro APP_DIR=. PREFIX=PLANTARO PACKAGE=app.plantaro.test
+            SRC=$BASE/src-plantaro PRIVATE=1 VARIANT=test
+            REPO_URL=${ALLSKYHUB_PLANTARO_REPO_URL:-https://github.com/benhartwich/plantaro-app.git}
+            RELEASE=$BASE/release-plantaro-test
         elif [[ $first == app=planetarino || $first == app=planetarino-test ]]; then
             # Planetarino for Fire TV and Google TV (Benjamin, 2026-12-23), a plain Gradle
             # project in android/ of the private github.com/benhartwich/planetarino; it signs

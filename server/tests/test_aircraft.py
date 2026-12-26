@@ -192,25 +192,18 @@ async def test_camera_page_has_the_switch(app: FastAPI, client: httpx.AsyncClien
     assert "DLH4AB · 10,0 km" in page
     assert "adsb.lol (ODbL)" in page
 
-    # The public page: with the section aircraft (default on), and marks it as watched.
+    # Never on the public page (SPEC §6.8), whatever its profile says.
     async with maker() as db:
         device = await db.get(Device, dev.device_id)
         assert device
         public.enable(device)
+        assert public.profile(device).sections.aircraft is True
         slug = device.public_slug
         await db.commit()
     shown = (await client.get(f"/sky/{slug}/now")).text
-    assert 'data-overlay-toggle="air"' in shown
-    assert "DLH4AB · 10,0 km" in shown
-    assert watch._is_watched(dev.device_id, dt.datetime.now(dt.UTC))  # pyright: ignore[reportPrivateUsage]
-    async with maker() as db:
-        device = await db.get(Device, dev.device_id)
-        assert device
-        profile = public.profile(device)
-        sections = profile.sections.model_copy(update={"aircraft": False})
-        device.public_profile = profile.model_copy(update={"sections": sections}).model_dump()
-        await db.commit()
-    assert 'data-overlay-toggle="air"' not in (await client.get(f"/sky/{slug}/now")).text
+    assert 'data-overlay-toggle="stars"' in shown
+    assert 'data-overlay-toggle="air"' not in shown
+    assert "DLH4AB" not in shown
 
 
 def test_a_receiver_counts_only_for_its_camera() -> None:

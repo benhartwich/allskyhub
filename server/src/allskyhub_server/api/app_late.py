@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from allskyhub_protocol import EventVariant
 from allskyhub_server.api.app import AppUser
-from allskyhub_server.devices import late_fireballs, meteor_pairs, queries, series
+from allskyhub_server.devices import late_fireballs, meteor_pairs, public, queries, series
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.late_fireballs import LateError
 from allskyhub_server.models import Device, EventRecord, LateFireball, User
@@ -122,7 +122,12 @@ async def _item(db: DbSession, device: Device, upload: LateFireball) -> LateItem
         orientation_until=dt.datetime.fromisoformat(until) if isinstance(until, str) else None,
         hidden=bool(check.get("hidden")),
         pairs=[
-            LatePair(id=p.id, other=other.name, high_km=p.high_km, low_km=p.low_km)
+            LatePair(
+                id=p.id,
+                other=public.credit(other, device.owner_id)["name"] or "",
+                high_km=p.high_km,
+                low_km=p.low_km,
+            )
             for p, other in pairs
         ],
         created_at=upload.created_at,

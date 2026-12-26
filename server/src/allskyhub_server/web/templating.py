@@ -16,10 +16,10 @@ from jinja2 import pass_context
 from jinja2.runtime import Context
 
 from allskyhub_server import i18n
+from allskyhub_server.devices import public, year_review
 from allskyhub_server.devices import radiosondes as radiosondes_module
 from allskyhub_server.devices import sky_now as sky_now_module
 from allskyhub_server.devices import sky_overlay as overlay
-from allskyhub_server.devices import year_review
 from allskyhub_server.devices.event_text import SHOWER_NAMES, compass
 
 # Event kind → title in the request's language; kept importable from here.
@@ -176,13 +176,14 @@ def _by_page_language(
 
 
 @pass_context
-def sky_overlay(context: Context, device: Any) -> Any:
+def sky_overlay(context: Context, device: Any, exact: bool = True) -> Any:
     """Roadmap H1: constellations for the device's latest image, None without a lens;
-    IAU names on a page in English."""
+    IAU names on a page in English. ``exact`` False on public pages (public.drawn_status)."""
     if device.latest_image_at is None:
         return None
     at = overlay.image_time(device.last_frame, device.latest_image_at)
-    found = overlay.build(device.last_status, at)
+    status = device.last_status if exact else public.drawn_status(device)
+    found = overlay.build(status, at)
     return overlay.in_english(found) if found is not None and context.get("en") else found
 
 
@@ -239,7 +240,8 @@ def sky_layers(context: Context, device: Any, satellites: bool = True) -> Any:
     where = bright_satellites.location(device.last_status)
     sondes = radiosondes.current
     balloons = sondes.near(*where) if satellites and sondes and where else None
-    found = layers.build(device.last_status, at, catalogue, balloons)
+    status = device.last_status if satellites else public.drawn_status(device)
+    found = layers.build(status, at, catalogue, balloons)
     return layers.in_english(found) if found is not None and context.get("en") else found
 
 

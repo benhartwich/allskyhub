@@ -736,12 +736,14 @@ async def event_page(
     event = await _event(db, device, night_id, event_id)
     seen_too: list[dict[str, Any]] = []
     for pair, other in await meteor_pairs.for_event(db, device.id, event.event_id):
-        own = other.owner_id == device.owner_id
+        # The reader's own, not the owner's: a member sees only what is shared with them.
+        own = other.owner_id == session.user.id
+        credit = public.credit(other, session.user.id)
         other_event = pair.event_b if pair.device_a == device.id else pair.event_a
         camera = {
-            "name": other.name if own else public.title(other),
+            "name": credit["name"],
             "link": (f"/cameras/{other.id}/events/{other_event[7:15]}/{other_event}" if own
-                     else f"/sky/{other.public_slug}" if other.public_slug else None),
+                     else credit["link"]),
         }  # fmt: skip
         # The pairs of one meteor solved together (devices/meteor_pairs.py) share one
         # solution: one card naming all the other cameras (Benjamin, 2026-11-05).

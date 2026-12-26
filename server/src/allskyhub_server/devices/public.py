@@ -205,16 +205,27 @@ def coordinates(device: Device) -> tuple[float, float] | None:
 
 def coarse_status(device: Device) -> dict[str, Any] | None:
     """The status for what a public page computes from the place ("Heute Nacht": sunset,
-    satellite passes): rounded to 0.5° (about 50 km) unless the owner shows the
-    coordinates, so minute-exact times do not give the place away."""
-    status = device.last_status
-    if status is None or profile(device).show_coordinates:
-        return status
+    satellite passes): rounded to 0.5° (about 50 km), or to the 0.1° shown when the owner
+    shows the coordinates, so minute-exact times do not give the place away."""
+    return _rounded(device.last_status, 10 if profile(device).show_coordinates else 2)
+
+
+def drawn_status(device: Device) -> dict[str, Any] | None:
+    """The status for what a public page draws over the image (stars, planets): from a place
+    rounded to 0.1°, less than a pixel or two off; drawn from the exact place, the marks
+    beside the grid would give it away."""
+    return _rounded(device.last_status, 10)
+
+
+def _rounded(status: dict[str, Any] | None, steps: int) -> dict[str, Any] | None:
+    """The place in whole ``1/steps`` of a degree."""
+    if status is None:
+        return None
     settings: dict[str, Any] = dict(status.get("settings") or {})
     for key in ("latitude", "longitude"):
         value = settings.get(key)
         if isinstance(value, int | float):
-            settings[key] = round(float(value) * 2) / 2
+            settings[key] = round(float(value) * steps) / steps
     return {**status, "settings": settings}
 
 

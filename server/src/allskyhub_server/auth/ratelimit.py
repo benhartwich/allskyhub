@@ -122,6 +122,8 @@ CLAIM_PER_IP = (Limit(30, 600),)
 # Security review 2026-11-04: every own-domain request stops nginx for a few seconds
 # (certbot standalone), for every site on the server.
 DOMAIN_PER_USER = (Limit(3, 3600), Limit(10, 86400))
+# Sharing answers whether an address has an account: not for whole lists of them.
+SHARE_PER_USER = (Limit(10, 600), Limit(30, 86400))
 # Roadmap H5: test posts to a Discord webhook.
 DISCORD_TEST = (Limit(5, 600),)
 MAP_SEARCH_PER_IP = (Limit(20, 60), Limit(200, 3600))

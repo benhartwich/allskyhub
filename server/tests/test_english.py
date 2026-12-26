@@ -76,12 +76,9 @@ async def test_sign_up_in_english(
     app: FastAPI, client: httpx.AsyncClient, open_signup: MemoryMailer
 ) -> None:
     page = await client.get("/konto/anlegen", params={"lang": "en", "weiter": "sharedsky"})
-    form = {"csrf_token": csrf_from(page.text), "email": "en@example.org", "password": "kurz",
+    form = {"csrf_token": csrf_from(page.text), "email": "en@example.org",
             "terms": "true", "cf-turnstile-response": "ok", "weiter": "sharedsky"}  # fmt: skip
-    short = await client.post("/konto/anlegen", data=form)
-    assert "The password needs at least 10 characters." in short.text
-    assert 'name="weiter" value="sharedsky"' in short.text  # kept for the next try
-    done = await client.post("/konto/anlegen", data=form | {"password": PASSWORD})
+    done = await client.post("/konto/anlegen", data=form)
     english(done, "Almost done")
     mail = open_signup.sent[-1]
     assert mail.subject == "allskyhub: your account"
@@ -95,11 +92,18 @@ async def test_sign_up_in_english(
     assert user is not None
     assert user.lang == "en"
     confirm = await client.get(link[0])
-    english(confirm, "One more click")
+    english(confirm, "Choose your password", "Password (at least 10 characters)")
+    short = await client.post(
+        "/konto/bestaetigen",
+        data={"csrf_token": csrf_from(confirm.text), "token": unquote(link[1]),
+              "password": "kurz", "weiter": "sharedsky"},
+    )  # fmt: skip
+    assert "The password needs at least 10 characters." in short.text
+    assert 'name="weiter" value="sharedsky"' in short.text  # kept for the next try
     r = await client.post(
         "/konto/bestaetigen",
         data={"csrf_token": csrf_from(confirm.text), "token": unquote(link[1]),
-              "weiter": "sharedsky"},
+              "password": PASSWORD, "weiter": "sharedsky"},
     )  # fmt: skip
     assert r.headers["location"] == "/start?kamera=ja"
     english(await client.get("/start?kamera=ja"), "Which software does it run?")
@@ -111,7 +115,7 @@ async def test_a_failed_try_keeps_the_way_to_sharedsky(
     """allsky's review of #404: every way back to the form keeps ``weiter``."""
     page = await client.get("/konto/anlegen", params={"weiter": "sharedsky"})
     form = {"csrf_token": csrf_from(page.text), "email": "again@example.org",
-            "password": PASSWORD, "cf-turnstile-response": "nope",
+            "cf-turnstile-response": "nope",
             "weiter": "sharedsky"}  # fmt: skip
     for broken in ({"terms": "true"}, {}):  # the bot check, then the terms
         failed = await client.post("/konto/anlegen", data=form | broken)
@@ -127,7 +131,7 @@ async def test_a_failed_try_keeps_the_way_to_sharedsky(
     r = await client.post(
         "/konto/bestaetigen",
         data={"csrf_token": csrf_from(confirm.text), "token": unquote(link[1]),
-              "weiter": "sharedsky"},
+              "password": PASSWORD, "weiter": "sharedsky"},
     )  # fmt: skip
     assert r.headers["location"] == "/start?kamera=ja"
 

@@ -11,6 +11,7 @@ from allskyhub_protocol import FrameVariant
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.models import Device, Product
+from tests.helpers import PASSWORD
 from tests.test_app_manage import _camera  # pyright: ignore[reportPrivateUsage]
 
 
@@ -181,3 +182,23 @@ async def test_home_assistant_values_and_products(
     assert r.status_code == 404
     r = await client.get("/api/v1/widget/product/timelapse.jpg", headers=ha)
     assert r.status_code == 400
+
+
+async def test_a_new_password_ends_the_keys(client: httpx.AsyncClient) -> None:
+    """Security review 2026-12-26: a key made by someone who had the account for a moment
+    must not outlive the password."""
+    device_id, auth = await _camera(client)
+    base = f"/api/v1/cameras/{device_id}/widget"
+    keys = [
+        (await client.post(url, headers=auth)).json()["token"]
+        for url in (base, f"{base}?purpose=home_assistant")
+    ]
+    r = await client.post(
+        "/api/v1/account/password",
+        json={"current": PASSWORD, "new": "ganz-neues-passwort"},
+        headers=auth,
+    )
+    assert r.status_code == 204
+    for key in keys:
+        r = await client.get("/api/v1/widget", headers={"Authorization": f"Bearer {key}"})
+        assert r.status_code == 401

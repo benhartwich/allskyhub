@@ -64,7 +64,6 @@ async def signup(
     db: DbSession,
     settings: SettingsDep,
     email: Annotated[str, Form(max_length=254)],
-    password: Annotated[str, Form(max_length=1024)],
     terms: Annotated[bool, Form()] = False,
     turnstile: Annotated[str, Form(alias="cf-turnstile-response", max_length=2048)] = "",
     weiter: Annotated[str, Form(max_length=20)] = "",
@@ -89,7 +88,7 @@ async def signup(
                    "The check against bots did not work. Please try again.")  # fmt: skip
         return _page(request, 400, email=email, weiter=weiter, error=error)
     try:
-        user, token = await reporters.sign_up(db, email, password, kind=KIND)
+        user, token = await reporters.sign_up(db, email, kind=KIND)
     except accounts.AccountError as exc:
         return _page(request, 400, email=email, weiter=weiter, error=exc.message)
     if token is not None:  # a new or still unconfirmed account: its mails in this language
@@ -152,10 +151,16 @@ async def confirm(
     db: DbSession,
     settings: SettingsDep,
     token: Annotated[str, Form(max_length=100)],
+    password: Annotated[str, Form(max_length=1024)] = "",
     weiter: Annotated[str, Form(max_length=20)] = "",
 ) -> Response:
-    user = await reporters.confirm(db, token)
-    if user is None or user.kind != KIND:
+    try:
+        user = await reporters.confirm(db, token, password, kind=KIND)
+    except accounts.AccountError as exc:
+        again = {"ask": True, "token": token, "error": exc.message,
+                 "weiter": weiter if weiter in NEXT else ""}  # fmt: skip
+        return render(request, "signup_confirmed.html", again, status_code=400)
+    if user is None:
         await db.rollback()
         return render(request, "signup_confirmed.html", {"ask": False}, status_code=404)
     await db.commit()

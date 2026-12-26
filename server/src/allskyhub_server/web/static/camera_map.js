@@ -97,7 +97,8 @@
       className: `map-dot${sqm ? ` ${c.sqm_class}` : ""}${c.kind ? ` kind-${c.kind}` : ""}${c.active === false ? " idle" : ""}`,
     });
     marker.bindPopup(() => popup(c), { maxWidth: 260, minWidth: 200 });
-    marker.bindTooltip(c.title, { direction: "top", offset: [0, -8] });
+    // A text node: Leaflet would read a string as HTML.
+    marker.bindTooltip(document.createTextNode(c.title), { direction: "top", offset: [0, -8] });
     marker.addTo(map);
     markers.push(marker);
   }

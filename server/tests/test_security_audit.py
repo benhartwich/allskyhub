@@ -3,17 +3,20 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import time
 
 import httpx
 from fastapi import FastAPI
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from allskyhub_server.api import app_public
 from allskyhub_server.api import device as device_api
 from allskyhub_server.devices import public
 from allskyhub_server.devices import settings as camera_settings
 from allskyhub_server.devices.connections import ConnectionRegistry
-from allskyhub_server.models import Device
+from allskyhub_server.models import Device, LateFireball
 from tests.helpers import home_csrf
 from tests.test_public_page import (
     _add_archive,
@@ -43,6 +46,9 @@ async def test_unpairing_forgets_the_owners_choices(
         assert device
         device.discord = {"webhook": "https://discord.com/api/webhooks/1/x"}
         device.network = True
+        device.youtube = {"refresh_token": "x", "channel": "Alt", "since": "20261001"}
+        db.add(LateFireball(device_id=device_id, taken_at=dt.datetime(2026, 11, 3, tzinfo=dt.UTC),
+                            exposure_s=20.0, width=10, height=10))  # fmt: skip
         await db.commit()
     r = await client.post(
         f"/cameras/{device_id}/remove", data={"csrf_token": await home_csrf(client)}
@@ -51,6 +57,9 @@ async def test_unpairing_forgets_the_owners_choices(
     device = await _device(app, device_id)
     assert (device.discord, device.public_profile, device.public_on_home) == (None, None, False)
     assert device.network is False
+    assert device.youtube is None
+    async with maker() as db:
+        assert await db.scalar(select(LateFireball.id)) is None
 
 
 async def test_switched_off_sections_stay_off(
@@ -87,6 +96,13 @@ async def test_network_settings_are_for_the_owner_only() -> None:
     assert offline.status == 409  # other settings go on as before (here: camera offline)
 
 
+def test_public_sun_only_in_whole_degrees() -> None:
+    device = Device(id="d", last_frame={"mode": "night", "sun_elevation": -30.27})
+    facts = app_public._facts(device)
+    assert facts is not None
+    assert facts.sun_elevation == -30.0
+
+
 def test_public_tonight_uses_a_coarse_place() -> None:
     status = {"settings": {"latitude": 50.036, "longitude": 10.39, "timezone": "Europe/Vienna"}}
     device = Device(id="d", last_status=status, public_profile=None)
@@ -95,7 +111,13 @@ def test_public_tonight_uses_a_coarse_place() -> None:
     assert (coarse["settings"]["latitude"], coarse["settings"]["longitude"]) == (50.0, 10.5)
     assert status["settings"]["latitude"] == 50.036  # untouched
     shown = Device(id="d", last_status=status, public_profile={"show_coordinates": True})
-    assert public.coarse_status(shown) is status
+    coarse = public.coarse_status(shown)  # never finer than the 0.1° the page shows
+    assert coarse is not None
+    assert (coarse["settings"]["latitude"], coarse["settings"]["longitude"]) == (50.0, 10.4)
+    # What is drawn over the public image (2026-12-26), whether shown or not.
+    drawn = public.drawn_status(device)
+    assert drawn is not None
+    assert (drawn["settings"]["latitude"], drawn["settings"]["longitude"]) == (50.0, 10.4)
 
 
 async def test_device_messages_are_bounded() -> None:

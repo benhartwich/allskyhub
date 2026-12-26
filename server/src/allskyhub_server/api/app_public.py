@@ -151,9 +151,11 @@ def _facts(device: Device) -> Facts | None:
     exposure = _number(frame.get("exposure_us"))
     stars = sky.get("stars")
     mode = frame.get("mode")
+    # Whole degrees, as on the web page: finer ones with the exact time tell the place.
+    sun = _number(frame.get("sun_elevation"))
     return Facts(
         mode=mode if isinstance(mode, str) else None,
-        sun_elevation=_number(frame.get("sun_elevation")),
+        sun_elevation=float(round(sun)) if sun is not None else None,
         exposure_s=exposure / 1e6 if exposure is not None else None,
         gain=_number(frame.get("gain")),
         cloud_cover=_number(sky.get("cloud_cover")),

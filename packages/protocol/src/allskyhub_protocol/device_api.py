@@ -340,7 +340,8 @@ class PublicSections(_Model):
     aurora: bool = True
     # SPEC §6.8: what the telescope next to the camera does (roadmap C15), opt-in.
     observatory: bool = False
-    # SPEC §6.8, §7.8: aircraft over the live image (roadmap H3).
+    # SPEC §6.8: without effect since 2026-12-26 (public pages show no aircraft); kept for
+    # the cameras and apps that still send it.
     aircraft: bool = True
 
 

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import re
+import uuid
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from allskyhub_server.devices import sharing
 from allskyhub_server.models import CameraMember, User
 from tests.fake_device import FakeDevice
 from tests.helpers import PASSWORD, home_csrf, make_account
@@ -104,3 +107,15 @@ async def test_unpairing_ends_sharing(
     maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
     async with maker() as db:
         assert (await db.scalars(select(CameraMember))).all() == []
+
+
+async def test_sharing_does_not_answer_for_whole_lists(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    engine = app.state.engine
+    me = uuid.uuid4()
+    for _ in range(10):
+        await sharing.limit(engine, me)
+    with pytest.raises(sharing.SharingError):
+        await sharing.limit(engine, me)
+    await sharing.limit(engine, uuid.uuid4())  # someone else still may

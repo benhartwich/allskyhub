@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from allskyhub_protocol import EventVariant, FrameVariant
 from allskyhub_server.auth import ratelimit
 from allskyhub_server.devices import (
-    aircraft,
     archive,
     brightness,
     map_tiles,
@@ -246,8 +245,6 @@ async def sky_now(request: Request, db: DbSession, slug: str) -> Response:
     profile = public.profile(device)
     if not profile.sections.live:
         raise HTTPException(404)
-    if profile.sections.aircraft and aircraft.current is not None:
-        aircraft.current.watched(device.id)  # SPEC §7.8: someone watches the live image
     return render(request, "_public_now.html", {"device": device, "slug": slug, "profile": profile})
 
 

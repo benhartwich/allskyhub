@@ -44,7 +44,7 @@ async def _sign_up(client: httpx.AsyncClient, email: str, turnstile: str = "ok")
     page = await client.get("/melden/konto")
     return await client.post(
         "/melden/konto",
-        data={"csrf_token": csrf_from(page.text), "email": email, "password": PASSWORD,
+        data={"csrf_token": csrf_from(page.text), "email": email,
               "privacy": "true", "cf-turnstile-response": turnstile},
     )  # fmt: skip
 
@@ -62,7 +62,7 @@ async def _confirm(client: httpx.AsyncClient, mailer: MemoryMailer) -> httpx.Res
     assert "Konto bestätigen" in page.text
     return await client.post(
         "/melden/bestaetigen",
-        data={"csrf_token": csrf_from(page.text), "token": unquote(link[1])},
+        data={"csrf_token": csrf_from(page.text), "token": unquote(link[1]), "password": PASSWORD},
     )
 
 
@@ -90,7 +90,7 @@ async def test_signup_confirm_and_no_cameras(
     r = await _sign_up(client, "a@example.org")
     assert "E-Mail mit einem Link ist unterwegs" in r.text
     assert (await _app_login(client, "a@example.org")).status_code == 401  # not confirmed
-    # The mail got lost: signing up again sends a fresh link, the first password stays.
+    # The mail got lost: signing up again sends a fresh link.
     first = signup_on.sent[-1].body
     assert (await _sign_up(client, "a@example.org")).status_code == 200
     assert signup_on.sent[-1].body != first

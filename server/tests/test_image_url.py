@@ -3,8 +3,12 @@ an image, the interval, the overlay mask, and the hub's loop."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import io
+import struct
+import zlib
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -173,6 +177,65 @@ async def test_unchanged_and_busy() -> None:
     assert (caught.value.code, caught.value.retry_after) == ("busy", 120)
 
 
+async def test_packed_answers_are_refused_unread() -> None:
+    """A few hundred bytes packed twice would unpack to gigabytes before the limit counts."""
+
+    class Untouched(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            raise AssertionError("never read")
+            yield b""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["accept-encoding"] == "identity"
+        headers = {"content-type": "image/jpeg", "content-encoding": "gzip, gzip"}
+        return httpx.Response(200, headers=headers, stream=Untouched())
+
+    with pytest.raises(FetchError) as caught:
+        await _fetcher(handler).get("https://cam.example.org/image.jpg")
+    assert caught.value.code == "wrong_type"
+
+
+async def test_a_trickling_server_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(image_url, "TOTAL_S", 0.1)
+
+    class Trickle(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            while True:
+                await asyncio.sleep(0.02)
+                yield b"x"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "image/jpeg"}, stream=Trickle())
+
+    with pytest.raises(FetchError) as caught:
+        await asyncio.wait_for(_fetcher(handler).get("https://cam.example.org/image.jpg"), 5)
+    assert caught.value.code == "timeout"
+
+
+def _png(side: int, text: bytes = b"") -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + crc
+
+    note = chunk(b"zTXt", b"k\0\0" + zlib.compress(text)) if text else b""
+    header = struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + note + chunk(b"IEND", b"")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [_png(40_000), _png(10, b"a" * 2_000_000), _png(10)],
+    ids=["header of 1600 MP", "text that unpacks", "no pixels"],
+)
+def test_odd_pictures_are_only_ever_a_bad_image(data: bytes, tmp_path: Path) -> None:
+    with pytest.raises(FetchError) as caught:
+        image_url.prepare(data, "image/png")
+    assert caught.value.code == "bad_image"
+    with pytest.raises(FetchError) as caught:
+        image_url.store_proof(tmp_path, "d", data)
+    assert caught.value.code == "bad_image"
+
+
 def test_images_and_their_time(monkeypatch: pytest.MonkeyPatch) -> None:
     fetched = dt.datetime(2026, 11, 5, 21, 0, tzinfo=dt.UTC)
     prepared = image_url.prepare(_jpeg(), "image/jpeg")
@@ -300,6 +363,28 @@ async def test_the_loop_fetches_approved_stations(
         assert source is not None
         assert source.state == "paused"
     assert any("pausiert" in m.subject for m in mailer.sent)
+
+
+async def test_a_fetch_that_breaks_waits_its_turn(
+    app: FastAPI, client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    device_id = await _approved_station(app, client)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("a bug")
+
+    ctx = image_url.Context(maker, app.state.images, app.state.mailer, "https://allskyhub.org",
+                            _fetcher(handler), image_url.OverlayMask(tmp_path / "masks"),
+                            station_detect.Detector(tmp_path / "detect"))  # fmt: skip
+    now = dt.datetime(2026, 11, 5, 20, 41, tzinfo=dt.UTC)
+    assert await image_url.round_once(ctx, now) == 1
+    assert await image_url.round_once(ctx, now + dt.timedelta(seconds=5)) == 0
+    async with maker() as db:
+        source = await db.get(StationSource, device_id)
+        assert source is not None
+        assert source.state == "approved"
+        assert source.next_fetch_at == now + dt.timedelta(seconds=60)
 
 
 async def test_failed_orientation_sends_it_back(

@@ -12,8 +12,9 @@ from dataclasses import dataclass
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from allskyhub_server.auth import ratelimit
 from allskyhub_server.auth.accounts import normalize_email
 from allskyhub_server.i18n import tr
 from allskyhub_server.models import CameraMember, Device, NightNote, User
@@ -41,6 +42,16 @@ async def members(db: AsyncSession, device_id: str) -> list[Member]:
         .order_by(User.email)
     )
     return [Member(uid, email, role) for uid, email, role in rows.all()]
+
+
+async def limit(engine: AsyncEngine, user_id: uuid.UUID) -> None:
+    """Before ``add``, which tells whether an address has an account."""
+    try:
+        await ratelimit.hit(engine, f"share:{user_id}", ratelimit.SHARE_PER_USER)
+    except ratelimit.RateLimitedError:
+        raise SharingError(
+            tr("Zu viele Versuche. Bitte später erneut.", "Too many tries. Please try later.")
+        ) from None
 
 
 async def add(db: AsyncSession, device: Device, email: str, role: str) -> None:

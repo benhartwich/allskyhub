@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -160,7 +160,9 @@ def store_photo(root: Path, report_id: uuid.UUID, data: bytes) -> None:
             # Phones store portrait photos turned, with an EXIF note; turn them upright
             # before the metadata goes.
             picture = ImageOps.exif_transpose(img).convert("RGB")
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+    except PhotoError:
+        raise
+    except Exception as exc:  # Pillow raises many kinds for broken files
         raise PhotoError("not a photo") from exc
     root.mkdir(parents=True, exist_ok=True)
     for edge, thumb in ((PHOTO_EDGE, False), (THUMB_EDGE, True)):

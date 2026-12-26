@@ -35,23 +35,24 @@ def open_signup(app: FastAPI, settings: Settings, monkeypatch: pytest.MonkeyPatc
     return mailer
 
 
-async def _sign_up(
-    client: httpx.AsyncClient, email: str, turnstile: str = "ok", password: str = PASSWORD
-) -> httpx.Response:
+async def _sign_up(client: httpx.AsyncClient, email: str, turnstile: str = "ok") -> httpx.Response:
     page = await client.get("/konto/anlegen")
     return await client.post(
         "/konto/anlegen",
-        data={"csrf_token": csrf_from(page.text), "email": email, "password": password,
+        data={"csrf_token": csrf_from(page.text), "email": email,
               "terms": "true", "cf-turnstile-response": turnstile},
     )  # fmt: skip
 
 
-async def _confirm(client: httpx.AsyncClient, mailer: MemoryMailer) -> httpx.Response:
+async def _confirm(
+    client: httpx.AsyncClient, mailer: MemoryMailer, password: str = PASSWORD
+) -> httpx.Response:
     link = re.search(r"/konto/bestaetigen\?token=([^&\s]+)\S*", mailer.sent[-1].body)
     assert link
     page = await client.get(link[0])
     assert page.status_code == 200
-    data = {"csrf_token": csrf_from(page.text), "token": unquote(link[1])}
+    data = {"csrf_token": csrf_from(page.text), "token": unquote(link[1]),
+            "password": password}  # fmt: skip
     if weiter := re.search(r'name="weiter" value="([^"]+)"', page.text):
         data["weiter"] = weiter[1]
     return await client.post("/konto/bestaetigen", data=data)
@@ -71,8 +72,6 @@ async def test_sign_up_confirm_and_sign_in(
     assert "/konto/anlegen" in (await client.get("/login")).text
     assert (await _sign_up(client, "neu@example.org", turnstile="nope")).status_code == 400
     assert not open_signup.sent
-    short = await _sign_up(client, "neu@example.org", password="kurz")  # noqa: S106
-    assert "mindestens" in short.text
     assert (await _sign_up(client, "Neu@Example.org")).status_code == 200
     assert "E-Mail mit einem Link ist unterwegs" in (await _sign_up(client, "neu@example.org")).text
     maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
@@ -85,6 +84,10 @@ async def test_sign_up_confirm_and_sign_in(
         "/api/v1/auth/login", json={"email": "neu@example.org", "password": PASSWORD}
     )
     assert r.status_code == 401
+    # The password is chosen by whoever reads the mail; too short a one keeps the link.
+    short = await _confirm(client, open_signup, "kurz")
+    assert short.status_code == 400
+    assert "mindestens" in short.text
     done = await _confirm(client, open_signup)
     assert done.status_code == 303
     assert done.headers["location"] == "/start"

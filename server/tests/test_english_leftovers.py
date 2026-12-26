@@ -94,10 +94,10 @@ async def test_reporter_signup_in_english(
     german_words = ("Konto", "Melder-Konto", "Passwort", "Datenschutzerklärung", "bestätigen")
     form = await client.get("/melden/konto", params=EN)
     english(form, "Create a reporter account", "For reporting sky brightness",
-            "Password (at least 10 characters)", "I have read the", 'data-language="en"',
+            "I have read the", 'data-language="en"',
             absent=german_words)  # fmt: skip
     data = {"csrf_token": csrf_from(form.text), "email": "nordheim@example.org",
-            "password": PASSWORD, "cf-turnstile-response": "ok"}  # fmt: skip
+            "cf-turnstile-response": "ok"}  # fmt: skip
     # The cookie keeps English for the form's answers.
     english(await client.post("/melden/konto", data=data), "Please confirm the privacy policy.")
     bot = await client.post("/melden/konto", data={**data, "privacy": "true",
@@ -113,12 +113,14 @@ async def test_reporter_signup_in_english(
     assert "lang=en" in link[0]
 
     asked = await client.get(link[0])
-    english(asked, "Confirm your reporter account", "One more click", absent=german_words)
+    english(asked, "Confirm your reporter account", "Choose your password",
+            "Password (at least 10 characters)", absent=german_words)  # fmt: skip
     token = re.search(r'name="token" value="([^"]+)"', asked.text)
     assert token
-    done = await client.post(
-        "/melden/bestaetigen", data={"csrf_token": csrf_from(asked.text), "token": token[1]}
-    )
+    answer = {"csrf_token": csrf_from(asked.text), "token": token[1]}
+    short = await client.post("/melden/bestaetigen", data=answer | {"password": "kurz"})
+    english(short, "The password needs at least 10 characters.", absent=german_words)
+    done = await client.post("/melden/bestaetigen", data=answer | {"password": PASSWORD})
     english(done, "Account confirmed", "Take part → Report the sky brightness",
             absent=german_words)  # fmt: skip
     gone = await client.get("/melden/bestaetigen", params={"token": "nope"})

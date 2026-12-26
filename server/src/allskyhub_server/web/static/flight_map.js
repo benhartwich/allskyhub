@@ -47,7 +47,7 @@
       const c = p.in_picture ? bright : dim;
       if (p.trail.length > 1) L.polyline(p.trail, { color: c, weight: 2, opacity: 0.8, dashArray: "2 5", interactive: false }).addTo(layer);
       L.circleMarker([p.lat, p.lon], { radius: p.in_picture ? 6 : 4, color: "#000", weight: 1, fillColor: c, fillOpacity: 1 })
-        .bindTooltip(`${p.name} · ${km(p.alt_km)} km`).addTo(layer);
+        .bindTooltip(text(`${p.name} · ${km(p.alt_km)} km`)).addTo(layer);
     }
     for (const p of data.planes.slice(0, 40)) {
       const li = document.createElement("li");

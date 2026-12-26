@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from allskyhub_protocol import EventVariant
 from allskyhub_server.auth.sessions import SessionInfo
-from allskyhub_server.devices import late_fireballs, meteor_pairs, queries, series
+from allskyhub_server.devices import late_fireballs, meteor_pairs, public, queries, series
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.late_fireballs import LateError
 from allskyhub_server.i18n import tr
@@ -234,7 +234,7 @@ async def upload_page(
             "local": upload.taken_at.astimezone(zone),
             "zone": str(zone),
             "zones": ZONES,
-            "pairs": pairs,
+            "pairs": [(p, public.credit(other, device.owner_id)["name"]) for p, other in pairs],
             "reason": reason_text(upload.reason, upload.check),
             **kept,
         },

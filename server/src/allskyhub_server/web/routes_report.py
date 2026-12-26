@@ -61,7 +61,6 @@ async def signup(
     db: DbSession,
     settings: SettingsDep,
     email: Annotated[str, Form(max_length=254)],
-    password: Annotated[str, Form(max_length=1024)],
     privacy: Annotated[bool, Form()] = False,
     turnstile: Annotated[str, Form(alias="cf-turnstile-response", max_length=2048)] = "",
 ) -> Response:
@@ -81,7 +80,7 @@ async def signup(
                    "The check against bots did not work. Please try again.")  # fmt: skip
         return _page(request, settings, 400, email=email, error=error)
     try:
-        user, token = await reporters.sign_up(db, email, password)
+        user, token = await reporters.sign_up(db, email)
     except accounts.AccountError as exc:
         return _page(request, settings, 400, email=email, error=exc.message)
     if token is not None:  # a new or still unconfirmed account: its mails in this language
@@ -131,9 +130,16 @@ async def confirm_form(request: Request, db: DbSession, token: str = "") -> Resp
 
 @router.post("/melden/bestaetigen")
 async def confirm(
-    request: Request, db: DbSession, token: Annotated[str, Form(max_length=100)]
+    request: Request,
+    db: DbSession,
+    token: Annotated[str, Form(max_length=100)],
+    password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
-    user = await reporters.confirm(db, token)
+    try:
+        user = await reporters.confirm(db, token, password)
+    except accounts.AccountError as exc:
+        again = {"ask": True, "ok": True, "token": token, "error": exc.message}
+        return render(request, "report_confirmed.html", again, status_code=400)
     await db.commit()
     return render(
         request,

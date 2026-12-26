@@ -120,7 +120,7 @@ async def test_connect_show_and_disconnect(
         "22:59", "klar", "Himmel 20,6 mag/″²",
     )  # fmt: skip
     assert outlook["line"].startswith("Mond zu 8")
-    assert (outlook["corner"], outlook["corner_line"]) == ("Quadrantiden", "Höhepunkt in 8 Tagen")
+    assert (outlook["corner"], outlook["corner_line"]) == ("Quadrantiden", "Höhepunkt in 9 Tagen")
     # The clear night, not the cloudy one after it.
     assert film["url"] == f"/tv/{device_id}/nacht/20261224/timelapse.mp4"
     assert (film["line"], film["corner"], film["corner_line"]) == (

@@ -2157,7 +2157,10 @@ only public addresses count (never loopback, private, link-local, multicast or t
 hub's own), and the hub connects to exactly the address it checked (pinned; TLS name
 and `Host` stay the name), so a second lookup cannot lead elsewhere; each of at most 3
 redirects is checked and pinned the same way. Only `image/jpeg` (at most 8 MB, 50 MP) or
-`image/png` (at most 8 MB, 16 MP), 15 s timeout. An unchanged image (same ETag, date
+`image/png` (at most 8 MB, 16 MP), 15 s timeout for each step and 60 s for a whole fetch
+with its redirects. The hub asks for the image unpacked (`Accept-Encoding: identity`); an
+answer with another `Content-Encoding` is an error, as a few bytes could unpack to
+gigabytes (Benjamin, 2026-12-26). An unchanged image (same ETag, date
 or bytes) is not processed again. Errors back off (1 min doubling to 1 h); after 24 h of
 errors the station pauses and its owner gets a mail. A 429 or 503 is honoured with its
 `Retry-After`.

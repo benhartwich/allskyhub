@@ -148,8 +148,10 @@ class _AccountScreenState extends State<AccountScreen> {
       }
       _show(
         tr(
-          'Passwort geändert. Im Web und auf anderen Geräten bist du abgemeldet.',
-          'Password changed. You are signed out on the web and on other devices.',
+          'Passwort geändert. Im Web und auf anderen Geräten bist du abgemeldet. '
+              'Widgets, Fernseher und Home Assistant bitte neu einrichten.',
+          'Password changed. You are signed out on the web and on other devices. '
+              'Please set up widgets, televisions and Home Assistant again.',
         ),
       );
     } on Exception catch (e) {

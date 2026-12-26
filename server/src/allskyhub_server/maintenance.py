@@ -24,6 +24,7 @@ from allskyhub_server.devices import (
     renders,
     sightings,
     stats,
+    tv,
 )
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.retention import PLUS_GRACE
@@ -92,6 +93,7 @@ async def purge(
     await handoff.purge(db, now)
     await cloud_pairs.purge(db, now)
     await reporters.purge(db, now)
+    await tv.purge(db, now)
     # Reports by eye count on the map for a year (devices/camera_map.py), then go.
     await db.execute(
         delete(SkyReport).where(SkyReport.at < now - dt.timedelta(days=camera_map.REPORT_DAYS))

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
+{% block title %}{{ t('Fernseher', 'Television') }} · allskyhub{% endblock %}
+{# Roadmap N14 (web/routes_tv.py). #}
+{% macro choices(device_id, events, red) %}
+    <label>{{ t('Kamera', 'Camera') }}<select name="kamera">
+      <option value="">{{ t('Alle nacheinander', 'All, one after the other') }}</option>
+      {% for c in cameras %}<option value="{{ c.id }}"{% if c.id == device_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select></label>
+    <label class="check"><input type="checkbox" name="ereignisse" value="true"{% if events %} checked{% endif %}> <span>{{ t('Neue Meteore und Polarlichter kurz groß zeigen', 'Show new meteors and aurora large for a moment') }}</span></label>
+    <label class="check"><input type="checkbox" name="rotlicht" value="true"{% if red %} checked{% endif %}> <span>{{ t('Rotlicht', 'Red light') }}</span></label>
+{% endmacro %}
+{% block content %}
+<a class="back" href="/account">← {{ t('Konto', 'Account') }}</a>
+<div class="page-head"><h1>{{ t('Fernseher', 'Television') }}</h1></div>
+{% if error %}<p class="msg error" role="alert">{{ error }}</p>{% endif %}
+{% if not cameras %}
+<p class="card muted">{{ t('Der Fernseher zeigt deine Kameras. Sobald du eine gekoppelt hast oder jemand eine mit dir teilt, geht es hier los.', 'The television shows your cameras. As soon as you have paired one, or someone shares one with you, you can start here.') }}</p>
+{% else %}
+<section class="card stack">
+  <h2>{{ t('Fernseher verbinden', 'Connect a television') }}</h2>
+  <p>{% if en %}Open <strong>allskyhub.org/tv</strong> in your television’s browser. It shows a code; enter it here.{% else %}Öffne im Browser deines Fernsehers <strong>allskyhub.org/tv</strong>. Er zeigt einen Code; den gibst du hier ein.{% endif %}</p>
+  <form method="post" action="/tv/verbinden" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>{{ t('Code auf dem Fernseher', 'Code on the television') }}<input name="code" value="{{ code or '' }}" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <label>{{ t('Name', 'Name') }}<input name="name" value="{{ name or '' }}" maxlength="60" placeholder="{{ t('Wohnzimmer', 'Living room') }}"></label>
+    {{ choices('', true, false) }}
+    <p class="muted small">{{ t('Gib nur einen Code ein, den du selbst auf deinem Fernseher siehst: Er zeigt danach deine Kameras.', 'Only enter a code you see on your own television yourself: it then shows your cameras.') }}</p>
+    <button type="submit">{{ t('Verbinden', 'Connect') }}</button>
+  </form>
+</section>
+<section class="card stack">
+  <h2>{{ t('Dieser Bildschirm', 'This screen') }}</h2>
+  <p class="muted">{{ t('Hängt dieser Rechner selbst am Fernseher? Dann brauchst du keinen Code.', 'Is this computer itself connected to the television? Then you need no code.') }}</p>
+  <form method="post" action="/tv/hier"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="secondary">{{ t('Ansicht hier öffnen', 'Open the view here') }}</button></form>
+</section>
+{% endif %}
+{% if screens %}
+<section class="card stack" id="fernseher">
+  <h2>{{ t('Verbundene Fernseher', 'Connected televisions') }}</h2>
+  {% for s in screens %}
+  <details>
+    <summary><strong>{{ s.name }}</strong> <span class="muted small">{% if s.last_seen_at %}{{ t('zuletzt', 'last seen') }} {{ s.last_seen_at | age }}{% else %}{{ t('noch nicht gesehen', 'not seen yet') }}{% endif %}</span></summary>
+    <form method="post" action="/tv/{{ s.id }}/aendern" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {{ choices(s.device_id, s.events, s.red) }}
+      <button type="submit" class="small">{{ t('Speichern', 'Save') }}</button>
+    </form>
+    <form method="post" action="/tv/{{ s.id }}/abmelden"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="danger small">{{ t('Abmelden', 'Disconnect') }}</button></form>
+  </details>
+  {% endfor %}
+  <p class="muted small">{{ t('Fernbedienung: Pfeile links und rechts wechseln die Szene, OK hält an, die rote Taste schaltet Rotlicht. Änderungen hier kommen innerhalb einer Minute an.', 'Remote control: left and right change the scene, OK pauses, the red button switches red light. Changes made here arrive within a minute.') }}</p>
+</section>
+{% endif %}
+{% endblock %}

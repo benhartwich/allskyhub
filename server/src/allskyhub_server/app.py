@@ -113,6 +113,7 @@ from allskyhub_server.web import (
     routes_signup,
     routes_stations,
     routes_stores,
+    routes_tv,
     routes_users,
     routes_year,
 )
@@ -495,6 +496,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_rules.router)
     app.include_router(routes_cameras.router)
     app.include_router(routes_obs.router)  # draft C
+    app.include_router(routes_tv.router)  # roadmap N14
     app.include_router(routes_stations.router)  # SPEC §10
     app.include_router(routes_late.router)  # SPEC §10.8
     app.include_router(routes_gallery.router)

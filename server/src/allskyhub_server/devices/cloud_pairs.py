@@ -51,6 +51,7 @@ WISH_FOR = dt.timedelta(minutes=5)
 ANALYSE_AFTER = dt.timedelta(minutes=7)
 TICK_S = 60.0
 KEEP = dt.timedelta(days=60)
+MAX_PIXELS = 50_000_000  # a larger picture is left out before it is decoded
 STATUSES = ("ok", "no_texture", "no_match", "too_far_apart_in_time", "frames_missing")
 
 
@@ -146,8 +147,10 @@ def choose(frames: dict[str, list[Frame]]) -> Choice | None:
 def _grey(path: str) -> cloud_height.Image | None:
     try:
         with Image.open(path) as image:
+            if image.size[0] * image.size[1] > MAX_PIXELS:
+                return None
             return np.asarray(image.convert("L"), dtype=np.float32)
-    except OSError:
+    except Exception:  # Pillow raises many kinds for broken files; one must not end the round
         return None
 
 

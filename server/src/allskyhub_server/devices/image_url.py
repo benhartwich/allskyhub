@@ -10,8 +10,10 @@ address must be public (not loopback, private, link-local, multicast, reserved o
 hub's own), and the connection goes to exactly the address checked (pinned; the TLS name
 and ``Host`` stay the name), so a second lookup cannot lead elsewhere (DNS rebinding).
 Each of at most 3 redirects is checked and pinned the same way. Only ports 80 and 443,
-only JPEG (8 MB, 50 MP) or PNG (8 MB, 16 MP), 15 s. Each fetch uses its own connection,
-so two stations on one address never share a TLS session.
+only JPEG (8 MB, 50 MP) or PNG (8 MB, 16 MP), 15 s for each step and a minute for all of
+it. Packed answers (``Content-Encoding``) are refused: a few hundred bytes could unpack to
+gigabytes before the 8 MB are counted. Each fetch uses its own connection, so two stations
+on one address never share a TLS session.
 
 A new image is a frame of SPEC §10.2 (api/connect.py ``store_frame``): its time from the
 EXIF data, else the station's time zone, else ``Last-Modified``, else the fetch; the hub
@@ -42,7 +44,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 import numpy as np
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -60,7 +62,8 @@ PORTS = {"http": 80, "https": 443}
 MAX_BYTES = 8 * 1024 * 1024
 JPEG_MAX_PIXELS = 50_000_000
 PNG_MAX_PIXELS = 16_000_000
-TIMEOUT_S = 15.0
+TIMEOUT_S = 15.0  # for each step
+TOTAL_S = 60.0  # for a whole fetch: a server that trickles its answer never misses a step
 MAX_REDIRECTS = 3
 MIN_INTERVAL_S, MAX_INTERVAL_S = 30, 300
 CHANGES_KEPT = 10
@@ -232,6 +235,13 @@ class Fetcher:
     async def get(
         self, url: str, etag: str | None = None, last_modified: str | None = None
     ) -> Fetched:
+        try:
+            async with asyncio.timeout(TOTAL_S):
+                return await self._get(url, etag, last_modified)
+        except TimeoutError as exc:
+            raise FetchError("timeout") from exc
+
+    async def _get(self, url: str, etag: str | None, last_modified: str | None) -> Fetched:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             parts = check_url(current)
@@ -244,6 +254,7 @@ class Fetcher:
                 "Host": host if parts.port is None else f"{host}:{port}",
                 "User-Agent": USER_AGENT,
                 "Accept": "image/jpeg, image/png",
+                "Accept-Encoding": "identity",
             }
             if etag:
                 headers["If-None-Match"] = etag
@@ -295,6 +306,10 @@ async def _read(response: httpx.Response) -> Fetched | str:
     content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type not in ("image/jpeg", "image/png"):
         raise FetchError("wrong_type", content_type or "?")
+    # httpx unpacks each chunk whole, however large it gets, so nothing packed is read.
+    packed = response.headers.get("content-encoding", "").strip().lower()
+    if packed not in ("", "identity"):
+        raise FetchError("wrong_type", packed[:40])
     length = response.headers.get("content-length", "")
     if length.isdigit() and int(length) > MAX_BYTES:
         raise FetchError("too_large")
@@ -336,11 +351,17 @@ class Prepared:
 
 def prepare(data: bytes, content_type: str) -> Prepared:
     """Check the image (its size from the header before decoding), read its EXIF time, and
-    make a PNG a JPEG for the frame path of SPEC §10.2."""
+    make a PNG a JPEG for the frame path of SPEC §10.2. Raises nothing but FetchError."""
     try:
-        im = Image.open(io.BytesIO(data))
-    except (UnidentifiedImageError, OSError) as exc:
+        return _prepare(data, content_type)
+    except FetchError:
+        raise
+    except Exception as exc:  # Pillow raises many kinds for broken files
         raise FetchError("bad_image") from exc
+
+
+def _prepare(data: bytes, content_type: str) -> Prepared:
+    im = Image.open(io.BytesIO(data))
     with im:
         expected = "PNG" if content_type == "image/png" else "JPEG"
         if im.format != expected:
@@ -354,11 +375,8 @@ def prepare(data: bytes, content_type: str) -> Prepared:
         offset = sub.get(36881)
         width, height = im.size
         if expected == "PNG":
-            try:
-                out = io.BytesIO()
-                im.convert("RGB").save(out, "JPEG", quality=92)
-            except (OSError, ValueError, Image.DecompressionBombError) as exc:
-                raise FetchError("bad_image") from exc
+            out = io.BytesIO()
+            im.convert("RGB").save(out, "JPEG", quality=92)
             data = out.getvalue()
     return Prepared(
         data,
@@ -488,7 +506,9 @@ def store_proof(root: Path, device_id: str, data: bytes) -> None:
             img.draft("RGB", (PROOF_EDGE, PROOF_EDGE))  # JPEG decodes at about the size kept
             img.load()
             picture = ImageOps.exif_transpose(img).convert("RGB")
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+    except FetchError:
+        raise
+    except Exception as exc:  # Pillow raises many kinds for broken files
         raise FetchError("bad_image") from exc
     picture.thumbnail((PROOF_EDGE, PROOF_EDGE))
     root.mkdir(parents=True, exist_ok=True)
@@ -502,13 +522,16 @@ def proof_path(root: Path, device_id: str) -> Path:
 
 
 def thumbnail(jpeg: bytes, edge: int = 900) -> bytes:
-    with Image.open(io.BytesIO(jpeg)) as im:
-        im.draft("RGB", (edge, edge))
-        small = im.convert("RGB")
-        small.thumbnail((edge, edge))
-        out = io.BytesIO()
-        small.save(out, "JPEG", quality=80)
-        return out.getvalue()
+    try:
+        with Image.open(io.BytesIO(jpeg)) as im:
+            im.draft("RGB", (edge, edge))
+            small = im.convert("RGB")
+            small.thumbnail((edge, edge))
+            out = io.BytesIO()
+            small.save(out, "JPEG", quality=80)
+            return out.getvalue()
+    except Exception as exc:  # the header was fine, the picture is not
+        raise FetchError("bad_image") from exc
 
 
 async def preview(fetcher: Fetcher, url: str) -> tuple[bytes | None, str]:
@@ -725,6 +748,21 @@ async def _failed_orientation(
     return True
 
 
+async def _put_off(ctx: Context, device_id: str, now: dt.datetime) -> None:
+    """A fetch that broke unexpectedly was rolled back and would be due again at once, ahead
+    of all others: it waits as after an error."""
+    try:
+        async with ctx.maker() as db:
+            source = await db.get(StationSource, device_id)
+            if source is not None:
+                source.errors += 1
+                wait = max(backoff(source.errors), MIN_INTERVAL_S)
+                source.next_fetch_at = now + dt.timedelta(seconds=wait)
+                await db.commit()
+    except Exception:
+        log.exception("image address not put off", extra={"device_id": device_id})
+
+
 async def round_once(ctx: Context, now: dt.datetime) -> int:
     """Fetch the approved stations that are due; returns how many."""
     async with ctx.maker() as db:
@@ -747,6 +785,7 @@ async def round_once(ctx: Context, now: dt.datetime) -> int:
                 await fetch_one(ctx, device_id, now)
             except Exception:  # one station must not stop the others
                 log.exception("image address fetch failed", extra={"device_id": device_id})
+                await _put_off(ctx, device_id, now)
 
     await asyncio.gather(*(one(d) for d in due))
     return len(due)

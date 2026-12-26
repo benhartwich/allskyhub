@@ -16,7 +16,7 @@ from allskyhub_server.api import device as device_api
 from allskyhub_server.devices import public
 from allskyhub_server.devices import settings as camera_settings
 from allskyhub_server.devices.connections import ConnectionRegistry
-from allskyhub_server.models import Device, LateFireball
+from allskyhub_server.models import Device, LateFireball, LinearNight
 from tests.helpers import home_csrf
 from tests.test_public_page import (
     _add_archive,
@@ -46,6 +46,9 @@ async def test_unpairing_forgets_the_owners_choices(
         assert device
         device.discord = {"webhook": "https://discord.com/api/webhooks/1/x"}
         device.network = True
+        device.stack_linear = True
+        db.add(LinearNight(device_id=device_id, night_id="20261103", state="built", frames=9,
+                           note="", built_at=dt.datetime(2026, 11, 4, tzinfo=dt.UTC)))  # fmt: skip
         device.youtube = {"refresh_token": "x", "channel": "Alt", "since": "20261001"}
         db.add(LateFireball(device_id=device_id, taken_at=dt.datetime(2026, 11, 3, tzinfo=dt.UTC),
                             exposure_s=20.0, width=10, height=10))  # fmt: skip
@@ -58,8 +61,10 @@ async def test_unpairing_forgets_the_owners_choices(
     assert (device.discord, device.public_profile, device.public_on_home) == (None, None, False)
     assert device.network is False
     assert device.youtube is None
+    assert device.stack_linear is False
     async with maker() as db:
         assert await db.scalar(select(LateFireball.id)) is None
+        assert await db.scalar(select(LinearNight.night_id)) is None
 
 
 async def test_switched_off_sections_stay_off(

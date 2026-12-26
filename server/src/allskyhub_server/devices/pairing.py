@@ -43,6 +43,7 @@ from allskyhub_server.models import (
     Frame,
     GmnMeteor,
     LateFireball,
+    LinearNight,
     MeteorPair,
     NightFavorite,
     NightNote,
@@ -271,6 +272,7 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     await db.execute(delete(EstimatedNight).where(EstimatedNight.device_id == device.id))
     await db.execute(delete(LateFireball).where(LateFireball.device_id == device.id))
     await db.execute(delete(AircraftPass).where(AircraftPass.device_id == device.id))
+    await db.execute(delete(LinearNight).where(LinearNight.device_id == device.id))
     await db.execute(delete(PastOrientation).where(PastOrientation.device_id == device.id))
     await db.execute(delete(GmnMeteor).where(GmnMeteor.device_id == device.id))
     await db.execute(delete(RenderJob).where(RenderJob.device_id == device.id))
@@ -297,6 +299,7 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     device.public_profile = None
     device.public_on_home = False
     device.network = False
+    device.stack_linear = False  # the admin's choice for this owner (SPEC §4.15)
     device.discord = None
     device.discord_night = None
     device.youtube = None  # nor their timelapses the old owner's channel

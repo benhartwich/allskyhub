@@ -43,6 +43,10 @@
 
   const REFRESH = 30000;
   const EVENT_MS = 15000;
+  // A fresh live image every minute costs the camera's line and the hub's disk: only for
+  // some hours after someone used the television, then every five minutes as elsewhere.
+  const WATCHED_MS = 4 * 3600 * 1000;
+  let touched = Date.now();
   let show = null; // the last answer of /tv/daten
   let camera = 0;
   let at = -1;
@@ -144,6 +148,7 @@
       if (mine !== turn) return;
       failed = 0;
       put(box);
+      if (scene.kind === "live") load();
       if (!paused) timer = later(scene.seconds * 1000, () => step(1));
     };
     // Not there (yet): the next one, but never in a spin when nothing loads at all.
@@ -228,13 +233,52 @@
     box.appendChild(block("tv-lb", event.title, event.line));
   }
 
+  for (const name of ["keydown", "click", "mousemove"]) document.addEventListener(name, () => { touched = Date.now(); });
+
   function paint() {
     root.classList.toggle("tv-red", ownRed === null ? Boolean(hubRed) : ownRed);
     root.classList.toggle("tv-paused", paused);
   }
 
+  // Full screen: browsers allow it only from a key or a click, so the first OK opens it.
+
+  const canFill = root.requestFullscreen || root.webkitRequestFullscreen;
+  const filled = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement)
+    || window.innerHeight >= screen.height - 2;
+  let hint = null;
+  let refused = false; // a browser that says no is not asked again: OK pauses then
+
+  function fill() {
+    if (!canFill || refused || filled()) return false;
+    try {
+      const asked = canFill.call(root);
+      if (asked && asked.catch) asked.catch(() => { refused = true; });
+    } catch (e) {
+      refused = true;
+      return false;
+    }
+    return true;
+  }
+
+  function offerFull() {
+    const wanted = canFill && !refused && !filled();
+    if (!wanted && hint) { document.body.removeChild(hint); hint = null; }
+    if (wanted && !hint) {
+      hint = make("p", "tv-hint", said.full);
+      document.body.appendChild(hint);
+      later(12000, () => { if (hint) { document.body.removeChild(hint); hint = null; } });
+    }
+  }
+
+  function pause() {
+    paused = !paused;
+    paint();
+    if (paused) clearTimeout(timer); else step(1);
+  }
+
   function load() {
-    return get(`/tv/daten?kamera=${camera}`).then((r) => {
+    const on = node && node.classList.contains("tv-live") && Date.now() - touched < WATCHED_MS;
+    return get(`/tv/daten?kamera=${camera}${on ? "&live=1" : ""}`).then((r) => {
       if (r.status === 401) { location.replace("/tv"); throw new Error("disconnected"); }
       if (!r.ok) throw new Error(String(r.status));
       return r.json();
@@ -246,6 +290,7 @@
       if (before && (!d.scenes[at] || d.scenes[at].kind !== kind)) {
         at = d.scenes.findIndex((s) => s.kind === kind);
       }
+      if (d.lang && d.lang !== root.lang) return location.replace(`/tv?lang=${d.lang}`);
       if (d.red !== hubRed) { hubRed = d.red; ownRed = null; }
       paint();
       if (before) renew(before);
@@ -257,20 +302,34 @@
     if (!said.connected) return;
     const key = e.keyCode;
     if (key === 39 || key === 37) step(key === 39 ? 1 : -1);
-    else if (key === 13 || key === 32 || key === 415 || key === 19 || key === 10252) {
-      paused = !paused;
-      paint();
-      if (paused) clearTimeout(timer); else step(1);
-    } else if (key === 403 || key === 82) { // the red button, or R
+    else if (key === 13) { if (!fill()) pause(); }
+    else if (key === 32 || key === 415 || key === 19 || key === 10252) pause();
+    else if (key === 403 || key === 82) { // the red button, or R
       ownRed = !root.classList.contains("tv-red");
       paint();
     } else return;
     e.preventDefault();
   });
 
+  // Many televisions' browsers turn the remote into a pointer: a click at the left or right
+  // edge changes the scene, one in the middle is OK.
+  document.addEventListener("click", (e) => {
+    if (!said.connected || fill()) return;
+    const x = e.clientX / window.innerWidth;
+    if (x < 0.25) step(-1); else if (x > 0.75) step(1); else pause();
+  });
+  let still = 0;
+  document.addEventListener("mousemove", () => {
+    body.classList.add("tv-pointer");
+    clearTimeout(still);
+    still = later(3000, () => body.classList.remove("tv-pointer"));
+  });
+  for (const name of ["fullscreenchange", "webkitfullscreenchange", "resize"]) window.addEventListener(name, offerFull);
+
   if (!said.connected) return askForCode();
   const poll = () => { load().then(() => later(REFRESH, poll)); };
   load().then(() => { step(1); later(REFRESH, poll); });
+  offerFull();
   // A page open for weeks: fresh once a day, so a new version of the hub arrives.
   later(24 * 3600 * 1000, () => location.reload());
 })();

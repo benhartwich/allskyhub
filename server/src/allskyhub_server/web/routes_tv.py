@@ -14,8 +14,9 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from allskyhub_protocol import EventVariant, FrameVariant
 from allskyhub_server.auth import ratelimit
 from allskyhub_server.devices import archive, public, queries, tv
+from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.images import ImageStore
-from allskyhub_server.i18n import tr
+from allskyhub_server.i18n import english, tr
 from allskyhub_server.models import Device, TvScreen, User
 from allskyhub_server.settings import Settings
 from allskyhub_server.web.deps import (
@@ -56,8 +57,15 @@ async def _screen(request: Request, db: DbSession) -> tuple[TvScreen, User]:
     return screen, user
 
 
-async def _camera(request: Request, db: DbSession, device_id: str) -> Device:
-    screen, user = await _screen(request, db)
+async def _camera(request: Request, db: DbSession, device_id: str, key: str = "") -> Device:
+    if key:  # a film's address (tv.film_key)
+        found = await tv.by_film_key(db, key, request.url.path, _now())
+        user = await tv.user_of(db, found)
+        if found is None or user is None:
+            raise HTTPException(401, "Not connected")
+        screen = found
+    else:
+        screen, user = await _screen(request, db)
     for device in await tv.cameras(db, screen, user):
         if device.id == device_id:
             return device
@@ -104,7 +112,10 @@ async def state(request: Request, db: DbSession) -> Response:
     screen = await tv.by_token(db, request.cookies.get(COOKIE))
     user = await tv.user_of(db, screen)
     if user is not None:
-        body = {"state": "ready", "lang": user.lang}
+        body = {
+            "state": "ready",
+            "lang": (screen.lang if screen is not None else None) or user.lang,
+        }
     elif screen is None or screen.code_expires is None or screen.code_expires <= _now():
         body = {"state": "expired"}
     else:
@@ -113,7 +124,9 @@ async def state(request: Request, db: DbSession) -> Response:
 
 
 @router.get("/daten")
-async def data(request: Request, db: DbSession, kamera: int = 0) -> Response:
+async def data(request: Request, db: DbSession, kamera: int = 0, live: bool = False) -> Response:
+    """``live``: the live image is on the screen and someone used the remote lately, so the
+    camera is asked for a fresh one."""
     screen, user = await _screen(request, db)
     now = _now()
     if screen.last_seen_at is None or now - screen.last_seen_at > tv.SEEN_EVERY:
@@ -122,7 +135,11 @@ async def data(request: Request, db: DbSession, kamera: int = 0) -> Response:
     found = await tv.cameras(db, screen, user)
     if not found:
         return JSONResponse({"cameras": 0, "scenes": []}, headers=NO_STORE)
-    shown = await tv.show(db, screen, found, kamera, request.app.state.forecast, now)
+    device = found[kamera % len(found)]
+    if live and (device.latest_image_at is None or now - device.latest_image_at > tv.LIVE_EVERY):
+        registry: ConnectionRegistry = request.app.state.connections
+        registry.wish_frames(device.id, 1, dt.datetime.now(dt.UTC) + tv.LIVE_WISH)
+    shown = await tv.show(db, screen, found, kamera, request.app.state.forecast, now, user.lang)
     return JSONResponse(shown.model_dump(mode="json"), headers=NO_STORE)
 
 
@@ -141,11 +158,16 @@ async def image(request: Request, db: DbSession, device_id: str) -> Response:
 
 @router.get("/{device_id}/nacht/{night_id}/{name}", response_model=None)
 async def night_file(
-    request: Request, db: DbSession, device_id: str, night_id: NightId, name: FileName
+    request: Request,
+    db: DbSession,
+    device_id: str,
+    night_id: NightId,
+    name: FileName,
+    k: str = "",
 ) -> Response:
     """202 while the hub asks the camera for the file: the page goes on and it comes in a
     later round."""
-    device = await _camera(request, db, device_id)
+    device = await _camera(request, db, device_id, k[:200])
     return await archive.product_file(
         db, request.app.state.images, request.app.state.connections, device.id, night_id, name,
         FrameVariant.FULL,
@@ -187,6 +209,11 @@ async def connect_form(request: Request, db: DbSession, session: CurrentSession)
     return await _page(request, db, session)
 
 
+def _lang(chosen: str) -> str:
+    """The one chosen, else the language of the page on the phone."""
+    return chosen if chosen in ("de", "en") else ("en" if english() else "de")
+
+
 async def _device_id(db: DbSession, user: User, wanted: str) -> str | None:
     if not wanted:
         return None
@@ -205,6 +232,7 @@ async def connect(
     kamera: Annotated[str, Form(max_length=26)] = "",
     ereignisse: Annotated[bool, Form()] = False,
     rotlicht: Annotated[bool, Form()] = False,
+    sprache: Annotated[str, Form(max_length=2)] = "",
 ) -> Response:
     user = session.user
     device_id = await _device_id(db, user, kamera)
@@ -214,6 +242,7 @@ async def connect(
         return await _page(request, db, session, 400, error=str(exc), code=code, name=name)
     screen.name = name.strip() or tr("Fernseher", "Television")
     screen.device_id, screen.events, screen.red = device_id, ereignisse, rotlicht
+    screen.lang = _lang(sprache)
     await db.commit()
     return RedirectResponse("/tv/verbinden#fernseher", status_code=303)
 
@@ -231,6 +260,7 @@ async def connect_here(
     token, screen = await tv.new_code(db, _now())
     screen.user_id, screen.code, screen.code_expires = user_id, None, None
     screen.name = tr("Dieser Browser", "This browser")
+    screen.lang = _lang("")
     await db.commit()
     response = RedirectResponse("/tv", status_code=303)
     _remember(response, settings, token)
@@ -252,10 +282,12 @@ async def change(
     kamera: Annotated[str, Form(max_length=26)] = "",
     ereignisse: Annotated[bool, Form()] = False,
     rotlicht: Annotated[bool, Form()] = False,
+    sprache: Annotated[str, Form(max_length=2)] = "",
 ) -> Response:
     screen = await _own(db, session, screen_id)
     screen.device_id = await _device_id(db, session.user, kamera)
     screen.events, screen.red = ereignisse, rotlicht
+    screen.lang = _lang(sprache)
     await db.commit()
     return RedirectResponse("/tv/verbinden#fernseher", status_code=303)
 

@@ -10,6 +10,7 @@ what is described here.
 from __future__ import annotations
 
 import datetime as dt
+import hmac
 import secrets
 import uuid
 from typing import Any, Literal, cast
@@ -41,6 +42,11 @@ NIGHTS_BACK = 30
 EVENT_KINDS = ("meteor", "aurora", "nlc")
 EVENT_FOR = dt.timedelta(minutes=15)
 SHOWER_AHEAD = 14
+# While the live image is on a screen the hub asks the camera for a new one once a minute
+# (else it fetches one every five, settings.latest_image_interval_s).
+LIVE_EVERY = dt.timedelta(seconds=50)
+LIVE_WISH = dt.timedelta(seconds=90)
+FILM_KEY_FOR = dt.timedelta(hours=6)
 
 
 class ConnectError(Exception):
@@ -125,6 +131,34 @@ async def connect(
     return screen
 
 
+def _film_sign(screen: TvScreen, path: str, until: int) -> str:
+    # The key is the stored hash of the screen's secret: it ends with the screen.
+    return hmac.new(screen.token_hash, f"{path}|{until}".encode(), "sha256").hexdigest()
+
+
+def film_key(screen: TvScreen, path: str, now: dt.datetime) -> str:
+    """A key in the film's address, for this one file and some hours: the players of some
+    televisions (Samsung, Tizen 9) fetch films without the browser's cookies. In the query,
+    which no log keeps."""
+    until = int((now + FILM_KEY_FOR).timestamp())
+    return f"{screen.id}.{until}.{_film_sign(screen, path, until)}"
+
+
+async def by_film_key(db: AsyncSession, key: str, path: str, now: dt.datetime) -> TvScreen | None:
+    screen_id, _, rest = key.partition(".")
+    until, _, sign = rest.partition(".")
+    try:
+        found = uuid.UUID(screen_id)
+        ends = int(until)
+    except ValueError:
+        return None
+    screen = await db.get(TvScreen, found)
+    if screen is None or ends <= now.timestamp():
+        return None
+    good = hmac.compare_digest(_film_sign(screen, path, ends).encode(), sign.encode())
+    return screen if good else None
+
+
 async def purge(db: AsyncSession, now: dt.datetime) -> None:
     """Codes nobody entered."""
     await db.execute(
@@ -170,6 +204,7 @@ class Show(BaseModel):
     cameras: int  # how many there are; the page asks for the next one after each round
     events: bool
     red: bool
+    lang: str  # the page opens anew when this is not its own
     scenes: list[Scene]
     event: Event | None = None
 
@@ -255,7 +290,9 @@ async def _live(device: Device, now: dt.datetime, seconds: int) -> Scene | None:
     return scene
 
 
-async def _night(db: AsyncSession, device: Device, now: dt.datetime) -> list[Scene]:
+async def _night(
+    db: AsyncSession, screen: TvScreen, device: Device, now: dt.datetime
+) -> list[Scene]:
     night_id = await _good_night(db, device, now)
     if night_id is None:
         return []
@@ -278,11 +315,12 @@ async def _night(db: AsyncSession, device: Device, now: dt.datetime) -> list[Sce
     )
     for p in sorted(rows, key=lambda p: p.kind != "timelapse"):
         film = p.kind == "timelapse"
+        path = f"/tv/{device.id}/nacht/{night_id}/{p.name}"
         out.append(
             Scene(
                 kind="film" if film else "trails",
                 seconds=180 if film else 25,
-                url=f"/tv/{device.id}/nacht/{night_id}/{p.name}",
+                url=f"{path}?k={film_key(screen, path, now)}" if film else path,
                 title=tr("Zeitraffer", "Timelapse") if film else tr("Sternspuren", "Star trails"),
                 line=tr("Nacht vom ", "Night of ") + _night_text(night_id),
                 corner=corner if film else "",
@@ -367,13 +405,15 @@ async def show(
     turn: int,
     forecast: tonight.ForecastCache,
     now: dt.datetime,
+    lang: str,
 ) -> Show:
-    """``turn`` counts the rounds: with several cameras each has its own."""
+    """``turn`` counts the rounds: with several cameras each has its own; ``lang``: the
+    account's, for a screen without one."""
     device = found[turn % len(found)]
     part = phase(device, now)
     live = await _live(device, now, 90 if part == "night" else 30)
     outlook = await _tonight(device, forecast, now, 25 if part == "day" else 15)
-    night = await _night(db, device, now)
+    night = await _night(db, screen, device, now)
     # At night the live image comes again between the others.
     order = {
         "night": [live, outlook, live, *night],
@@ -385,6 +425,7 @@ async def show(
         cameras=len(found),
         events=screen.events,
         red=screen.red,
+        lang=screen.lang or lang,
         scenes=[s for s in order if s is not None],
         event=await _event(db, found, now) if screen.events else None,
     )

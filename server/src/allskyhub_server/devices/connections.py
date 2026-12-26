@@ -130,7 +130,11 @@ class ConnectionRegistry:
     # --- frames wanted in full (roadmap N10) -------------------------------------------
 
     def wish_frames(self, device_id: str, count: int, until: dt.datetime) -> None:
-        """Fetch the device's next ``count`` good frames in full, up to ``until``."""
+        """Fetch the device's next ``count`` good frames in full, up to ``until``. A wish
+        still open (cloud pairs, a television) is never made smaller by another."""
+        before = self._wished.get(device_id)
+        if before is not None and before[1] > _now():
+            count, until = max(count, before[0]), max(until, before[1])
         self._wished[device_id] = (count, until)
 
     def take_wish(self, device_id: str) -> bool:

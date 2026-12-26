@@ -2,6 +2,7 @@
    television; plain CSS, as their browsers are often years old. */
 html, body { margin: 0; height: 100%; background: #000; color: var(--text); overflow: hidden; }
 body { font: 400 3.2vh/1.35 var(--display); cursor: none; }
+body.tv-pointer { cursor: auto; }
 #tv { position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
 /* Red light: everything grey, then multiplied with red, so no other colour is left. */
 .tv-red .tv-scene { filter: grayscale(1) brightness(.75); }
@@ -34,5 +35,6 @@ body { font: 400 3.2vh/1.35 var(--display); cursor: none; }
 .tv-here { margin-top: 5vh; font-size: 2.6vh; }
 .tv-here a { color: var(--accent); }
 .tv-code { cursor: auto; }
+.tv-hint { position: fixed; left: 50%; top: 7vh; z-index: 8; margin: 0; padding: 1.2vh 3vh; transform: translateX(-50%); border-radius: 5vh; background: #0d1328; background: rgba(13, 19, 40, .85); color: var(--text); font-size: 3vh; white-space: nowrap; }
 .tv-paused::after { content: ""; position: fixed; left: 50%; bottom: 3vh; width: 1vh; height: 3vh; margin-left: -1.5vh; border: solid var(--text-2); border-width: 0 1vh; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .tv-scene { transition: none; } }

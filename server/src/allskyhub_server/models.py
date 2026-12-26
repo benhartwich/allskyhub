@@ -423,6 +423,9 @@ class TvScreen(Base):
     name: Mapped[str] = mapped_column(String(60), default="", server_default="")
     events: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     red: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # "de" or "en", as the page on the phone was when connecting; None (connected before
+    # 2026-12-26): the account's.
+    lang: Mapped[str | None] = mapped_column(String(2))
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
     last_seen_at: Mapped[dt.datetime | None] = mapped_column(_tz())
 

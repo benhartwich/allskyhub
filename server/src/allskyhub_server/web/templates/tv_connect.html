@@ -2,10 +2,14 @@
 {% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
 {% block title %}{{ t('Fernseher', 'Television') }} · allskyhub{% endblock %}
 {# Roadmap N14 (web/routes_tv.py). #}
-{% macro choices(device_id, events, red) %}
+{% macro choices(device_id, events, red, lang) %}
     <label>{{ t('Kamera', 'Camera') }}<select name="kamera">
       <option value="">{{ t('Alle nacheinander', 'All, one after the other') }}</option>
       {% for c in cameras %}<option value="{{ c.id }}"{% if c.id == device_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select></label>
+    <label>{{ t('Sprache', 'Language') }}<select name="sprache">
+      <option value="de"{% if lang != 'en' %} selected{% endif %}>Deutsch</option>
+      <option value="en"{% if lang == 'en' %} selected{% endif %}>English</option>
     </select></label>
     <label class="check"><input type="checkbox" name="ereignisse" value="true"{% if events %} checked{% endif %}> <span>{{ t('Neue Meteore und Polarlichter kurz groß zeigen', 'Show new meteors and aurora large for a moment') }}</span></label>
     <label class="check"><input type="checkbox" name="rotlicht" value="true"{% if red %} checked{% endif %}> <span>{{ t('Rotlicht', 'Red light') }}</span></label>
@@ -24,7 +28,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>{{ t('Code auf dem Fernseher', 'Code on the television') }}<input name="code" value="{{ code or '' }}" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
     <label>{{ t('Name', 'Name') }}<input name="name" value="{{ name or '' }}" maxlength="60" placeholder="{{ t('Wohnzimmer', 'Living room') }}"></label>
-    {{ choices('', true, false) }}
+    {{ choices('', true, false, 'en' if en else 'de') }}
     <p class="muted small">{{ t('Gib nur einen Code ein, den du selbst auf deinem Fernseher siehst: Er zeigt danach deine Kameras.', 'Only enter a code you see on your own television yourself: it then shows your cameras.') }}</p>
     <button type="submit">{{ t('Verbinden', 'Connect') }}</button>
   </form>
@@ -43,13 +47,13 @@
     <summary><strong>{{ s.name }}</strong> <span class="muted small">{% if s.last_seen_at %}{{ t('zuletzt', 'last seen') }} {{ s.last_seen_at | age }}{% else %}{{ t('noch nicht gesehen', 'not seen yet') }}{% endif %}</span></summary>
     <form method="post" action="/tv/{{ s.id }}/aendern" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      {{ choices(s.device_id, s.events, s.red) }}
+      {{ choices(s.device_id, s.events, s.red, s.lang or user.lang) }}
       <button type="submit" class="small">{{ t('Speichern', 'Save') }}</button>
     </form>
     <form method="post" action="/tv/{{ s.id }}/abmelden"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="danger small">{{ t('Abmelden', 'Disconnect') }}</button></form>
   </details>
   {% endfor %}
-  <p class="muted small">{{ t('Fernbedienung: Pfeile links und rechts wechseln die Szene, OK hält an, die rote Taste schaltet Rotlicht. Änderungen hier kommen innerhalb einer Minute an.', 'Remote control: left and right change the scene, OK pauses, the red button switches red light. Changes made here arrive within a minute.') }}</p>
+  <p class="muted small">{{ t('Fernbedienung: Das erste OK öffnet das Vollbild, danach hält OK an. Pfeile links und rechts wechseln die Szene, die rote Taste schaltet Rotlicht. Zeigt dein Fernseher einen Mauszeiger, klick stattdessen links, in die Mitte oder rechts. Änderungen hier kommen innerhalb einer Minute an.', 'Remote control: the first OK opens the full screen, after that OK pauses. Left and right change the scene, the red button switches red light. If your television shows a pointer, click left, in the middle or right instead. Changes made here arrive within a minute.') }}</p>
 </section>
 {% endif %}
 {% endblock %}

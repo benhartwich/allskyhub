@@ -106,7 +106,7 @@ async def test_connect_show_and_disconnect(
     # As people type it: small letters and a gap.
     done = await _connect(client, f" {code[:3].lower()} {code[3:]}", ereignisse="true")
     assert done.status_code == 303
-    assert (await television.get("/tv/stand")).json()["state"] == "ready"
+    assert (await television.get("/tv/stand")).json() == {"state": "ready", "lang": "de"}
     assert (await _connect(client, code)).status_code == 400  # once
 
     page = await television.get("/tv")
@@ -122,7 +122,7 @@ async def test_connect_show_and_disconnect(
     assert outlook["line"].startswith("Mond zu 8")
     assert (outlook["corner"], outlook["corner_line"]) == ("Quadrantiden", "Höhepunkt in 9 Tagen")
     # The clear night, not the cloudy one after it.
-    assert film["url"] == f"/tv/{device_id}/nacht/20261224/timelapse.mp4"
+    assert film["url"].startswith(f"/tv/{device_id}/nacht/20261224/timelapse.mp4?k=")
     assert (film["line"], film["corner"], film["corner_line"]) == (
         "Nacht vom 24.12. auf 25.12.", "6 Stunden klar", "4 Meteore",
     )  # fmt: skip
@@ -141,11 +141,11 @@ async def test_connect_show_and_disconnect(
     csrf = csrf_from(listed.text)
     r = await client.post(
         f"/tv/{screen.id}/aendern",
-        data={"csrf_token": csrf, "kamera": device_id, "rotlicht": "true"},
+        data={"csrf_token": csrf, "kamera": device_id, "rotlicht": "true", "sprache": "en"},
     )
     assert r.status_code == 303
     shown = (await television.get("/tv/daten")).json()
-    assert (shown["red"], shown["events"]) == (True, False)
+    assert (shown["red"], shown["events"], shown["lang"]) == (True, False, "en")
     r = await client.post(f"/tv/{screen.id}/abmelden", data={"csrf_token": csrf})
     assert r.status_code == 303
     assert (await television.get("/tv/daten")).status_code == 401
@@ -173,6 +173,59 @@ async def test_only_what_its_user_may_see(
     csrf = {"csrf_token": await home_csrf(client)}
     assert (await client.post(f"/tv/{screen.id}/abmelden", data=csrf)).status_code == 404
     assert (await client.post(f"/tv/{screen.id}/aendern", data=csrf)).status_code == 404
+
+
+async def test_films_play_without_the_cookie(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    new_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Samsung's player (Tizen 9, 2026-12-26) sends no cookies: the address carries a key
+    for this one film."""
+    device_id = await _camera(app, client)
+    await client.post("/tv/hier", data={"csrf_token": await home_csrf(client)})
+    scenes = (await client.get("/tv/daten")).json()["scenes"]
+    url = next(s["url"] for s in scenes if s["kind"] == "film")
+    part = await new_client.get(url, headers={"Range": "bytes=0-2"})
+    assert (part.status_code, part.content) == (206, JPEG[:3])
+    path, key = url.split("?k=")
+    assert (await new_client.get(path)).status_code == 401
+    # Nothing but this film: no other file, no other night, no changed key.
+    other = f"/tv/{device_id}/nacht/20261224/startrails.jpg"
+    for wrong in (f"{other}?k={key}", f"{path.replace('1224', '1225')}?k={key}",
+                  f"{path}?k={key[:-1]}x", f"{path}?k=x", f"{path}?k=x.y.\u00e4"):  # fmt: skip
+        assert (await new_client.get(wrong)).status_code == 401, wrong
+    monkeypatch.setattr(routes_tv, "_now", lambda: NIGHT + tv.FILM_KEY_FOR)
+    assert (await new_client.get(url)).status_code == 401
+    monkeypatch.setattr(routes_tv, "_now", lambda: NIGHT)
+    assert (await new_client.get(url)).status_code == 200
+    async with _maker(app)() as db:  # disconnected: over at once
+        await db.delete(await db.scalar(select(TvScreen)))
+        await db.commit()
+    assert (await new_client.get(url)).status_code == 401
+
+
+async def test_the_live_image_asks_for_fresh_ones(app: FastAPI, client: httpx.AsyncClient) -> None:
+    device_id = await _camera(app, client)
+    await client.post("/tv/hier", data={"csrf_token": await home_csrf(client)})
+    registry = app.state.connections
+    await client.get("/tv/daten")
+    assert not registry.take_wish(device_id)  # another scene is on, or nobody watches
+    await client.get("/tv/daten", params={"live": "1"})
+    assert registry.take_wish(device_id)
+    async with _maker(app)() as db:
+        device = await db.get(Device, device_id)
+        assert device is not None
+        device.latest_image_at = NIGHT - dt.timedelta(seconds=20)
+        await db.commit()
+    await client.get("/tv/daten", params={"live": "1"})
+    assert not registry.take_wish(device_id)  # fresh enough
+    # A wish of someone else for more is kept (devices/cloud_pairs.py asks for two).
+    soon = dt.datetime.now(dt.UTC) + dt.timedelta(minutes=5)
+    registry.wish_frames(device_id, 2, soon)
+    registry.wish_frames(device_id, 1, soon - dt.timedelta(minutes=4))
+    assert [registry.take_wish(device_id) for _ in range(3)] == [True, True, False]
 
 
 async def test_codes_end(
@@ -294,6 +347,8 @@ async def test_in_english(
         assert text in phone
     assert "Fernseher" not in phone
     await client.post("/tv/hier", data={"csrf_token": await home_csrf(client)})
-    scenes = (await client.get("/tv/daten")).json()["scenes"]
+    shown = (await client.get("/tv/daten")).json()
+    assert shown["lang"] == "en"  # as the page was, whatever the account's mails are in
+    scenes = shown["scenes"]
     assert scenes[0]["corner_line"] == "Sky 20.6 mag/″²"
     assert scenes[3]["line"] == "Night of 24 to 25 Dec"

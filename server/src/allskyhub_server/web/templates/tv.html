@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="{{ asset('tv.css') }}">
   <script src="{{ asset('tv.js') }}" defer></script>
 </head>
-<body data-connected="{{ '1' if connected else '' }}" data-csrf="{{ csrf_token }}" data-chance="{{ t('Chance auf klaren Himmel, grün: ohne hellen Mond', 'Chance of a clear sky, green: no bright moon') }}" data-none="{{ t('Für diesen Fernseher ist gerade keine Kamera da.', 'There is no camera for this television right now.') }}" data-wait="{{ t('Noch kein Bild von der Kamera.', 'No image from the camera yet.') }}">
+<body data-connected="{{ '1' if connected else '' }}" data-csrf="{{ csrf_token }}" data-chance="{{ t('Chance auf klaren Himmel, grün: ohne hellen Mond', 'Chance of a clear sky, green: no bright moon') }}" data-none="{{ t('Für diesen Fernseher ist gerade keine Kamera da.', 'There is no camera for this television right now.') }}" data-full="{{ t('OK drücken für Vollbild', 'Press OK for full screen') }}" data-wait="{{ t('Noch kein Bild von der Kamera.', 'No image from the camera yet.') }}">
   <main id="tv">
     {% if not connected %}
     <div class="tv-code">

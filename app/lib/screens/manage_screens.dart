@@ -240,10 +240,6 @@ class _PublicPageScreenState extends State<PublicPageScreen> {
       'Was das Teleskop gerade aufnimmt (N.I.N.A.)',
       'What the telescope is imaging (N.I.N.A.)',
     ),
-    'aircraft': tr(
-      'Flugzeuge über dem aktuellen Bild (Daten: adsb.lol)',
-      'Aircraft over the current picture (data: adsb.lol)',
-    ),
   };
 
   final _fields = {for (final key in texts.keys) key: TextEditingController()};

@@ -493,7 +493,6 @@ PUBLIC_SECTIONS = {
     "aurora": "Polarlicht-Aussichten (Kp-Index)",
     "archive": "Nachtarchiv mit Keogramm und Sternspuren",
     "observatory": "Was das Teleskop gerade aufnimmt (N.I.N.A.: Ziel, Sequenz, letztes Bild)",
-    "aircraft": "Flugzeuge über dem aktuellen Bild (Daten: adsb.lol)",
 }
 PUBLIC_SECTIONS_EN = {
     "live": "Current image",
@@ -503,7 +502,6 @@ PUBLIC_SECTIONS_EN = {
     "aurora": "Aurora outlook (Kp index)",
     "archive": "Night archive with keogram and star trails",
     "observatory": "What the telescope is imaging now (N.I.N.A.: target, sequence, last image)",
-    "aircraft": "Aircraft over the current image (data: adsb.lol)",
 }
 
 

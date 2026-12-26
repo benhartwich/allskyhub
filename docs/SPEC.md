@@ -1210,7 +1210,11 @@ state.
 `owner` (each ≤ 200), `notes` (≤ 2000), all strings, empty = not shown;
 `show_coordinates` (bool, default false: the coordinates appear rounded to 0.1°);
 `sections`: `{live, loop, archive, events, sky, aurora}`, booleans, default true, and
-`observatory` (§7.5), default false, and `aircraft` (§7.8), default true. An
+`observatory` (§7.5), default false, and `aircraft`, default true, without effect since
+2026-12-26: a public page never shows aircraft, satellites or weather balloons, as their
+known positions against the image would give the camera's exact place away (Benjamin,
+2026-12-26); the key stays valid for older cameras and apps. What else the page draws or
+computes from the place uses a rounded one (0.1° or coarser). An
 unknown key, a wrong type or a text that is too long is answered with 422 and a German
 sentence in `detail` that the local UI shows as it is. Models: `PublicProfile`,
 `PublicState`, `PublicUpdate` in `allskyhub_protocol.device_api`.
@@ -1711,8 +1715,8 @@ with the lens (§4.8, as for constellations) at the frame's capture time, interp
 between kept positions, or extrapolated from `track_deg` and `speed_kn` for at most 30 s
 past the newest one (aircraft without them, or older, are not drawn): a marker, the
 call sign and the altitude, with a short trail of its last minute. A switch "Flugzeuge"
-next to "Sternbilder" shows them, remembered per browser. On the public page only with
-the section `aircraft` (§6.8).
+next to "Sternbilder" shows them, remembered per browser. Never on the public
+page (§6.8).
 
 **By day** (roadmap H9, Benjamin, 2026-10-15). The meteor detector finds overflights only
 at night; by day the hub lists the aircraft that crossed a camera's sky from the ADS-B
@@ -1748,8 +1752,7 @@ not change.
   pass drawn with the lens (§4.8) as a line from its start through its highest point to
   its end; without an orientation nothing is drawn. The night page counts them ("12 Flugzeuge am Tag"). They are never
   events: no `event` id, no label, not sent to the camera, not in the night summary's
-  meteor or overflight counts, and not on the public page (§6.8), which shows aircraft only
-  live. The hub's privacy page says that call signs of passes are kept with the night.
+  meteor or overflight counts, and not on the public page (§6.8). The hub's privacy page says that call signs of passes are kept with the night.
 - *Credit* "Aircraft data: adsb.lol (ODbL)" under the list, as everywhere aircraft are
   shown.
 

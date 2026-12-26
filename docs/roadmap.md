@@ -212,6 +212,11 @@ Leftovers of the hub audit (2026-10-13), done 2026-10-14 after Benjamin's "Mach 
   answer over HTTPS); own domains keep plain HSTS, their subdomains are not ours.
 - `/healthz` keeps the commit: the admin deploy checks it, and the code is public anyway.
 
+Third review (2026-12-26, hub, app, agent, deploy since 2026-11-04): public pages compute
+from a rounded place and show no aircraft (SPEC §6.8, Benjamin); the password is chosen
+after the link in the mail; keys of widgets and Home Assistant end with the password;
+unpairing also clears YouTube, late fireballs and passes; limits for fetched pictures.
+
 ## Needs Benjamin / hardware
 
 - First boot of the image on the spare Pi 4 (SD card ordered); test with `"camera": "sim"`.

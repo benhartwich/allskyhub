@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
@@ -20,6 +22,7 @@ from allskyhub_protocol import (
     parse_envelope,
 )
 from allskyhub_protocol.models import Body
+from allskyhub_server.models import Device, EventRecord
 from tests.fake_device import FakeDevice
 from tests.helpers import claim, make_account
 
@@ -89,5 +92,34 @@ async def online(app: FastAPI, device_id: str) -> None:
 
     async def check() -> bool:
         return bool(app.state.connections.is_online(device_id))
+
+    await until(check)
+
+
+async def frame_handled(app: FastAPI, device_id: str, name: str) -> None:
+    """Wait until the hub has handled the frame ``name``: only then does "nothing was asked
+    for" say something, and only then may a test change what the hub decides by. A fixed
+    wait raced on slow machines (13a26fe, 2026-12-26)."""
+
+    async def check() -> bool:
+        async with app.state.sessionmaker() as db:
+            device = await db.get(Device, device_id)
+            last: dict[str, Any] = (device.last_frame if device is not None else None) or {}
+            return last.get("name") == name
+
+    await until(check)
+
+
+async def event_handled(app: FastAPI, device_id: str, event_id: str, confidence: float) -> None:
+    """Wait until the hub has stored the event with this confidence (see above)."""
+
+    async def check() -> bool:
+        async with app.state.sessionmaker() as db:
+            stored = await db.scalar(
+                select(EventRecord.confidence).where(
+                    EventRecord.device_id == device_id, EventRecord.event_id == event_id
+                )
+            )
+            return stored == confidence
 
     await until(check)

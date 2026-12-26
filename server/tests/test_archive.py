@@ -19,7 +19,16 @@ from allskyhub_server.models import Device, Frame
 from allskyhub_server.settings import Settings
 from tests.fake_device import FakeDevice
 from tests.helpers import home_csrf, owner_email
-from tests.ws_helpers import JPEG, TS, device_ws, frame_info, next_command, paired_token, send
+from tests.ws_helpers import (
+    JPEG,
+    TS,
+    device_ws,
+    frame_handled,
+    frame_info,
+    next_command,
+    paired_token,
+    send,
+)
 
 
 async def _app_auth(client: httpx.AsyncClient, email: str) -> dict[str, str]:
@@ -203,6 +212,7 @@ async def test_bad_frames_stay_out_of_the_archive(
     bright = frame_info("image-bright.jpg").model_copy(update={"bad": "bright", "mean": 0.95})
     async with device_ws(live_app, token) as ws:
         await send(ws, bright)  # full and thumbnail would both be due
+        await frame_handled(app, dev.device_id, "image-bright.jpg")
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(ws.recv(), 0.3)
         # Someone watches live: the full image comes, still no thumbnail.

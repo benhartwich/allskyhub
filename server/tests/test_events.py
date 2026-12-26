@@ -25,7 +25,7 @@ from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.settings import Settings
 from tests.fake_device import FakeDevice
 from tests.helpers import PASSWORD, home_csrf, owner_email
-from tests.ws_helpers import JPEG, device_ws, next_command, paired_token, send
+from tests.ws_helpers import JPEG, device_ws, event_handled, next_command, paired_token, send
 
 NIGHT = "20261008"
 START = dt.datetime(2026, 10, 8, 21, 45, 12, tzinfo=dt.UTC)
@@ -84,6 +84,7 @@ async def test_events_flow(
 
         # Resent after a reconnect: upserted, no second picture request.
         await send(ws, meteor(confidence=0.9))
+        await event_handled(app, dev.device_id, METEOR, 0.9)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(ws.recv(), 0.3)
 
@@ -118,6 +119,7 @@ async def test_events_flow(
             start=later, end=later, confidence=0.5, has_image=False, data={},
         )  # fmt: skip
         await send(ws, plain)
+        await event_handled(app, dev.device_id, plain.id, 0.5)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(ws.recv(), 0.3)
         assert len((await client.get(f"{api}/events", headers=auth)).json()) == 2

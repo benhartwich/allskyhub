@@ -261,7 +261,7 @@
   }
 
   function offerFull() {
-    const wanted = canFill && !refused && !filled();
+    const wanted = said.connected && canFill && !refused && !filled();
     if (!wanted && hint) { document.body.removeChild(hint); hint = null; }
     if (wanted && !hint) {
       hint = make("p", "tv-hint", said.full);
@@ -274,6 +274,17 @@
     paused = !paused;
     paint();
     if (paused) clearTimeout(timer); else step(1);
+  }
+
+  // Another language chosen on the phone: its texts and the cookie for the next answers,
+  // without opening the page anew, which would end the full screen.
+  function speak(lang) {
+    return get(`/tv?lang=${lang}`).then((r) => r.text()).then((html) => {
+      const page = new DOMParser().parseFromString(html, "text/html");
+      for (const key of ["chance", "none", "wait", "full"]) said[key] = page.body.dataset[key];
+      root.lang = lang;
+      return load();
+    });
   }
 
   function load() {
@@ -290,7 +301,7 @@
       if (before && (!d.scenes[at] || d.scenes[at].kind !== kind)) {
         at = d.scenes.findIndex((s) => s.kind === kind);
       }
-      if (d.lang && d.lang !== root.lang) return location.replace(`/tv?lang=${d.lang}`);
+      if (d.lang && d.lang !== root.lang) return speak(d.lang);
       if (d.red !== hubRed) { hubRed = d.red; ownRed = null; }
       paint();
       if (before) renew(before);
@@ -298,11 +309,12 @@
     }).catch(() => { /* the hub or the network is away: go on with what there is */ });
   }
 
+  let okAt = 0;
   document.addEventListener("keydown", (e) => {
     if (!said.connected) return;
     const key = e.keyCode;
     if (key === 39 || key === 37) step(key === 39 ? 1 : -1);
-    else if (key === 13) { if (!fill()) pause(); }
+    else if (key === 13) { okAt = Date.now(); if (!fill()) pause(); }
     else if (key === 32 || key === 415 || key === 19 || key === 10252) pause();
     else if (key === 403 || key === 82) { // the red button, or R
       ownRed = !root.classList.contains("tv-red");
@@ -314,7 +326,8 @@
   // Many televisions' browsers turn the remote into a pointer: a click at the left or right
   // edge changes the scene, one in the middle is OK.
   document.addEventListener("click", (e) => {
-    if (!said.connected || fill()) return;
+    // Some send a click along with OK: that is one press, not two.
+    if (!said.connected || Date.now() - okAt < 600 || fill()) return;
     const x = e.clientX / window.innerWidth;
     if (x < 0.25) step(-1); else if (x > 0.75) step(1); else pause();
   });
@@ -325,11 +338,20 @@
     still = later(3000, () => body.classList.remove("tv-pointer"));
   });
   for (const name of ["fullscreenchange", "webkitfullscreenchange", "resize"]) window.addEventListener(name, offerFull);
+  // The old webkitRequestFullscreen gives no promise: only this event tells of a refusal.
+  for (const name of ["fullscreenerror", "webkitfullscreenerror"]) {
+    document.addEventListener(name, () => { refused = true; offerFull(); });
+  }
 
   if (!said.connected) return askForCode();
   const poll = () => { load().then(() => later(REFRESH, poll)); };
   load().then(() => { step(1); later(REFRESH, poll); });
   offerFull();
   // A page open for weeks: fresh once a day, so a new version of the hub arrives.
-  later(24 * 3600 * 1000, () => location.reload());
+  // Not out of the full screen, which only a key press can open again.
+  const renewPage = () => {
+    if (document.fullscreenElement || document.webkitFullscreenElement) later(3600 * 1000, renewPage);
+    else location.reload();
+  };
+  later(24 * 3600 * 1000, renewPage);
 })();

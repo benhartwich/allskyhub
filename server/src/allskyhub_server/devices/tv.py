@@ -139,7 +139,8 @@ def _film_sign(screen: TvScreen, path: str, until: int) -> str:
 def film_key(screen: TvScreen, path: str, now: dt.datetime) -> str:
     """A key in the film's address, for this one file and some hours: the players of some
     televisions (Samsung, Tizen 9) fetch films without the browser's cookies. In the query,
-    which no log keeps."""
+    which the access logs leave out (an nginx error line would have it: hence one file and
+    some hours only)."""
     until = int((now + FILM_KEY_FOR).timestamp())
     return f"{screen.id}.{until}.{_film_sign(screen, path, until)}"
 

@@ -36,7 +36,7 @@
     {% else %}<li><span class="badge">{{ t('Datum', 'Date') }}</span> {{ t('Die Sterne prüfen die Uhrzeit auf etwa 2 Minuten, nicht das Datum: das ist deine Angabe.', 'The stars check the time to about 2 minutes, not the date: that is your word.') }}</li>{% endif %}
     <li><span class="badge ok">{{ t('Feuerkugel', 'Fireball') }}</span> {{ t('Helligkeit', 'Brightness') }} {{ ('%.2f' | format(upload.check.peak)) | replace('.', ',' if not en else '.') }}</li>
     {% if pairs %}
-    {% for pair, other in pairs %}<li><span class="badge ok">{{ t('vermessen', 'measured') }}</span> <a href="/feuerkugeln/{{ pair.id }}">{{ t('Bahn mit', 'Path with') }} {{ other.name }}</a>, {{ pair.high_km | round | int }} → {{ pair.low_km | round | int }} km</li>{% endfor %}
+    {% for pair, other in pairs %}<li><span class="badge ok">{{ t('vermessen', 'measured') }}</span> <a href="/feuerkugeln/{{ pair.id }}">{{ t('Bahn mit', 'Path with') }} {{ other }}</a>, {{ pair.high_km | round | int }} → {{ pair.low_km | round | int }} km</li>{% endfor %}
     {% else %}<li><span class="badge warn">{{ t('wartet', 'waiting') }}</span> {{ t('Noch keine zweite Kamera zur selben Zeit. Reicht eine andere Kamera diese Feuerkugel nach, wird neu abgeglichen.', 'No second camera at the same time yet. If another camera sends this fireball later, it is matched again.') }}</li>{% endif %}
   </ul>
   {% if upload.check.get('hidden') %}<p class="msg warn">{{ t('Ein Admin hat diese Feuerkugel ausgeblendet. Sie zählt nirgends.', 'An admin hid this fireball. It counts nowhere.') }}</p>{% endif %}

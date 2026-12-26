@@ -33,6 +33,7 @@ from allskyhub_protocol import (
 from allskyhub_server.auth.tokens import hash_token, new_token
 from allskyhub_server.i18n import tr
 from allskyhub_server.models import (
+    AircraftPass,
     CameraMember,
     Device,
     DeviceNonce,
@@ -40,12 +41,15 @@ from allskyhub_server.models import (
     EstimatedNight,
     EventRecord,
     Frame,
+    GmnMeteor,
+    LateFireball,
     MeteorPair,
     NightFavorite,
     NightNote,
     NightStat,
     ObsToken,
     PairingCode,
+    PastOrientation,
     Product,
     ReadKey,
     RenderJob,
@@ -265,6 +269,10 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     await db.execute(delete(NightFavorite).where(NightFavorite.device_id == device.id))
     await db.execute(delete(NightNote).where(NightNote.device_id == device.id))
     await db.execute(delete(EstimatedNight).where(EstimatedNight.device_id == device.id))
+    await db.execute(delete(LateFireball).where(LateFireball.device_id == device.id))
+    await db.execute(delete(AircraftPass).where(AircraftPass.device_id == device.id))
+    await db.execute(delete(PastOrientation).where(PastOrientation.device_id == device.id))
+    await db.execute(delete(GmnMeteor).where(GmnMeteor.device_id == device.id))
     await db.execute(delete(RenderJob).where(RenderJob.device_id == device.id))
     await db.execute(
         delete(MeteorPair).where(
@@ -291,6 +299,7 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     device.network = False
     device.discord = None
     device.discord_night = None
+    device.youtube = None  # nor their timelapses the old owner's channel
     # Plus belongs to the pairing as well; the billing task cancels a running subscription
     # (billing/paddle.py) once it has no camera.
     device.plus_until = None

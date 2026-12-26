@@ -67,11 +67,14 @@ async def members(db: DbSession, user: AppUser, device_id: str) -> list[MemberIt
 
 @router.post("/cameras/{device_id}/members")
 async def share(
-    db: DbSession, user: AppUser, device_id: str, body: MemberRequest
+    request: Request, db: DbSession, user: AppUser, device_id: str, body: MemberRequest
 ) -> list[MemberItem]:
     """Add an existing account or change its role; 400 with a German sentence."""
     device = await _own(db, user, device_id, "owner")
+    if device.kind == "station":  # as on the web: stations are not shared
+        raise HTTPException(404)
     try:
+        await sharing.limit(request.app.state.engine, user.id)
         await sharing.add(db, device, body.email, body.role)
     except sharing.SharingError as exc:
         raise HTTPException(400, str(exc)) from None

@@ -16,7 +16,6 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if weiter %}<input type="hidden" name="weiter" value="{{ weiter }}">{% endif %}
     <label>{{ t('E-Mail-Adresse', 'Email address') }}<input type="email" name="email" value="{{ email or '' }}" autocomplete="username" required></label>
-    <label>{{ t('Passwort (mindestens 10 Zeichen)', 'Password (at least 10 characters)') }}<input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
     <label class="check"><input type="checkbox" name="terms" value="true" required> <span>{% if en %}I agree to the <a href="/agb">terms</a> and have read the <a href="/datenschutz">privacy policy</a> (both in German).{% else %}Ich stimme den <a href="/agb">AGB</a> zu und habe die <a href="/datenschutz">Datenschutzerklärung</a> gelesen.{% endif %}</span></label>
     <div class="cf-turnstile" data-sitekey="{{ site_key }}" data-language="{{ 'en' if en else 'de' }}"></div>
     <button type="submit">{{ t('Konto anlegen', 'Create account') }}</button>

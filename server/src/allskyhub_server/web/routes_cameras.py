@@ -633,6 +633,7 @@ async def share(
     """Roadmap C10: share the camera with an existing account (owner only)."""
     device = await _own_device(db, session, device_id)
     try:
+        await sharing.limit(request.app.state.engine, session.user.id)
         await sharing.add(db, device, email, role)
     except sharing.SharingError as exc:
         # Nothing was written; no rollback (it would expire the loaded device).

@@ -64,6 +64,11 @@ async def test_connect_with_indi_allsky_and_other(client: httpx.AsyncClient) -> 
     assert allsky.status_code == 200  # SPEC §10.4: the module, a secret at once
     assert allsky.json()["station"]["software"] == "allsky"
     assert len(allsky.json()["secret"]) == 64
+    # Not shared either, as on the web: sharing tells whether an address has an account.
+    share = await client.post(
+        f"/api/v1/cameras/{station['id']}/members", headers=auth, json={"email": "x@example.org"}
+    )
+    assert share.status_code == 404
 
     sid = station["id"]
     wrong = await client.post(

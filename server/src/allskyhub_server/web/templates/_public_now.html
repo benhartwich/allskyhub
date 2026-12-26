@@ -2,7 +2,7 @@
 {%- set sky = (device.last_status or {}).get('sky') or {} -%}
 <figure class="live">
   {% if device.latest_image_at %}
-  {% set ov = sky_overlay(device) %}
+  {% set ov = sky_overlay(device, false) %}
   {% set air = air_overlay(device) if profile.sections.aircraft else none %}
   {# No satellites in public: they would give the camera's exact place away. #}
   {% set lay = sky_layers(device, false) %}

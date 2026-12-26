@@ -3,10 +3,9 @@
 sign in to the app and report; never to pair a camera (devices/pairing.py).
 
 Signing up never tells whether an address already has an account: the page always says
-that a mail is on its way, the password is hashed either way (equal timing), and an
-existing account gets a mail saying so instead. An unconfirmed reporter who signs up again
-gets a fresh confirmation link (its password stays the one first chosen, so nobody else can
-set it by signing up with the address).
+that a mail is on its way, and an existing account gets a mail saying so instead. An
+unconfirmed reporter who signs up again gets a fresh confirmation link. The password is
+chosen on the page the link opens, so only whoever reads the mail can set it.
 """
 
 from __future__ import annotations
@@ -39,26 +38,18 @@ def _now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
-async def sign_up(
-    db: AsyncSession, email: str, password: str, kind: str = KIND
-) -> tuple[User, str | None]:
+async def sign_up(db: AsyncSession, email: str, kind: str = KIND) -> tuple[User, str | None]:
     """A new inactive account of ``kind`` (reporter, or owner on /konto/anlegen) with a
     confirmation token, a new token for one still unconfirmed, or the existing account and
     None (also one an admin locked: it has no open link). Raises AccountError for an
-    invalid address or password. The caller commits."""
+    invalid address. The caller commits."""
     email = normalize_email(email)
     if "@" not in email or len(email) > 254 or email.startswith("@"):
         raise AccountError(
             tr("Bitte eine gültige E-Mail-Adresse angeben.", "Please enter a valid email address.")
         )
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise AccountError(
-            tr(
-                f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen.",
-                f"The password needs at least {MIN_PASSWORD_LENGTH} characters.",
-            )
-        )
-    password_hash = await hash_secret_async(password)  # also when it is not used: timing
+    # One nobody knows until the link is confirmed; hashed also when not used: timing.
+    password_hash = await hash_secret_async(secrets.token_urlsafe(32))
     existing = await db.scalar(select(User).where(User.email == email))
     if existing is not None:
         open_link = await db.scalar(
@@ -86,15 +77,25 @@ async def valid(db: AsyncSession, token: str) -> EmailConfirmation | None:
     return found if found is not None and found.expires_at > _now() else None
 
 
-async def confirm(db: AsyncSession, token: str) -> User | None:
-    """Activate the account of a valid link (single use). The caller commits."""
+async def confirm(db: AsyncSession, token: str, password: str, kind: str = KIND) -> User | None:
+    """Activate the account of ``kind`` of a valid link (single use) with this password; None
+    for any other link. AccountError for a password that is too short: the link stays good.
+    The caller commits."""
     found = await valid(db, token)
     if found is None:
         return None
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise AccountError(
+            tr(
+                f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen.",
+                f"The password needs at least {MIN_PASSWORD_LENGTH} characters.",
+            )
+        )
     user = await db.get(User, found.user_id)
-    await db.delete(found)
-    if user is None:
+    if user is None or user.kind != kind:
         return None
+    await db.delete(found)
+    user.password_hash = await hash_secret_async(password)
     user.is_active = True
     return user
 

@@ -75,6 +75,21 @@ async def _nights(app: FastAPI, ids: dict[str, str]) -> None:
         await db.commit()
 
 
+async def test_neighbours_are_found_from_a_rounded_place(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Security review 2026-12-26: a station moved about must not find where another one
+    stands. Hügelfeld is 40 km away, its rounded place (50.0, 11.0) 15 km."""
+    ids = await _stations(app, client)
+    monkeypatch.setattr(network, "NEIGHBOUR_KM", 20)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        device = await db.get(Device, ids["Sternwarte Musterberg"])
+        assert device is not None
+        near = {d.id for d in await network.neighbours(db, device)}
+    assert ids["Hügelfeld"] in near
+
+
 async def test_sky_compared_with_the_neighbours(app: FastAPI, client: httpx.AsyncClient) -> None:
     ids = await _stations(app, client)
     await _nights(app, ids)

@@ -5,11 +5,13 @@
 <div class="auth">
   {% if ask %}
   <h1>{{ t('Konto bestätigen', 'Confirm your account') }}</h1>
+  {% if error %}<p class="msg error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/konto/bestaetigen" class="card stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="token" value="{{ token }}">
     {% if weiter %}<input type="hidden" name="weiter" value="{{ weiter }}">{% endif %}
-    <p>{{ t('Ein Klick noch, dann bist du angemeldet.', 'One more click and you are signed in.') }}</p>
+    <p>{{ t('Lege noch dein Passwort fest, dann bist du angemeldet.', 'Choose your password and you are signed in.') }}</p>
+    <label>{{ t('Passwort (mindestens 10 Zeichen)', 'Password (at least 10 characters)') }}<input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
     <button type="submit">{{ t('Konto bestätigen', 'Confirm account') }}</button>
   </form>
   {% else %}

@@ -213,7 +213,9 @@ async def neighbours(db: AsyncSession, device: Device) -> list[Device]:
         there = place(other)
         if there is None or not public.profile(other).sections.sky:
             continue
-        if fireball.distance_km(*here, *there) <= NEIGHBOUR_KM:
+        # From the rounded place: else a station moved about would find the exact one.
+        rounded = [round(v * 2) / 2 for v in there]
+        if fireball.distance_km(*here, *rounded) <= NEIGHBOUR_KM:
             found.append(other)
     return found
 

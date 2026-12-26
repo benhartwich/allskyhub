@@ -1,0 +1,26 @@
+<!doctype html>
+{# Roadmap N14: the view for televisions (web/routes_tv.py, tv.js); no page around it. #}
+<html lang="{{ 'en' if en else 'de' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ t('allskyhub auf dem Fernseher', 'allskyhub on your television') }}</title>
+  <link rel="stylesheet" href="{{ asset('design/tokens.css') }}">
+  <link rel="stylesheet" href="{{ asset('tv.css') }}">
+  <script src="{{ asset('tv.js') }}" defer></script>
+</head>
+<body data-connected="{{ '1' if connected else '' }}" data-csrf="{{ csrf_token }}" data-chance="{{ t('Chance auf klaren Himmel, grün: ohne hellen Mond', 'Chance of a clear sky, green: no bright moon') }}" data-none="{{ t('Für diesen Fernseher ist gerade keine Kamera da.', 'There is no camera for this television right now.') }}" data-wait="{{ t('Noch kein Bild von der Kamera.', 'No image from the camera yet.') }}">
+  <main id="tv">
+    {% if not connected %}
+    <div class="tv-code">
+      <p>{{ t('Öffne am Handy', 'On your phone, open') }} <strong>allskyhub.org/tv</strong> {{ t('und gib diesen Code ein:', 'and enter this code:') }}</p>
+      <p class="tv-letters" id="code" aria-live="polite">···&nbsp;···</p>
+      <p>{{ t('Der Code wechselt alle zehn Minuten.', 'The code changes every ten minutes.') }}</p>
+      <p class="tv-here"><a href="/tv/verbinden">{{ t('Bist du gerade am Handy? Hier anmelden', 'Are you on your phone? Sign in here') }}</a></p>
+      <noscript><p>{{ t('Diese Seite braucht JavaScript.', 'This page needs JavaScript.') }}</p></noscript>
+    </div>
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,38 @@
+/* Roadmap N14: the view for televisions (tv.html, tv.js). Sizes in vh, so they fit any
+   television; plain CSS, as their browsers are often years old. */
+html, body { margin: 0; height: 100%; background: #000; color: var(--text); overflow: hidden; }
+body { font: 400 3.2vh/1.35 var(--display); cursor: none; }
+#tv { position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
+/* Red light: everything grey, then multiplied with red, so no other colour is left. */
+.tv-red .tv-scene { filter: grayscale(1) brightness(.75); }
+.tv-red .tv-text p { color: #fff; }
+.tv-red body::before { content: ""; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9; background: #f00; mix-blend-mode: multiply; pointer-events: none; }
+.tv-scene { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; transition: opacity 1.4s; background: #000; }
+.tv-scene.tv-on { opacity: 1; }
+.tv-scene > img, .tv-scene > video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+.tv-text { position: absolute; max-width: 62%; text-shadow: 0 0 1.6vh #000, 0 0 .5vh #000; }
+.tv-text p { margin: 0; color: var(--text-2); }
+.tv-text .tv-title { color: var(--text); font-size: 4.6vh; line-height: 1.15; font-weight: 500; }
+.tv-lb { left: 5vw; bottom: 7vh; }
+.tv-rb { right: 5vw; bottom: 7vh; text-align: right; }
+.tv-rt { right: 5vw; top: 7vh; text-align: right; }
+.tv-lt { left: 5vw; top: 7vh; }
+.tv-live .tv-lb .tv-title { font-size: 11vh; line-height: 1; letter-spacing: -.02em; }
+.tv-tonight { background: linear-gradient(#050816, #101a3c 78%, #24305c); }
+.tv-tonight .tv-lt .tv-title { font-size: 8vh; line-height: 1.08; margin-bottom: 2vh; }
+.tv-hours { position: absolute; left: 5vw; right: 5vw; bottom: 7vh; }
+.tv-hours p { margin: 0 0 1vh; color: var(--text-2); }
+.tv-hours svg { display: block; width: 100%; height: 30vh; }
+.tv-hours rect { fill: var(--accent); }
+.tv-hours .tv-good { fill: var(--ok); }
+.tv-hours text { fill: var(--text-2); font: 400 3vh var(--display); text-anchor: middle; }
+.tv-event { z-index: 2; }
+.tv-event > img { object-fit: contain; }
+.tv-code, .tv-wait { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); text-align: center; color: var(--text-2); padding: 0 5vw; }
+.tv-code strong { color: var(--text); font-weight: 500; }
+.tv-letters { font-size: 20vh; font-size: min(20vh, 15vw); line-height: 1.1; margin: 3vh 0; color: var(--text); letter-spacing: .08em; }
+.tv-here { margin-top: 5vh; font-size: 2.6vh; }
+.tv-here a { color: var(--accent); }
+.tv-code { cursor: auto; }
+.tv-paused::after { content: ""; position: fixed; left: 50%; bottom: 3vh; width: 1vh; height: 3vh; margin-left: -1.5vh; border: solid var(--text-2); border-width: 0 1vh; opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .tv-scene { transition: none; } }

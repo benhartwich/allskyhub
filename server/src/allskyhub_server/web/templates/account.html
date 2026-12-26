@@ -40,6 +40,12 @@
   <p><a class="button secondary" href="/account/regeln">{{ t('Regeln einrichten', 'Set up rules') }}</a></p>
 </section>
 
+<section class="card stack">
+  <h2>{{ t('Fernseher', 'Television') }}</h2>
+  <p class="muted">{{ t('Livebild, Zeitraffer und die Aussicht für heute Nacht als ruhige Ansicht auf dem Fernseher.', 'The live image, timelapses and the outlook for tonight as a calm view on your television.') }}</p>
+  <p><a class="button secondary" href="/tv/verbinden">{{ t('Fernseher verbinden', 'Connect a television') }}</a></p>
+</section>
+
 <form method="post" action="/account/password" class="card stack">
   <h2>{{ t('Passwort ändern', 'Change password') }}</h2>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -399,6 +399,34 @@ class ObsToken(Base):
     created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
 
 
+class TvScreen(Base):
+    """Roadmap N14: a television showing the user's cameras on ``/tv``. It makes a secret
+    (its cookie, stored here as SHA-256) and shows ``code``; a signed-in user enters the code
+    on the phone, which gives the row its ``user_id`` and ends the code. Read only, and only
+    cameras its user may see at that moment."""
+
+    __tablename__ = "tv_screen"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_tv_screen_token_hash"),
+        UniqueConstraint("code", name="uq_tv_screen_code"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary(32))
+    code: Mapped[str | None] = mapped_column(String(6))
+    code_expires: Mapped[dt.datetime | None] = mapped_column(_tz())
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), index=True
+    )
+    # None: all cameras the user may see, one after the other.
+    device_id: Mapped[str | None] = mapped_column(ForeignKey("device.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    events: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    red: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[dt.datetime] = mapped_column(_tz(), server_default=func.now())
+    last_seen_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+
+
 class ReadKey(Base):
     """A read-only key for another app's server, e.g. bortle (api/read.py, Benjamin
     2026-11-28), stored as SHA-256; several per camera, made and revoked by its owner on

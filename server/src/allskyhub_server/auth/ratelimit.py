@@ -124,6 +124,9 @@ CLAIM_PER_IP = (Limit(30, 600),)
 DOMAIN_PER_USER = (Limit(3, 3600), Limit(10, 86400))
 # Sharing answers whether an address has an account: not for whole lists of them.
 SHARE_PER_USER = (Limit(10, 600), Limit(30, 86400))
+# Roadmap N14: codes shown on televisions (a new one every ten minutes) and entered.
+TV_CODE_PER_IP = (Limit(40, 3600),)
+TV_CONNECT_PER_USER = (Limit(15, 600), Limit(60, 86400))
 # Roadmap H5: test posts to a Discord webhook.
 DISCORD_TEST = (Limit(5, 600),)
 MAP_SEARCH_PER_IP = (Limit(20, 60), Limit(200, 3600))

@@ -33,7 +33,7 @@ from allskyhub_agent.products.build import (
     night_products,
 )
 from allskyhub_agent.products.worker import ProductWorker
-from allskyhub_agent.profiles import get_profile
+from allskyhub_agent.profiles import PROFILES, get_profile
 from allskyhub_agent.runner import Location, LoopConfig, Runner
 from allskyhub_agent.store.images import ImageStore
 from allskyhub_agent.store.linear import LinearStore
@@ -487,3 +487,9 @@ def test_the_camera_leaves_the_stack_to_a_hub_that_fetched(tmp_path: Path) -> No
     later = (datetime.strptime(night, "%Y%m%d") + timedelta(days=3)).strftime("%Y%m%d")  # noqa: DTZ007
     linear.cleanup(later)
     assert not linear.hub_fetched(night)
+
+
+def test_only_the_compared_camera_takes_its_nights_raw() -> None:
+    """SPEC §4.15 "When": the profiles that name a raw mode."""
+    raw = {p for p in PROFILES if get_profile(p).raw_night}
+    assert raw == {"zwo-asi678mc"}

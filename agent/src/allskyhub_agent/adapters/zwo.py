@@ -135,7 +135,6 @@ class ZwoCamera:
         self._pattern: int | None = self._cfg.bayer
         self._reference: _Reference | None = None
         self._retry_at = 0.0
-        self._flip = api.get_control(self._id, Control.FLIP) if Control.FLIP in caps else 0
         self._gamma = api.get_control(self._id, Control.GAMMA) if Control.GAMMA in caps else 50
         if self._gamma != GAMMA_LINEAR:
             log.warning("ZWO gamma is %d, not %d: raw frames are developed with a guessed "
@@ -207,7 +206,7 @@ class ZwoCamera:
         log.info(
             "raw pattern %s (%s; the SDK says %s, flip %d)",
             found.name if found is not None else "undecided", describe(scores),
-            Bayer(self._info.bayer).name, self._flip,
+            Bayer(self._info.bayer).name, self._flip(),
         )  # fmt: skip
         if found is None:
             self._retry_at = self._monotonic() + PATTERN_RETRY_S
@@ -250,6 +249,10 @@ class ZwoCamera:
         gamma = GAMMA_LINEAR / self._gamma if self._gamma > 0 else 1.0
         image = develop(bayer, pattern, wb[0], wb[1], gamma)
         return Frame(image, req.exposure_us, req.gain, self._temp(), bayer, pattern, wb)
+
+    def _flip(self) -> int:
+        """Only for the log: the reference camera read 0 once and 3 later (2026-12-27)."""
+        return self._api.get_control(self._id, Control.FLIP) if Control.FLIP in self._caps else 0
 
     def _temp(self) -> float:
         return self._api.get_control(self._id, Control.TEMPERATURE) / 10.0

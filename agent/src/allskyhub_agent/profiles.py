@@ -47,11 +47,14 @@ PROFILES: dict[str, Profile] = {
     "sim": Profile(
         "sim", "sim", _limits(60_000_000, 400.0, 0.1), night_exposure_cap_us=300_000_000
     ),
-    # SPEC §4.15 names RAW16 for this profile. `raw_night` stays off until
-    # `tools/raw-compare.py` agrees with the SDK in the channel means and the star count,
-    # with the raw pattern measured (SPEC §4.15).
+    # SPEC §4.15: raw at night since `tools/raw-compare.py` agreed with the SDK on the
+    # reference camera (2026-12-27, gain 74.1): channel means within 1.3 %, no star lost.
     "zwo-asi678mc": Profile(
-        "zwo-asi678mc", "zwo", _limits(60_000_000, 400.0, 0.1), night_exposure_cap_us=300_000_000
+        "zwo-asi678mc",
+        "zwo",
+        _limits(60_000_000, 400.0, 0.1),
+        night_exposure_cap_us=300_000_000,
+        raw_night=True,
     ),
     # Raspberry Pi HQ (IMX477): analogue gain 1-22.3x = 0-27 dB, in 0.1 dB units like ZWO;
     # the libcamera driver allows exposures up to about 230 s.

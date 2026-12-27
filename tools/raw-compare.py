@@ -83,6 +83,29 @@ def raw_means(frame: Frame, pattern: int) -> list[float]:
     return [float(half[:, :, c][mask].mean()) / 256.0 for c in range(3)]
 
 
+def colour_agreement(sdk: U8, bayer: npt.NDArray[np.uint16], pattern: int) -> float:
+    """How well red against blue over the sky agrees between the SDK's picture and the raw
+    frame (correlation over cells of 48 px): near -1 when red and blue are swapped. The
+    channel means alone do not show that (2026-12-27: a white balance fitted to swapped
+    channels agreed within 0.5 % under one sky and was 6 % off under another)."""
+    half = linear_rgb(bayer, pattern)
+    h, w = half.shape[:2]
+    mask = circle_mask(h, w, 0.48)
+    small = np.asarray(cv2.resize(sdk[: h * 2, : w * 2], (w, h), interpolation=cv2.INTER_AREA))
+    cells: list[tuple[float, float]] = []
+    for y in range(0, h - 47, 48):
+        for x in range(0, w - 47, 48):
+            at = np.s_[y : y + 48, x : x + 48]
+            if mask[at].all():
+                a = [float(small[at][:, :, c].mean()) + 0.5 for c in (0, 2)]
+                b = [float(half[at][:, :, c].mean()) + 1.0 for c in (0, 2)]
+                cells.append((a[0] / a[1], b[0] / b[1]))
+    if len(cells) < 3:
+        return 0.0
+    r = float(np.corrcoef(np.array(cells).T)[0, 1])
+    return r if np.isfinite(r) else 0.0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Compare the picture from RAW16 with the SDK's.")
     ap.add_argument("--asi-sdk", type=Path, required=True)
@@ -132,7 +155,7 @@ def main() -> int:
             bayer = cam.capture(short).bayer
             if bayer is None:
                 raise SystemExit("the camera gave no raw frame")
-            red.append(float(linear_rgb(bayer, cam.info.bayer)[:, :, 0].mean()))
+            red.append(float(linear_rgb(bayer, cam.bayer)[:, :, 0].mean()))
         # Which gain does the SDK give a white balance value? Its picture at a few values.
         h, w = shots[0][1].image.shape[:2]
         mask = circle_mask(h, w, 0.48)
@@ -147,7 +170,7 @@ def main() -> int:
             PILImage.fromarray(frame.image).save(args.out / f"sdk-wb{got}.jpg", quality=95)
         if sweep:  # the sky's change over the sweep
             lin_after = raw_means(cam.capture(CaptureRequest(us, args.gain, raw=True)),
-                                  cam.info.bayer)  # fmt: skip
+                                  cam.bayer)  # fmt: skip
     finally:
         for control in (Control.WB_R, Control.WB_B):
             if control in in_force and caps[control].writable:
@@ -161,7 +184,10 @@ def main() -> int:
     own = [sum(m[c] for m in raws) / len(raws) for c in range(3)]
     drift = [(max(m[c] for m in sdks) - min(m[c] for m in sdks)) / max(1e-6, sdk[c]) * 100
              for c in range(3)]  # fmt: skip
-    print(f"{w}x{h}, {args.exposure_s:g} s, gain {args.gain:g}, Bayer pattern {cam.info.bayer}")
+    print(
+        f"{w}x{h}, {args.exposure_s:g} s, gain {args.gain:g}, Bayer pattern {cam.bayer} "
+        f"(the sensor's {cam.info.bayer}, the camera's flip counted in)"
+    )
     print("controls in force (min..max, default):")
     for control, value in in_force.items():
         cap = caps[control]
@@ -174,7 +200,7 @@ def main() -> int:
     print(f"  spread of the SDK frames        {drift[0]:7.2f} {drift[1]:7.2f} {drift[2]:7.2f} %")
     print(f"  ratio agent/SDK                 {own[0] / max(1e-6, sdk[0]):7.3f} "
           f"{own[1] / max(1e-6, sdk[1]):7.3f} {own[2] / max(1e-6, sdk[2]):7.3f}")  # fmt: skip
-    lins = [raw_means(f, cam.info.bayer) for _, f, _ in shots if f.bayer is not None]
+    lins = [raw_means(f, cam.bayer) for _, f, _ in shots if f.bayer is not None]
     lin = [sum(m[c] for m in lins) / len(lins) for c in range(3)]
     print(f"  raw values / 256, no gain       {lin[0]:7.2f} {lin[1]:7.2f} {lin[2]:7.2f}")
     gain = [sdk[c] / max(1e-6, lin[c]) for c in range(3)]
@@ -209,7 +235,7 @@ def main() -> int:
           in_force.get(Control.WB_B, 0) / unity_b or 1.0]  # fmt: skip
     for label, frame, _ in shots:
         if frame.bayer is not None:
-            again = develop(frame.bayer, cam.info.bayer, wb[0], wb[1], edge_aware=True)
+            again = develop(frame.bayer, cam.bayer, wb[0], wb[1], edge_aware=True)
             print(f"  {label:6s} {star_line(again)[1]} (edge-aware demosaic)")
     rel: list[float] = []
     for i in range(1, pairs + 1):
@@ -224,8 +250,15 @@ def main() -> int:
     change = red[1] / max(1e-6, red[0])
     verdict = "the SDK applies it to raw values" if change > 1.2 else "raw values are untouched"
     print(f"raw red with the red white balance x1.4: x{change:.3f} ({verdict})")
-    ok = all(abs(d) <= LIMIT_PCT for d in diff)
-    print("means within 2 %: " + ("yes" if ok else "NO"))
+    agree = [colour_agreement(shots[i - 1][1].image, f.bayer, cam.bayer)
+             for i, (_, f, _) in enumerate(shots) if f.bayer is not None]  # fmt: skip
+    print("red against blue over the sky, SDK and raw: correlation "
+          + ", ".join(f"{r:+.2f}" for r in agree))  # fmt: skip
+    swapped = sum(agree) / len(agree) < -0.5
+    if swapped:
+        print("RED AND BLUE ARE SWAPPED in the raw frames: the Bayer pattern is wrong")
+    ok = all(abs(d) <= LIMIT_PCT for d in diff) and not swapped
+    print("means within 2 %, colours not swapped: " + ("yes" if ok else "NO"))
     return 0 if ok else 1
 
 

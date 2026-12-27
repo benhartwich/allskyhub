@@ -14,6 +14,7 @@ from allskyhub_agent.adapters.asi_sdk import (
 )
 from allskyhub_agent.adapters.camera import CameraError, CaptureRequest
 from allskyhub_agent.adapters.zwo import ZwoCamera, ZwoSettings
+from allskyhub_agent.process.raw import linear_rgb
 
 
 class FakeAsi:
@@ -246,3 +247,38 @@ def test_zwo_develops_with_the_values_written_at_open() -> None:
     cam, _ = make(api, ZwoSettings(wb_unity_r=50, wb_unity_b=50))
     cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
     assert api.values[Control.WB_R] == 0  # the fake's default, as `_wb_gain` assumes
+
+
+@pytest.mark.parametrize("flip", [0, 1, 2, 3])
+def test_zwo_reads_a_raw_frame_in_the_pattern_the_flip_leaves(flip: int) -> None:
+    """SPEC §4.15: the camera keeps FLIP from another program and hands the mosaic over
+    mirrored; red stays red (2026-12-27: flip 3, red and blue were swapped)."""
+
+    class FlippedAsi(RawAsi):
+        def controls(self, camera_id: int) -> list[ControlCaps]:
+            return [
+                *super().controls(camera_id),
+                ControlCaps(int(Control.FLIP), "Flip", 0, 3, 0, True),
+            ]
+
+        def read_data(self, camera_id: int, size: int) -> bytes:
+            data = super().read_data(camera_id, size)
+            if self.roi[3] != ImageType.RAW16:
+                return data
+            raw = np.ndarray((self.roi[1], self.roi[0]), dtype=np.dtype("<u2"), buffer=data)
+            if flip & 1:
+                raw = raw[:, ::-1]
+            if flip & 2:
+                raw = raw[::-1]
+            return raw.tobytes()
+
+    api = FlippedAsi()
+    api.values[Control.FLIP] = flip
+    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50, wb_unity_r=50, wb_unity_b=50))
+    frame = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
+    assert frame.image[10, 10].tolist() == [200, 100, 10]
+    assert frame.bayer is not None
+    assert (linear_rgb(frame.bayer, frame.bayer_pattern)[5, 5] >> 8).tolist() == [200, 100, 10]
+    assert cam.bayer == frame.bayer_pattern == [0, 2, 3, 1][flip]
+    # Read, never written: the owner's picture must not turn.
+    assert not [c for c in api.calls if c[0] == "set" and c[1][0] == Control.FLIP]

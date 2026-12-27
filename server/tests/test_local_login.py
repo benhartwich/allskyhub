@@ -146,6 +146,18 @@ async def test_single_sign_on(
     assert other.status_code == 404
 
 
+async def test_camera_page_names_the_home_network_address(client: httpx.AsyncClient) -> None:
+    """SPEC §7.2: the mDNS name, allskyhub- and the id's first four characters, lower case."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    address = f"http://allskyhub-{dev.device_id[:4].lower()}.local:8080"
+    page = (await client.get(f"/cameras/{dev.device_id}")).text
+    assert f'href="{address}"' in page
+    assert "Adresse im Heimnetz" in page
+    english = (await client.get(f"/cameras/{dev.device_id}?lang=en")).text
+    assert "Address on your home network" in english
+
+
 async def test_offline_code_reaches_the_camera(
     app: FastAPI, client: httpx.AsyncClient, live_app: str
 ) -> None:

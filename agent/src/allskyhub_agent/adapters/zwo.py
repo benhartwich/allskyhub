@@ -27,6 +27,7 @@ from allskyhub_agent.adapters.camera import (
     CameraError,
     CaptureRequest,
     Frame,
+    FrameDiscardedError,
     Image,
     RawImage,
 )
@@ -49,8 +50,9 @@ log = logging.getLogger(__name__)
 GAMMA_LINEAR = 50
 # SPEC §4.15: after a raw frame that did not show its pattern, colour frames for this long.
 PATTERN_RETRY_S = 1800.0
-# How far the colour frame before may be from the raw one it is compared with.
-REFERENCE_MAX_WAIT_S = 120.0
+# How far the colour frame before may be from the raw one it is compared with. In twilight
+# a few minutes cost a third of the correlation (measured 2026-12-27).
+REFERENCE_MAX_WAIT_S = 60.0
 REFERENCE_MAX_GAIN_STEP = 60.0  # 6 dB
 
 
@@ -209,13 +211,12 @@ class ZwoCamera:
         )  # fmt: skip
         if found is None:
             self._retry_at = self._monotonic() + PATTERN_RETRY_S
-            return self._take(req, ImageType.RGB24)
+            raise FrameDiscardedError("raw pattern undecided")
         self._pattern = int(found)
         return self._raw_frame(req, self._mosaic(bayer), self._pattern)
 
     def _stale(self, ref: _Reference) -> bool:
-        wait = REFERENCE_MAX_WAIT_S + ref.exposure_us / 1e6
-        return self._monotonic() - ref.at > wait
+        return self._monotonic() - ref.at > REFERENCE_MAX_WAIT_S
 
     def _comparable(self, ref: _Reference, req: CaptureRequest) -> bool:
         return (

@@ -12,7 +12,7 @@ from allskyhub_agent.adapters.asi_sdk import (
     ExposureStatus,
     ImageType,
 )
-from allskyhub_agent.adapters.camera import CameraError, CaptureRequest
+from allskyhub_agent.adapters.camera import CameraError, CaptureRequest, FrameDiscardedError
 from allskyhub_agent.adapters.zwo import PATTERN_RETRY_S, ZwoCamera, ZwoSettings
 from allskyhub_agent.process.bayer import colour_reference, decide, pattern_scores
 from allskyhub_agent.process.raw import CELL, Bayer
@@ -305,9 +305,12 @@ def test_zwo_stays_with_colour_frames_while_the_pattern_is_undecided() -> None:
     """SPEC §4.15: nothing raw leaves the adapter, and it tries again after 30 min."""
     api = SkyAsi(Bayer.BG, colourful=False)
     cam, ft = make(api)
-    frames = [cam.capture(_raw()) for _ in range(4)]
+    frames = [cam.capture(_raw())]
+    with pytest.raises(FrameDiscardedError):
+        cam.capture(_raw())
+    frames += [cam.capture(_raw()) for _ in range(3)]
     assert all(f.bayer is None and f.wb is None for f in frames)
-    # The raw frame that showed nothing was thrown away and taken again in colour.
+    # The raw frame that showed nothing was thrown away; colour frames follow.
     assert api.taken == [ImageType.RGB24, ImageType.RAW16, *[ImageType.RGB24] * 3]
     ft.t += PATTERN_RETRY_S
     api.colourful = True
@@ -321,7 +324,7 @@ def test_zwo_compares_only_frames_that_belong_together() -> None:
     api = SkyAsi(Bayer.BG)
     cam, ft = make(api)
     cam.capture(_raw())
-    ft.t += 151  # 120 s and the exposure of 30 s
+    ft.t += 61
     assert cam.capture(_raw()).bayer is None
     cam.capture(CaptureRequest(30_000_000, 100.0))  # a day frame between
     assert cam.capture(_raw()).bayer is None

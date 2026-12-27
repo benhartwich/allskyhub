@@ -22,6 +22,7 @@ written but the pictures in `--out`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 import sys
 from datetime import UTC, datetime
@@ -34,7 +35,7 @@ import numpy.typing as npt
 from PIL import Image as PILImage
 
 from allskyhub_agent.adapters.asi_sdk import AsiSdk, Control
-from allskyhub_agent.adapters.camera import CaptureRequest, Frame
+from allskyhub_agent.adapters.camera import CaptureRequest, Frame, FrameDiscardedError
 from allskyhub_agent.adapters.zwo import ZwoCamera, ZwoSettings
 from allskyhub_agent.core.metering import circle_mask
 from allskyhub_agent.detect.hfr import HfrConfig, star_hfr
@@ -116,8 +117,9 @@ def main() -> int:
     try:
         us = round(args.exposure_s * 1e6)
         # SPEC §4.15: the camera measures the raw pattern first (a colour frame, a raw one).
-        for _ in range(2):
-            cam.capture(CaptureRequest(us, args.gain, raw=True))
+        with contextlib.suppress(FrameDiscardedError):
+            for _ in range(2):
+                cam.capture(CaptureRequest(us, args.gain, raw=True))
         pattern = cam.bayer
         if pattern is None:
             raise SystemExit("the raw pattern could not be measured (see the log); no comparison")

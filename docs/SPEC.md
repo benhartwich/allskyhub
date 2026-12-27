@@ -372,8 +372,8 @@ faint Milky Way inside the rounding, and no development brings back what is not 
 sensor's own values next to the stored frame.
 
 **When.** A camera whose profile (§3) names a raw mode, at first `zwo-asi678mc` (RAW16),
-takes every night frame raw (once its Bayer pattern is known, below); every other camera keeps the deep stack from its JPEGs. The
-image type changes only with the mode (§4.2), not within a night (but for measuring the
+takes every night frame raw (once its Bayer pattern is known, below); every other camera
+keeps the deep stack from its JPEGs. The image type changes only with the mode (§4.2), not within a night (but for measuring the
 Bayer pattern, below): a change resets the
 camera's region and start position, which are set again, and the first frame after it
 may be unusable on some models, so it is checked like any frame (§4.9). A *linear frame*
@@ -390,11 +390,12 @@ other, and the next one raw and compared with it: over cells of 48 px of the hal
 frame, wholly inside the image circle (at least 12), the correlation of red over blue
 between the two frames, for each of the four patterns. The best pattern is taken when its
 correlation is at least 0.5 and at least 0.3 above the second best; it holds until the
-camera is closed. Otherwise that raw frame is thrown away, a colour frame is taken in its
-place, the night goes on in colour frames (without linear frames), and the comparison is
+camera is closed. Otherwise that raw frame is thrown away, a colour frame follows at once
+as an exposure of its own (`captured_at` is its own start, §4.4), the night goes on in
+colour frames (without linear frames), and the comparison is
 tried again after 30 min. The two frames must be comparable: exposures within a factor of
-2, gains within 6 dB, the colour frame read out at most 120 s plus its exposure time
-before; else a new colour frame is taken. Until the pattern is decided nothing raw is
+2, gains within 6 dB, the colour frame read out at most 60 s before; else a new colour
+frame is taken (so a camera with a longer pause between night frames stays with them). Until the pattern is decided nothing raw is
 developed, stored or uploaded. Each comparison logs one line: the four correlations, the
 pattern taken, and what the SDK reports (pattern and flip).
 

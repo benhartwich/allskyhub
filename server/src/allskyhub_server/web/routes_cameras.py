@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from allskyhub_protocol import CloseCode, FrameVariant
+from allskyhub_protocol import CloseCode, FrameVariant, LocalUi
 from allskyhub_server.api import read as read_api
 from allskyhub_server.auth import ratelimit
 from allskyhub_server.auth.sessions import SessionInfo
@@ -232,6 +232,7 @@ async def _camera_context(
         "orientation": orientation_line(device.last_status),
         "update": update_line(device.last_status),
         "settings_reported": bool(current),
+        "local_ui": _local_ui(device) if role == "owner" else None,
         "role": role,
         "observatory": public.observatory(device),
         "charts": await archive.recent_charts(db, device.id, now - dt.timedelta(hours=24)),
@@ -252,6 +253,15 @@ async def _camera_context(
         "read_keys": await _read_keys(db, device) if role == "owner" else [],
         **extra,
     }
+
+
+def _local_ui(device: Device) -> str | None:
+    """SPEC §6.3 `local_ui`: the address of the camera's own page at home, as last sent."""
+    try:
+        at = LocalUi.model_validate((device.last_status or {}).get("local_ui"))
+    except ValidationError:
+        return None
+    return f"{'https' if at.https else 'http'}://{at.address}:{at.port}"
 
 
 async def _youtube_videos(db: DbSession, device: Device) -> list[tuple[str, str, str]]:

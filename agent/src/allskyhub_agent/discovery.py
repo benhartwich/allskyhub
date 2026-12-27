@@ -7,6 +7,8 @@ import socket
 import ifaddr
 from zeroconf import IPVersion, ServiceInfo, Zeroconf
 
+from allskyhub_protocol import is_home_address
+
 SERVICE_TYPE = "_allskyhub._tcp.local."
 
 
@@ -18,6 +20,18 @@ def local_ipv4() -> list[str]:
             if isinstance(ip.ip, str) and not ip.ip.startswith("127."):
                 out.append(ip.ip)
     return sorted(set(out))
+
+
+def home_address() -> str | None:
+    """SPEC §6.3 `local_ui`: the address the camera uses toward its router, if that is one
+    of a home network. Connecting a UDP socket only picks the route; nothing is sent."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            address = str(s.getsockname()[0])
+    except OSError:
+        return None
+    return address if is_home_address(address) else None
 
 
 def host_name(device_id: str) -> str:

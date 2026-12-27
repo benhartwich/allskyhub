@@ -684,3 +684,24 @@ def test_night_estimate() -> None:
     for method in ("", "Stars 1", "x" * 33):
         with pytest.raises(ValidationError):
             NightEstimate(night_id="20260301", clear_hours=1.0, method=method)
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        {"address": "203.0.113.9", "port": 8080},
+        {"address": "javascript:x", "port": 8080},
+        {"address": "192.168.1.20", "port": 0},
+        "192.168.1.20",
+    ],
+)
+def test_an_odd_local_ui_is_dropped_not_refused(odd: object) -> None:
+    """SPEC §6.3 local_ui: the status stays good, deployed cameras keep working."""
+    base = {"mode": "day", "exposure_us": 1, "gain": 0, "mean": 0, "uptime_s": 1,
+            "time_trusted": True}  # fmt: skip
+    assert Status.model_validate(base).local_ui is None
+    assert Status.model_validate({**base, "local_ui": odd}).local_ui is None
+    good = Status.model_validate({**base, "local_ui": {"address": "192.168.1.20", "port": 8443,
+                                                       "https": True}})  # fmt: skip
+    assert good.local_ui is not None
+    assert good.local_ui.port == 8443

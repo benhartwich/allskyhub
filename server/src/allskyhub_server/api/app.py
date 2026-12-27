@@ -287,7 +287,7 @@ def _camera(
         paired_at=device.paired_at,
         last_seen_at=device.last_seen_at,
         latest_image_at=device.latest_image_at,
-        status=_app_status(device.last_status),
+        status=_app_status(device.last_status, role),
         frame=device.last_frame,
         public_url=(
             f"{base_url.rstrip('/')}/sky/{device.public_slug}" if device.public_slug else None
@@ -297,10 +297,13 @@ def _camera(
     )
 
 
-def _app_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
+def _app_status(status: dict[str, Any] | None, role: Role = "owner") -> dict[str, Any] | None:
     """The camera's status as the app reads it: the star size only where the page shows
     one too (devices/star_size.clear: not under clouds, nor without a cloud cover), so App
-    1.5.0 shows no misleadingly sharp value."""
+    1.5.0 shows no misleadingly sharp value. The address at home is the owner's only
+    (SPEC §6.3 `local_ui`)."""
+    if status is not None and role != "owner":
+        status = {k: v for k, v in status.items() if k != "local_ui"}
     sky = (status or {}).get("sky")
     if status is None or not isinstance(sky, dict) or "hfr" not in sky:
         return status

@@ -194,8 +194,12 @@
   <p class="muted">{{ t('Im Heimnetz hat die Kamera eine eigene Seite. Dort meldest du dich mit „Mit allskyhub anmelden“ an. Für Zeiten ohne Internet gibt es einen Offline-Code.', 'On your home network the camera has a page of its own. Sign in there with “Sign in with allskyhub”. For times without internet there is an offline code.') }}</p>
   {# SPEC §7.2: the name the camera announces by mDNS, from its id; 8080 is the image's port. #}
   {% set local_url = 'http://allskyhub-' ~ device.id[:4] | lower ~ '.local:8080' %}
-  <p>{{ t('Adresse im Heimnetz:', 'Address on your home network:') }} <a href="{{ local_url }}" rel="noopener" target="_blank">{{ local_url }}</a></p>
+  <p>{{ t('Adresse im Heimnetz:', 'Address on your home network:') }} {% if local_ui %}<a href="{{ local_ui }}" rel="noopener" target="_blank">{{ local_ui }}</a>{% else %}<a href="{{ local_url }}" rel="noopener" target="_blank">{{ local_url }}</a>{% endif %}</p>
+  {% if local_ui %}
+  <p class="muted">{{ t('Der Link geht nur im selben Netz wie die Kamera. Zuletzt von der Kamera gemeldet; nur du siehst die Adresse.', 'The link only works on the same network as the camera. As last reported by the camera; only you see the address.') }}</p>
+  {% else %}
   <p class="muted">{{ t('Der Link geht nur im selben Netz wie die Kamera. Findet dein Gerät die Adresse nicht, schau im Router nach der IP-Adresse der Kamera und öffne sie mit :8080 dahinter.', 'The link only works on the same network as the camera. If your device cannot find the address, look up the camera’s IP address in your router and open it with :8080 at the end.') }}</p>
+  {% endif %}
   {% if device.local_access_set_at %}
   <p>{{ t('Offline-Code angelegt am', 'Offline code created on') }} {{ device.local_access_set_at | localtime }}{% if device.local_access_pending %} · <span class="warn">{{ t('noch nicht bei der Kamera', 'not on the camera yet') }}</span>{% else %} · {{ t('bei der Kamera', 'on the camera') }}{% endif %}</p>
   {% endif %}

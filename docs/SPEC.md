@@ -813,6 +813,15 @@ base64url-encoded without padding.
   lagert Speicher aus – das bremst Aufnahme und Speichern." / "The camera is swapping
   memory, which slows down capture and saving." while more than 100 MB are swapped out
   and less than 15 % of the memory is available.
+  `local_ui` (optional, null or missing for old agents; Benjamin, 2026-12-27):
+  `{address, port, https}`, where the camera's local UI (§7) answers on the home network,
+  so its owner finds the page: `address` the IPv4 address the camera uses toward its
+  router, only when it lies in 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 (else
+  `local_ui` is null: no public address is sent), `port` the UI's port (the HTTPS one while
+  §7.6 is on, `https` then true). Null while the UI does not listen on the network. The hub
+  keeps only the last value (in the last status), shows it to the camera's owner alone,
+  never to accounts the camera is shared with, on public pages or in the read API, and
+  drops a value that breaks these rules. Without it the hub shows the mDNS name (§7.2).
   `waiting` (optional, null or missing while the camera captures): why it takes no frames
   yet, `{reason, since, message}`: `reason` `location` (setup has not given its place and
   time zone yet, §4.2) or `camera` (the camera failed to open or to capture 3 times in a

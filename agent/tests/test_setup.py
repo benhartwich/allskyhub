@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from allskyhub_agent.adapters.network import JoinError, SimNetwork, WifiNetwork, parse_scan
-from allskyhub_agent.discovery import SERVICE_TYPE, host_name, service_info
+from allskyhub_agent.discovery import SERVICE_TYPE, home_address, host_name, service_info
 from allskyhub_agent.hub.pairing import PairingState
 from allskyhub_agent.live import LiveState
 from allskyhub_agent.settings import DEFAULT_HUB, AgentSettings
@@ -178,6 +178,30 @@ def test_discovery_record() -> None:
     assert host_name(DEVICE) == "allskyhub-abcd"
     assert info.port == 8080
     assert info.properties == {b"id": DEVICE.encode(), b"v": b"1"}
+
+
+@pytest.mark.parametrize(
+    ("address", "sent"),
+    [("192.168.1.20", True), ("10.0.0.4", True), ("172.20.1.1", True),
+     ("100.64.0.7", False), ("169.254.1.1", False), ("203.0.113.9", False)],
+)  # fmt: skip
+def test_only_a_home_networks_address_goes_to_the_hub(
+    monkeypatch: pytest.MonkeyPatch, address: str, sent: bool
+) -> None:
+    """SPEC §6.3 local_ui: never a public address."""
+
+    class FakeSocket:
+        def __init__(self, *_: object) -> None: ...
+        def __enter__(self) -> FakeSocket:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def connect(self, to: tuple[str, int]) -> None: ...
+        def getsockname(self) -> tuple[str, int]:
+            return address, 40000
+
+    monkeypatch.setattr("allskyhub_agent.discovery.socket.socket", FakeSocket)
+    assert home_address() == (address if sent else None)
 
 
 def _call(url: str, body: bytes | None = None) -> tuple[int, dict[str, object] | list[object]]:

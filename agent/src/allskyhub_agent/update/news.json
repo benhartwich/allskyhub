@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.19",
+    "de": [
+      "Import: Die Aufbewahrungszeit wird nur noch verlängert, wenn der Import wirklich Einzelbilder übernommen hat.",
+      "Farben: Nach einem Neustart stellt der Agent an ZWO-Kameras zuerst den normalen Weißabgleich ein, statt den letzten Wert aus der Kamera zu übernehmen."
+    ],
+    "en": [
+      "Import: the storage time is only extended when the import has really taken over single frames.",
+      "Colours: after a restart the agent first sets the normal white balance on ZWO cameras instead of keeping the last value left in the camera."
+    ]
+  },
+  {
     "version": "0.1.18",
     "de": [
       "Import sicherer: Das tägliche Aufräumen löscht keine Nächte mehr, die ein Import gerade übernommen hat, auch ohne Neustart."

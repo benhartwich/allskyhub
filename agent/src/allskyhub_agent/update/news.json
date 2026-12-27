@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.21",
+    "de": [
+      "Milchstraße aus Rohdaten: Die ZWO ASI678MC nimmt Nachtbilder jetzt roh auf. In dunklen Stunden ohne Mond entsteht das gestapelte Bild der Nacht aus den vollen Sensordaten statt aus JPEGs.",
+      "Die normalen Nachtbilder bleiben dabei wie gewohnt. Die Rohbilder brauchen viel Platz: Sie werden nach dem Stapeln gelöscht, spätestens zwei Tage nach der Nacht, und erst geschrieben, wenn mindestens 15 % der Karte frei sind.",
+      "Wer das nicht möchte, schaltet „Milchstraße (Tiefenstapel)“ unter Einstellungen → Produkte aus."
+    ],
+    "en": [
+      "Milky Way from raw data: the ZWO ASI678MC now takes its night frames raw. In dark hours without the moon the night's stacked picture is made from the full sensor data instead of JPEGs.",
+      "The normal night frames stay as they were. Raw frames need a lot of space: they are deleted after stacking, at the latest two days after the night, and only written while at least 15 % of the card is free.",
+      "If you do not want this, switch off “Milky Way (deep stack)” under Settings → Products."
+    ]
+  },
+  {
     "version": "0.1.20",
     "de": [
       "Update auf Knopfdruck: Auf der Seite deiner Kamera bei allskyhub.org kannst du ein neues Update sofort installieren, auch nachts.",

@@ -6,6 +6,7 @@ body model; `Envelope.wrap()` builds one from a body, `parse_envelope()` reads o
 
 from __future__ import annotations
 
+import ipaddress
 import math
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -493,6 +494,37 @@ class MemoryInfo(BaseModel):
     swap_used: int = Field(default=0, ge=0)
 
 
+# The home networks of RFC 1918: no other address of a camera goes to the hub.
+_HOME_NETWORKS = tuple(
+    ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+def is_home_address(value: str) -> bool:
+    """Whether this is an IPv4 address of a home network (SPEC §6.3 `local_ui`)."""
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ValueError:
+        return False
+    return any(address in n for n in _HOME_NETWORKS)
+
+
+class LocalUi(BaseModel):
+    """Where the camera's local UI answers on the home network (SPEC §6.3 `local_ui`)."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+    address: str = Field(max_length=15)
+    port: int = Field(ge=1, le=65535)
+    https: bool = False
+
+    @field_validator("address")
+    @classmethod
+    def _home(cls, value: str) -> str:
+        if not is_home_address(value):
+            raise ValueError("not an address of a home network")
+        return value
+
+
 class Status(_Body):
     """Periodic device status (SPEC §6.3)."""
 
@@ -545,6 +577,17 @@ class Status(_Body):
     def _memory(cls, value: Any) -> Any:
         try:
             return MemoryInfo.model_validate(value) if value is not None else None
+        except ValidationError:
+            return None
+
+    # SPEC §6.3: for the camera's owner only; null on older agents. An odd value is dropped.
+    local_ui: LocalUi | None = None
+
+    @field_validator("local_ui", mode="before")
+    @classmethod
+    def _local_ui(cls, value: Any) -> Any:
+        try:
+            return LocalUi.model_validate(value) if value is not None else None
         except ValidationError:
             return None
 

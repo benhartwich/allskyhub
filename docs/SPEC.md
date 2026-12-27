@@ -813,6 +813,15 @@ base64url-encoded without padding.
   lagert Speicher aus – das bremst Aufnahme und Speichern." / "The camera is swapping
   memory, which slows down capture and saving." while more than 100 MB are swapped out
   and less than 15 % of the memory is available.
+  `local_ui` (optional, null or missing for old agents; Benjamin, 2026-12-27):
+  `{address, port, https}`, where the camera's local UI (§7) answers on the home network,
+  so its owner finds the page: `address` the IPv4 address the camera uses toward its
+  router, only when it lies in 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 (else
+  `local_ui` is null: no public address is sent), `port` the UI's port (the HTTPS one while
+  §7.6 is on, `https` then true). Null while the UI does not listen on the network. The hub
+  keeps only the last value (in the last status), shows it to the camera's owner alone,
+  never to accounts the camera is shared with, on public pages or in the read API, and
+  drops a value that breaks these rules. Without it the hub shows the mDNS name (§7.2).
   `waiting` (optional, null or missing while the camera captures): why it takes no frames
   yet, `{reason, since, message}`: `reason` `location` (setup has not given its place and
   time zone yet, §4.2) or `camera` (the camera failed to open or to capture 3 times in a
@@ -1132,6 +1141,13 @@ stores the code itself, only the verifier until it is delivered.
 stores the label unless it has a newer one for that event and answers `ack`, or `error`
 `not_found` if it does not know the event. An older device answers `unsupported`; the
 hub keeps the label for itself.
+
+**`update`** (no arguments; Benjamin, 2026-12-27): the owner asks for a newer version now.
+The device leaves the request `now` for its updater (§8), the same as the button in the
+local UI, and answers `ack` at once; `not_found` if it has no updater, and an older device
+answers `unsupported`. The hub names no version and no address: the updater still takes
+only a newer version, correctly signed, from the release channel. How it went is in
+`status.update` (§6.3). The hub sends it only for the camera's owner, never by itself.
 
 ### 6.6 Device HTTP endpoints
 
@@ -1925,7 +1941,8 @@ report healthy within a timeout.
   Then the running agent is left alone, the state is `failed` with the code
   `incompatible`, and that version is skipped like one rolled back. The files of a
   release that was rolled back or did not start are removed.
-- **Asked for in the local UI** (roadmap L14): the agent writes `now` or `rollback` into
+- **Asked for in the local UI** (roadmap L14) or, for `now`, by the hub's `update` command
+  (§6.5): the agent writes `now` or `rollback` into
   `/var/lib/allskyhub-agent/update-request`; `allskyhub-updater.path` starts the updater,
   which reads and deletes it. `now` checks at once and installs also at night;
   `rollback` switches to the previous installed release with the same health check and

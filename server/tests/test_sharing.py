@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_server.devices import sharing
-from allskyhub_server.models import CameraMember, User
+from allskyhub_server.models import CameraMember, Device, User
 from tests.fake_device import FakeDevice
 from tests.helpers import PASSWORD, home_csrf, make_account
 from tests.ws_helpers import paired_token
@@ -119,3 +119,46 @@ async def test_sharing_does_not_answer_for_whole_lists(
     with pytest.raises(sharing.SharingError):
         await sharing.limit(engine, me)
     await sharing.limit(engine, uuid.uuid4())  # someone else still may
+
+
+async def test_the_address_at_home_is_the_owners_only(
+    app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
+) -> None:
+    """SPEC §6.3 local_ui: on the owner's page and in the owner's app, nowhere else."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    base = f"/cameras/{dev.device_id}"
+    friend = await make_account(new_client)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        device = await db.get(Device, dev.device_id)
+        assert device
+        at = {"address": "192.168.7.20", "port": 8443, "https": True}
+        device.last_status = {"mode": "day", "local_ui": at}
+        await db.commit()
+    page = (await client.get(base)).text
+    assert 'href="https://192.168.7.20:8443"' in page
+    assert ".local:8080" not in page
+    for role in ("viewer", "admin"):
+        data = {"email": friend, "role": role, "csrf_token": await home_csrf(client)}
+        assert (await client.post(f"{base}/members", data=data)).status_code == 303
+        assert "192.168.7.20" not in (await new_client.get(base)).text
+        login = await new_client.post(
+            "/api/v1/auth/login", json={"email": friend, "password": PASSWORD}
+        )
+        auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        for path in ("/api/v1/cameras", f"/api/v1{base}"):
+            r = await new_client.get(path, headers=auth)
+            assert r.status_code == 200
+            assert "mode" in r.text
+            assert "192.168.7.20" not in r.text
+
+    # Whatever a camera sends that is no such address never becomes a link.
+    async with maker() as db:
+        device = await db.get(Device, dev.device_id)
+        assert device
+        device.last_status = {"mode": "day", "local_ui": {"address": "203.0.113.9", "port": 80}}
+        await db.commit()
+    page = (await client.get(base)).text
+    assert "203.0.113.9" not in page
+    assert ".local:8080" in page

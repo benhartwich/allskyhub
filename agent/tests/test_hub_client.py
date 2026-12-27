@@ -1155,3 +1155,30 @@ def test_linear_frame_is_uploaded_and_deleted(tmp_path: Path) -> None:
     # The hub fetches now: the next frame waits in memory, not on the card.
     assert linear.save(night, "next.jpg", rgb)
     assert linear.path_for(night, "next.jpg") is None
+
+
+@pytest.mark.parametrize(("updater", "code"), [(True, None), (False, "not_found")])
+def test_update_command_asks_the_updater(tmp_path: Path, updater: bool, code: str | None) -> None:
+    """SPEC §6.5 update: ack once the request is left, not_found without an updater."""
+    store, _, _ = _store_with_frame(tmp_path)
+    asked: list[bool] = []
+
+    def on_update() -> bool:
+        asked.append(True)
+        return updater
+
+    async def scenario() -> Ack | ErrorReply:
+        identity = DeviceIdentity.load_or_create(tmp_path / "device.key")
+        cfg = HubConfig(hub_url="http://127.0.0.1:1")
+        pairing = PairingState(identity.device_id, cfg.hub_url, "sim", "0.1.0")
+        async with httpx.AsyncClient() as http:
+            session = HubSession(
+                cfg, identity, pairing, store, LiveState(), "sim", "0.1.0", lambda: None, http,
+                on_update=on_update,
+            )  # fmt: skip
+            cmd = Command(name=CommandName.UPDATE)
+            return await session._command("cmd-1", cmd, "token")  # pyright: ignore[reportPrivateUsage]
+
+    reply = asyncio.run(scenario())
+    assert asked == [True]
+    assert getattr(reply, "code", None) == code

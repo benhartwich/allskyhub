@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from allskyhub_protocol import CloseCode, FrameVariant
+from allskyhub_protocol import CloseCode, FrameVariant, LocalUi
 from allskyhub_server.api import read as read_api
 from allskyhub_server.auth import ratelimit
 from allskyhub_server.auth.sessions import SessionInfo
@@ -45,6 +45,7 @@ from allskyhub_server.devices import (
     youtube,
 )
 from allskyhub_server.devices import settings as camera_settings
+from allskyhub_server.devices import update as update_command
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.event_text import event_titles, orientation_line, update_line
 from allskyhub_server.devices.images import ImageStore
@@ -174,8 +175,23 @@ async def camera(
     device, role = await _visible(db, session, device_id)
     status, kept = flash.take(request, session)
     new_key = kept.get("read_key") if role == "owner" else None
-    context = await _camera_context(request, db, device, role=role, read_key_new=new_key)
+    context = await _camera_context(
+        request, db, device, role=role, read_key_new=new_key, update_asked=kept.get("update_asked")
+    )
     return render(request, "camera.html", context, session=session, status_code=status)
+
+
+@router.post("/cameras/{device_id}/update")
+async def update_now(
+    request: Request, db: DbSession, session: CurrentSession, device_id: str
+) -> Response:
+    """SPEC §6.5 `update`: the owner asks the camera to install a newer version now."""
+    device, _ = await _visible(db, session, device_id, "owner")
+    outcome = await update_command.ask(_registry(request), device.id)
+    shown = {"ok": outcome.ok, "text": outcome.message}
+    return flash.redirect(
+        request, session, f"/cameras/{device.id}", outcome.status, {"update_asked": shown}
+    )
 
 
 async def _trial_free(db: DbSession, device: Device) -> bool:
@@ -232,6 +248,7 @@ async def _camera_context(
         "orientation": orientation_line(device.last_status),
         "update": update_line(device.last_status),
         "settings_reported": bool(current),
+        "local_ui": _local_ui(device) if role == "owner" else None,
         "role": role,
         "observatory": public.observatory(device),
         "charts": await archive.recent_charts(db, device.id, now - dt.timedelta(hours=24)),
@@ -252,6 +269,15 @@ async def _camera_context(
         "read_keys": await _read_keys(db, device) if role == "owner" else [],
         **extra,
     }
+
+
+def _local_ui(device: Device) -> str | None:
+    """SPEC §6.3 `local_ui`: the address of the camera's own page at home, as last sent."""
+    try:
+        at = LocalUi.model_validate((device.last_status or {}).get("local_ui"))
+    except ValidationError:
+        return None
+    return f"{'https' if at.https else 'http'}://{at.address}:{at.port}"
 
 
 async def _youtube_videos(db: DbSession, device: Device) -> list[tuple[str, str, str]]:

@@ -58,7 +58,7 @@ from allskyhub_agent.detect.trail import label_for as trail_label
 from allskyhub_agent.detect.transient import MAX_SUN_DEG as TRANSIENT_MAX_SUN
 from allskyhub_agent.detect.transient import TransientDetector
 from allskyhub_agent.detect.transparency import Photometry
-from allskyhub_agent.discovery import Announcer, host_name, local_ipv4
+from allskyhub_agent.discovery import Announcer, home_address, host_name, local_ipv4
 from allskyhub_agent.hub.identity import DEFAULT_KEY_PATH, DeviceIdentity
 from allskyhub_agent.hub.pairing import PairingState
 from allskyhub_agent.hub.public import PublicPage
@@ -147,6 +147,7 @@ from allskyhub_protocol import (
     EventLabel,
     Flat,
     FrameInfo,
+    LocalUi,
     MemoryInfo,
     Mode,
     Observatory,
@@ -487,7 +488,7 @@ def request_update(word: str, path_unit: Path = UPDATER_PATH_UNIT) -> bool:
     except OSError:
         log.exception("cannot leave the update request")
         return False
-    log.info("update %s requested in the local UI", word)
+    log.info("update %s requested by the owner", word)
     return True
 
 
@@ -772,6 +773,8 @@ def main(argv: list[str] | None = None) -> int:
     flat_box: list[FlatField | None] = [None]  # SPEC §4.10, once the camera is known
     adsb_status: list[Callable[[], AdsbStatus | None]] = [lambda: None]  # receiver, §7.8
     weather_box: list[WeatherStation | None] = [None]  # sensor and heater, §7.11
+    # SPEC §6.3 local_ui: port and HTTPS of the local UI once it runs for the network.
+    web_box: list[tuple[int, bool] | None] = [None]
     lightning_box: list[LightningSensor | None] = [None]  # AS3935, §7.12
     rain_box: list[RainSensor | None] = [None]  # rain board, §7.13
     check_box: list[CheckFacts | None] = [None]  # camera check, §7; set once all parts exist
@@ -912,7 +915,15 @@ def main(argv: list[str] | None = None) -> int:
                 waiting=waiting,
                 system=SystemInfo.model_validate(status_system.current()),
                 memory=MemoryInfo.model_validate(mem) if (mem := system.memory()) else None,
+                local_ui=local_ui(),
             )
+
+        def local_ui() -> LocalUi | None:
+            """SPEC §6.3: where the owner finds the camera's own page at home."""
+            at, address = web_box[0], home_address()
+            if at is None or address is None:
+                return None
+            return LocalUi(address=address, port=at[0], https=at[1])
 
         def status_checks() -> list[CheckItem] | None:
             """SPEC §6.3: the camera check for the hub's setup card, without the hub's
@@ -958,6 +969,7 @@ def main(argv: list[str] | None = None) -> int:
             on_label=label_from_hub,
             linear=linear_store,
             synced=synced,
+            on_update=lambda: request_update("now"),
         )
         hub.start(hub_url)
         print(f"device {identity.device_id}, hub {hub_url}")
@@ -1162,6 +1174,8 @@ def main(argv: list[str] | None = None) -> int:
             check=check_facts,
         )
         web.start()
+        if host not in ("127.0.0.1", "localhost"):
+            web_box[0] = (web.tls_port or web.port, web.tls_port is not None)
         if web.tls_port is not None:
             print(f"web UI on https://{host}:{web.tls_port}/")
         print(f"web UI on http://{host}:{web.port}/")

@@ -61,7 +61,9 @@ class HubManager:
         on_label: Callable[[EventLabel], bool] | None = None,
         synced: SyncMark | None = None,
         linear: LinearStore | None = None,
+        on_update: Callable[[], bool] | None = None,
     ) -> None:
+        self._on_update = on_update
         self._synced = synced
         self._linear = linear
         self._night_events = night_events
@@ -114,6 +116,7 @@ class HubManager:
                 on_label=self._on_label,
                 synced=self._synced,
                 linear=self._linear,
+                on_update=self._on_update,
             )
 
         client = HubClient(make_session, cfg)

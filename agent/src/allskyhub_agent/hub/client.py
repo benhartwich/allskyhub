@@ -84,6 +84,7 @@ CAPABILITIES = [
     "set_settings",
     "local_access",
     "label_event",
+    "update",
 ]
 
 
@@ -233,8 +234,10 @@ class HubSession:
         on_label: Callable[[EventLabel], bool] | None = None,
         synced: SyncMark | None = None,
         linear: LinearStore | None = None,
+        on_update: Callable[[], bool] | None = None,
     ) -> None:
         self._cfg = cfg
+        self._on_update = on_update  # SPEC §6.5 update: False without an updater
         self._linear = linear  # SPEC §4.15: the linear frames the hub may fetch
         # SPEC §6.4 Labels, §7: the owner's labels and deleted nights, sent again after
         # every hello (the hub keeps the newest); `on_label` stores one from the hub and says
@@ -613,6 +616,10 @@ class HubSession:
             # SPEC §6.5: stored unless a newer one is there; unknown events are not_found.
             known = await asyncio.to_thread(self._on_label, label)
             return Ack(ref=ref) if known else ErrorReply(ref=ref, code=ErrorCode.NOT_FOUND)
+        if cmd.name is CommandName.UPDATE and self._on_update is not None:
+            # SPEC §6.5, §8: only a request; the updater decides what is newer and signed.
+            asked = await asyncio.to_thread(self._on_update)
+            return Ack(ref=ref) if asked else ErrorReply(ref=ref, code=ErrorCode.NOT_FOUND)
         if cmd.name is CommandName.FOCUS_MODE:
             on = cmd.args.get("on")
             if not isinstance(on, bool):

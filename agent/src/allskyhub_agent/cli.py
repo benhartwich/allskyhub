@@ -488,7 +488,7 @@ def request_update(word: str, path_unit: Path = UPDATER_PATH_UNIT) -> bool:
     except OSError:
         log.exception("cannot leave the update request")
         return False
-    log.info("update %s requested in the local UI", word)
+    log.info("update %s requested by the owner", word)
     return True
 
 
@@ -969,6 +969,7 @@ def main(argv: list[str] | None = None) -> int:
             on_label=label_from_hub,
             linear=linear_store,
             synced=synced,
+            on_update=lambda: request_update("now"),
         )
         hub.start(hub_url)
         print(f"device {identity.device_id}, hub {hub_url}")

@@ -15,6 +15,7 @@
   <h1>{{ device.name }}</h1>
   <span class="actions"><a class="button small secondary" href="/cameras/{{ device.id }}/charts">{{ t('Messdaten', 'Readings') }}</a>{% set ry = review_year() %}{% if ry %}<a class="button small" href="/cameras/{{ device.id }}/jahr/{{ ry }}">{{ t('Mein Jahr', 'My year') }} {{ ry }}</a>{% endif %}<a class="button small secondary" href="/cameras/{{ device.id }}/stats">{{ t('Statistik', 'Statistics') }}</a><a class="button small secondary" href="/cameras/{{ device.id }}/ziel">{{ t('Ziel frei?', 'Target clear?') }}</a><a class="button small secondary" href="/cameras/{{ device.id }}/himmel">{{ t('Himmel', 'Sky') }}</a><a class="button small secondary" href="/cameras/{{ device.id }}/ueberfluege">{{ t('Überflüge', 'Passes') }}</a><a class="button small secondary" href="/cameras/{{ device.id }}/flugzeuge">{{ t('Flugzeuge', 'Aircraft') }}</a><a class="button small" href="/cameras/{{ device.id }}/gallery">{{ t('Galerie', 'Gallery') }}</a></span>
 </div>
+{% if update_asked and role == 'owner' %}<p class="msg {{ 'ok' if update_asked.ok else 'error' }}" role="{{ 'status' if update_asked.ok else 'alert' }}">{{ update_asked.text }}</p>{% endif %}
 <div class="cam-page">
 <div class="cam-left">
 <div class="cam-live" hx-get="/cameras/{{ device.id }}/live" hx-trigger="load, every 5s" hx-swap="innerHTML">
@@ -77,6 +78,13 @@
     <dt>{{ t('Ausrichtung', 'Orientation') }}</dt><dd>{{ orientation or t('noch nicht kalibriert (braucht eine klare Nacht)', 'not calibrated yet (needs a clear night)') }}</dd>
     <dt>{{ t('Geräte-ID', 'Device ID') }}</dt><dd><code>{{ device.id }}</code></dd>
   </dl>
+  {% if role == 'owner' and online %}
+  <p class="muted">{{ t('Updates installiert die Kamera von selbst, aber nur am Tag. Mit dem Knopf sucht sie sofort und installiert auch nachts; die Aufnahme pausiert dabei kurz.', 'The camera installs updates by itself, but only by day. With the button it looks at once and installs at night too; capture pauses briefly.') }}</p>
+  <form method="post" action="/cameras/{{ device.id }}/update">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">{{ t('Update jetzt installieren', 'Install update now') }}</button>
+  </form>
+  {% endif %}
 </details>
 {% if role == 'owner' %}
 <details class="card fold" id="teilen" data-fold="teilen">

@@ -45,6 +45,7 @@ from allskyhub_server.devices import (
     youtube,
 )
 from allskyhub_server.devices import settings as camera_settings
+from allskyhub_server.devices import update as update_command
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.event_text import event_titles, orientation_line, update_line
 from allskyhub_server.devices.images import ImageStore
@@ -174,8 +175,23 @@ async def camera(
     device, role = await _visible(db, session, device_id)
     status, kept = flash.take(request, session)
     new_key = kept.get("read_key") if role == "owner" else None
-    context = await _camera_context(request, db, device, role=role, read_key_new=new_key)
+    context = await _camera_context(
+        request, db, device, role=role, read_key_new=new_key, update_asked=kept.get("update_asked")
+    )
     return render(request, "camera.html", context, session=session, status_code=status)
+
+
+@router.post("/cameras/{device_id}/update")
+async def update_now(
+    request: Request, db: DbSession, session: CurrentSession, device_id: str
+) -> Response:
+    """SPEC §6.5 `update`: the owner asks the camera to install a newer version now."""
+    device, _ = await _visible(db, session, device_id, "owner")
+    outcome = await update_command.ask(_registry(request), device.id)
+    shown = {"ok": outcome.ok, "text": outcome.message}
+    return flash.redirect(
+        request, session, f"/cameras/{device.id}", outcome.status, {"update_asked": shown}
+    )
 
 
 async def _trial_free(db: DbSession, device: Device) -> bool:

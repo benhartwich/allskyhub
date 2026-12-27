@@ -372,14 +372,31 @@ faint Milky Way inside the rounding, and no development brings back what is not 
 sensor's own values next to the stored frame.
 
 **When.** A camera whose profile (§3) names a raw mode, at first `zwo-asi678mc` (RAW16),
-takes every night frame raw; every other camera keeps the deep stack from its JPEGs. The
-image type changes only with the mode (§4.2), never within a night: a change resets the
+takes every night frame raw (once its Bayer pattern is known, below); every other camera keeps the deep stack from its JPEGs. The
+image type changes only with the mode (§4.2), not within a night (but for measuring the
+Bayer pattern, below): a change resets the
 camera's region and start position, which are set again, and the first frame after it
 may be unusable on some models, so it is checked like any frame (§4.9). A *linear frame*
 (below) is written for a raw frame while the sun is at or below −18°, the moon is below
 the horizon, the clock is trusted and `product_deepstack` is on. Clouds do not matter
 here: they are known only after the frame (§6.3 `sky`) and decide later which frames are
 stacked.
+
+**The Bayer pattern is measured** (Benjamin, 2026-12-27). The pattern the camera's SDK
+names is not trusted: on the reference camera it says RGGB, the values arrive as BGGR, and
+nothing the SDK reports shows it. After every open of the camera the pattern counts as
+unknown. The first frame asked for raw is then taken as a colour frame, stored like any
+other, and the next one raw and compared with it: over cells of 48 px of the half-size
+frame, wholly inside the image circle (at least 12), the correlation of red over blue
+between the two frames, for each of the four patterns. The best pattern is taken when its
+correlation is at least 0.5 and at least 0.3 above the second best; it holds until the
+camera is closed. Otherwise that raw frame is thrown away, a colour frame is taken in its
+place, the night goes on in colour frames (without linear frames), and the comparison is
+tried again after 30 min. The two frames must be comparable: exposures within a factor of
+2, gains within 6 dB, the colour frame read out at most 120 s plus its exposure time
+before; else a new colour frame is taken. Until the pattern is decided nothing raw is
+developed, stored or uploaded. Each comparison logs one line: the four correlations, the
+pattern taken, and what the SDK reports (pattern and flip).
 
 **The stored frame stays the same.** From the raw frame the agent itself makes the 8-bit
 RGB frame that the camera's own conversion gave before: demosaiced, with the white balance

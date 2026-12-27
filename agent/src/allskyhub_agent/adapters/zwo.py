@@ -30,7 +30,14 @@ from allskyhub_agent.adapters.camera import (
     Image,
     RawImage,
 )
-from allskyhub_agent.process.raw import Bayer, develop, flipped
+from allskyhub_agent.process.bayer import (
+    Means,
+    colour_reference,
+    decide,
+    describe,
+    pattern_scores,
+)
+from allskyhub_agent.process.raw import Bayer, develop
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +47,21 @@ log = logging.getLogger(__name__)
 # gives red and blue a gain of about value / unity, with a unity of its own for each channel
 # and camera model. The unity values come with the profile (`ZwoSettings.wb_unity_*`).
 GAMMA_LINEAR = 50
+# SPEC §4.15: after a raw frame that did not show its pattern, colour frames for this long.
+PATTERN_RETRY_S = 1800.0
+# How far the colour frame before may be from the raw one it is compared with.
+REFERENCE_MAX_WAIT_S = 120.0
+REFERENCE_MAX_GAIN_STEP = 60.0  # 6 dB
+
+
+@dataclass(frozen=True)
+class _Reference:
+    """A colour frame a raw one is compared with."""
+
+    cells: Means
+    exposure_us: int
+    gain: float
+    at: float  # monotonic, when it was read out
 
 
 @dataclass(frozen=True)
@@ -51,6 +73,8 @@ class ZwoSettings:
     # the profile; the defaults are the ASI678MC's (see `profiles.py`).
     wb_unity_r: float = 86.5
     wb_unity_b: float = 98.4
+    # The Bayer pattern raw frames arrive in, if known; None: measured (SPEC §4.15).
+    bayer: int | None = None
     offset: int | None = None
     bandwidth: int = 40  # USB bandwidth percent; low values are more robust on a Pi
     readout_timeout_s: float = 30.0
@@ -104,15 +128,12 @@ class ZwoCamera:
                 self._wb_now[control] = base
         if self._cfg.offset is not None:
             self._set(Control.OFFSET, self._cfg.offset)
-        # The camera also keeps FLIP from another program, and the SDK then hands the raw
-        # mosaic over mirrored: its first cell is no longer the one `CameraInfo` names. Only
-        # read, never written: writing it would turn the owner's picture under the masks,
-        # the hot pixels and the orientation.
-        flip = api.get_control(self._id, Control.FLIP) if Control.FLIP in caps else 0
-        self._bayer = self._info.bayer
-        if self._info.is_color:
-            self._bayer = int(flipped(self._info.bayer, flip))
-            log.info("ZWO flip %d, raw pattern %s", flip, Bayer(self._bayer).name)
+        # SPEC §4.15: what the SDK names is only logged; the pattern is measured with the
+        # first raw frame after every open (`_capture_raw`).
+        self._pattern: int | None = self._cfg.bayer
+        self._reference: _Reference | None = None
+        self._retry_at = 0.0
+        self._flip = api.get_control(self._id, Control.FLIP) if Control.FLIP in caps else 0
         self._gamma = api.get_control(self._id, Control.GAMMA) if Control.GAMMA in caps else 50
         if self._gamma != GAMMA_LINEAR:
             log.warning("ZWO gamma is %d, not %d: raw frames are developed with a guessed "
@@ -123,9 +144,9 @@ class ZwoCamera:
         return self._info.name
 
     @property
-    def bayer(self) -> int:
-        """The pattern raw frames arrive in, the camera's FLIP counted in (SPEC §4.15)."""
-        return self._bayer
+    def bayer(self) -> int | None:
+        """The pattern raw frames arrive in, None until it is measured (SPEC §4.15)."""
+        return self._pattern
 
     @property
     def info(self) -> CameraInfo:
@@ -153,7 +174,87 @@ class ZwoCamera:
         return value / unity if value and unity > 0 else 1.0
 
     def capture(self, req: CaptureRequest) -> Frame:
-        kind = ImageType.RAW16 if req.raw and self._info.is_color else ImageType.RGB24
+        if not req.raw or not self._info.is_color:
+            self._reference = None  # a colour frame before a raw one is taken for it anew
+            return self._take(req, ImageType.RGB24)
+        if self._pattern is not None:
+            return self._take(req, ImageType.RAW16)
+        return self._capture_raw(req)
+
+    def _capture_raw(self, req: CaptureRequest) -> Frame:
+        """SPEC §4.15: the pattern is not known yet. A colour frame, then a raw one compared
+        with it; nothing raw leaves here before the pattern is decided."""
+        if self._monotonic() < self._retry_at:
+            return self._take(req, ImageType.RGB24)
+        ref = self._reference
+        if ref is None or not self._comparable(ref, req):
+            frame = self._take(req, ImageType.RGB24)
+            # A short exposure of the moon HDR ladder (§4.13) does not replace a long one.
+            if ref is None or req.exposure_us >= ref.exposure_us or self._stale(ref):
+                cells = colour_reference(frame.image)
+                self._reference = (
+                    _Reference(cells, req.exposure_us, req.gain, self._monotonic())
+                    if cells is not None
+                    else None
+                )
+            return frame
+        self._reference = None
+        bayer = self._expose(req, ImageType.RAW16)
+        scores = pattern_scores(ref.cells, self._mosaic(bayer))
+        found = decide(scores)
+        log.info(
+            "raw pattern %s (%s; the SDK says %s, flip %d)",
+            found.name if found is not None else "undecided", describe(scores),
+            Bayer(self._info.bayer).name, self._flip,
+        )  # fmt: skip
+        if found is None:
+            self._retry_at = self._monotonic() + PATTERN_RETRY_S
+            return self._take(req, ImageType.RGB24)
+        self._pattern = int(found)
+        return self._raw_frame(req, self._mosaic(bayer), self._pattern)
+
+    def _stale(self, ref: _Reference) -> bool:
+        wait = REFERENCE_MAX_WAIT_S + ref.exposure_us / 1e6
+        return self._monotonic() - ref.at > wait
+
+    def _comparable(self, ref: _Reference, req: CaptureRequest) -> bool:
+        return (
+            not self._stale(ref)
+            and ref.exposure_us <= 2 * req.exposure_us
+            and req.exposure_us <= 2 * ref.exposure_us
+            and abs(ref.gain - req.gain) <= REFERENCE_MAX_GAIN_STEP
+        )
+
+    def _take(self, req: CaptureRequest, kind: ImageType) -> Frame:
+        data = self._expose(req, kind)
+        if kind is ImageType.RAW16 and self._pattern is not None:
+            return self._raw_frame(req, self._mosaic(data), self._pattern)
+        size = self._w * self._h * 3
+        # ndarray(buffer=...) instead of frombuffer(): numpy 2.5's frombuffer stub is partially
+        # unknown to pyright strict.
+        bgr = np.ndarray((self._h, self._w, 3), dtype=np.uint8, buffer=data[:size])
+        rgb: Image = bgr[:, :, ::-1].copy()  # the SDK delivers BGR
+        return Frame(
+            image=rgb, exposure_us=req.exposure_us, gain=req.gain, sensor_temp_c=self._temp()
+        )
+
+    def _mosaic(self, data: bytes) -> RawImage:
+        out: RawImage = np.ndarray(
+            (self._h, self._w), dtype=np.dtype("<u2"), buffer=data[: self._w * self._h * 2]
+        ).astype(np.uint16)
+        return out
+
+    def _raw_frame(self, req: CaptureRequest, bayer: RawImage, pattern: int) -> Frame:
+        wb = (self._wb_gain(Control.WB_R), self._wb_gain(Control.WB_B))
+        gamma = GAMMA_LINEAR / self._gamma if self._gamma > 0 else 1.0
+        image = develop(bayer, pattern, wb[0], wb[1], gamma)
+        return Frame(image, req.exposure_us, req.gain, self._temp(), bayer, pattern, wb)
+
+    def _temp(self) -> float:
+        return self._api.get_control(self._id, Control.TEMPERATURE) / 10.0
+
+    def _expose(self, req: CaptureRequest, kind: ImageType) -> bytes:
+        """One exposure, as the SDK hands it over."""
         if kind is not self._type:
             # Between exposures only. The region is the whole sensor, which the SDK centres
             # itself, so there is no start position to set again (SPEC §4.15).
@@ -177,29 +278,9 @@ class ZwoCamera:
                 raise CameraError("exposure did not finish in time")
             self._sleep(self._cfg.poll_s)
 
-        temp_of = lambda: self._api.get_control(self._id, Control.TEMPERATURE) / 10.0  # noqa: E731
-        if kind is ImageType.RAW16:
-            size = self._w * self._h * 2
-            data = self._api.read_data(self._id, size)
-            bayer: RawImage = np.ndarray(
-                (self._h, self._w), dtype=np.dtype("<u2"), buffer=data[:size]
-            ).astype(np.uint16)
-            wb = (self._wb_gain(Control.WB_R), self._wb_gain(Control.WB_B))
-            image = develop(
-                bayer,
-                self._bayer,
-                wb[0],
-                wb[1],
-                GAMMA_LINEAR / self._gamma if self._gamma > 0 else 1.0,
-            )
-            return Frame(image, req.exposure_us, req.gain, temp_of(), bayer, self._bayer, wb)
-        size = self._w * self._h * 3
-        data = self._api.read_data(self._id, size)
-        # ndarray(buffer=...) instead of frombuffer(): numpy 2.5's frombuffer stub is partially
-        # unknown to pyright strict.
-        bgr = np.ndarray((self._h, self._w, 3), dtype=np.uint8, buffer=data[:size])
-        rgb: Image = bgr[:, :, ::-1].copy()  # the SDK delivers BGR
-        return Frame(image=rgb, exposure_us=req.exposure_us, gain=req.gain, sensor_temp_c=temp_of())
+        return self._api.read_data(
+            self._id, self._w * self._h * (2 if kind is ImageType.RAW16 else 3)
+        )
 
     def close(self) -> None:
         if self._open:

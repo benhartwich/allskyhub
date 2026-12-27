@@ -42,22 +42,12 @@ _DEMOSAIC_EA = {
     Bayer.GB: cv2.COLOR_BayerGBRG2RGB_EA,
 }
 # (row, column) of red, the two greens and blue in a cell.
-_CELL = {
+CELL = {
     Bayer.RG: ((0, 0), (0, 1), (1, 0), (1, 1)),
     Bayer.BG: ((1, 1), (0, 1), (1, 0), (0, 0)),
     Bayer.GR: ((0, 1), (0, 0), (1, 1), (1, 0)),
     Bayer.GB: ((1, 0), (0, 0), (1, 1), (0, 1)),
 }
-
-
-def flipped(pattern: int, flip: int) -> Bayer:
-    """The pattern of a mosaic the camera hands over mirrored (the ZWO SDK's FLIP control:
-    0 none, 1 horizontal, 2 vertical, 3 both). With an even width and height the first cell
-    is then the mirrored one: RGGB turned by 180 degrees reads BGGR."""
-    cell = _CELL[Bayer(pattern)]
-    dy, dx = (flip >> 1) & 1, flip & 1
-    red, blue = ((y ^ dy, x ^ dx) for y, x in (cell[0], cell[3]))
-    return next(p for p, c in _CELL.items() if (c[0], c[3]) == (red, blue))
 
 
 @lru_cache(maxsize=8)
@@ -94,7 +84,7 @@ def linear_rgb(raw: U16, pattern: int) -> U16:
     """SPEC §4.15: half the width and height, each pixel one Bayer cell (red, the mean of
     the two greens, blue), the values as the sensor gave them."""
     h, w = raw.shape[0] // 2 * 2, raw.shape[1] // 2 * 2
-    (ry, rx), (ay, ax), (by, bx), (ly, lx) = _CELL[Bayer(pattern)]
+    (ry, rx), (ay, ax), (by, bx), (ly, lx) = CELL[Bayer(pattern)]
     out: U16 = np.empty((h // 2, w // 2, 3), dtype=np.uint16)
     out[:, :, 0] = raw[ry:h:2, rx:w:2]
     greens = raw[ay:h:2, ax:w:2].astype(np.uint32) + raw[by:h:2, bx:w:2]

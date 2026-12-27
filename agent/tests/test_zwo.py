@@ -13,8 +13,9 @@ from allskyhub_agent.adapters.asi_sdk import (
     ImageType,
 )
 from allskyhub_agent.adapters.camera import CameraError, CaptureRequest
-from allskyhub_agent.adapters.zwo import ZwoCamera, ZwoSettings
-from allskyhub_agent.process.raw import linear_rgb
+from allskyhub_agent.adapters.zwo import PATTERN_RETRY_S, ZwoCamera, ZwoSettings
+from allskyhub_agent.process.bayer import colour_reference, decide, pattern_scores
+from allskyhub_agent.process.raw import CELL, Bayer
 
 
 class FakeAsi:
@@ -203,7 +204,7 @@ class RawAsi(FakeAsi):
 
 def test_zwo_takes_a_raw_frame_and_makes_the_same_picture() -> None:
     api = RawAsi()
-    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50, wb_unity_r=50, wb_unity_b=50))
+    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=50, wb_b=50, wb_unity_r=50, wb_unity_b=50))
     plain = cam.capture(CaptureRequest(1_000_000, 100.0))
     assert plain.bayer is None
     frame = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
@@ -218,7 +219,7 @@ def test_zwo_takes_a_raw_frame_and_makes_the_same_picture() -> None:
 
 def test_zwo_changes_the_image_type_only_when_asked() -> None:
     api = RawAsi()
-    cam, _ = make(api)
+    cam, _ = make(api, ZwoSettings(bayer=0))
     for raw in (True, True, True, False, False):
         cam.capture(CaptureRequest(1_000_000, 100.0, raw=raw))
     assert api.types == [ImageType.RGB24, ImageType.RAW16, ImageType.RGB24]
@@ -226,7 +227,7 @@ def test_zwo_changes_the_image_type_only_when_asked() -> None:
 
 def test_zwo_develops_with_the_white_balance_in_force() -> None:
     api = RawAsi()
-    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=100, wb_unity_r=50, wb_unity_b=50))
+    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=50, wb_b=100, wb_unity_r=50, wb_unity_b=50))
     assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 2] == 20
     cam.set_white_balance(0.5, 1.0)  # SPEC §4.11: factors on the normal values
     assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 0] == 100
@@ -235,7 +236,7 @@ def test_zwo_develops_with_the_white_balance_in_force() -> None:
 def test_zwo_white_balance_gain_has_a_unity_per_channel() -> None:
     """SPEC §4.15: the SDK's gain is 1 at another value for red than for blue."""
     api = RawAsi()
-    cam, _ = make(api, ZwoSettings(wb_r=40, wb_b=100, wb_unity_r=80, wb_unity_b=100))
+    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=40, wb_b=100, wb_unity_r=80, wb_unity_b=100))
     pixel = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10].tolist()
     assert pixel == [100, 100, 10]  # raw 200, 100, 10: red halved, blue as it is
 
@@ -244,41 +245,96 @@ def test_zwo_develops_with_the_values_written_at_open() -> None:
     """Whatever the process before left in the camera does not reach the raw picture."""
     api = RawAsi()
     api.values[Control.WB_R] = 87
-    cam, _ = make(api, ZwoSettings(wb_unity_r=50, wb_unity_b=50))
+    cam, _ = make(api, ZwoSettings(bayer=0, wb_unity_r=50, wb_unity_b=50))
     cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
     assert api.values[Control.WB_R] == 0  # the fake's default, as `_wb_gain` assumes
 
 
-@pytest.mark.parametrize("flip", [0, 1, 2, 3])
-def test_zwo_reads_a_raw_frame_in_the_pattern_the_flip_leaves(flip: int) -> None:
-    """SPEC §4.15: the camera keeps FLIP from another program and hands the mosaic over
-    mirrored; red stays red (2026-12-27: flip 3, red and blue were swapped)."""
+class SkyAsi(FakeAsi):
+    """A sky redder on one side and bluer on the other, through any Bayer pattern."""
 
-    class FlippedAsi(RawAsi):
-        def controls(self, camera_id: int) -> list[ControlCaps]:
-            return [
-                *super().controls(camera_id),
-                ControlCaps(int(Control.FLIP), "Flip", 0, 3, 0, True),
-            ]
+    def __init__(self, truth: Bayer, colourful: bool = True) -> None:
+        super().__init__(width=1600, height=1200)
+        self.info = CameraInfo(0, "ZWO ASI678MC", 1600, 1200, True, 2.0, 12, int(Bayer.RG))
+        self.values[Control.GAMMA] = 50
+        self.truth, self.colourful = truth, colourful
+        self.taken: list[int] = []
 
-        def read_data(self, camera_id: int, size: int) -> bytes:
-            data = super().read_data(camera_id, size)
-            if self.roi[3] != ImageType.RAW16:
-                return data
-            raw = np.ndarray((self.roi[1], self.roi[0]), dtype=np.dtype("<u2"), buffer=data)
-            if flip & 1:
-                raw = raw[:, ::-1]
-            if flip & 2:
-                raw = raw[::-1]
-            return raw.tobytes()
+    def read_data(self, camera_id: int, size: int) -> bytes:
+        self.taken.append(self.roi[3])
+        w, h = self.roi[0], self.roi[1]
+        noise = np.random.default_rng(len(self.taken)).normal(0, 3, (h, w))
+        slope = np.linspace(-6, 6, w) if self.colourful else np.zeros(w)
+        red, green, blue = (40 + k * slope + noise for k in (1, 0, -1))
+        if self.roi[3] != ImageType.RAW16:
+            bgr = np.empty((h, w, 3), dtype=np.uint8)
+            for c, plane in enumerate((blue, green, red)):
+                bgr[:, :, c] = plane
+            return bgr.tobytes()
+        raw = np.empty((h, w), dtype="<u2")
+        for (y, x), plane in zip(CELL[self.truth], (red, green, green, blue), strict=True):
+            raw[y::2, x::2] = plane[y::2, x::2] * 256
+        return raw.tobytes()
 
-    api = FlippedAsi()
-    api.values[Control.FLIP] = flip
+
+def _raw(exposure_us: int = 30_000_000, gain: float = 100.0) -> CaptureRequest:
+    return CaptureRequest(exposure_us, gain, raw=True)
+
+
+@pytest.mark.parametrize("truth", list(Bayer))
+def test_zwo_measures_the_pattern_whatever_the_sdk_says(truth: Bayer) -> None:
+    """SPEC §4.15: the SDK says RGGB; on the reference camera the mosaic is BGGR."""
+    api = SkyAsi(truth)
     cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50, wb_unity_r=50, wb_unity_b=50))
-    frame = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
-    assert frame.image[10, 10].tolist() == [200, 100, 10]
-    assert frame.bayer is not None
-    assert (linear_rgb(frame.bayer, frame.bayer_pattern)[5, 5] >> 8).tolist() == [200, 100, 10]
-    assert cam.bayer == frame.bayer_pattern == [0, 2, 3, 1][flip]
-    # Read, never written: the owner's picture must not turn.
-    assert not [c for c in api.calls if c[0] == "set" and c[1][0] == Control.FLIP]
+    first = cam.capture(_raw())
+    assert first.bayer is None  # a colour frame, stored like any other
+    assert cam.bayer is None
+    second = cam.capture(_raw())
+    assert second.bayer is not None
+    assert cam.bayer == second.bayer_pattern == truth
+    # Redder on the right, as the camera's own picture shows it: no swap.
+    for frame in (first, second):
+        left, right = frame.image[:, :300].mean((0, 1)), frame.image[:, -300:].mean((0, 1))
+        assert right[0] > left[0] + 5
+        assert right[2] < left[2] - 5
+    cam.capture(_raw())
+    assert api.taken == [ImageType.RGB24, ImageType.RAW16, ImageType.RAW16]
+
+
+def test_zwo_stays_with_colour_frames_while_the_pattern_is_undecided() -> None:
+    """SPEC §4.15: nothing raw leaves the adapter, and it tries again after 30 min."""
+    api = SkyAsi(Bayer.BG, colourful=False)
+    cam, ft = make(api)
+    frames = [cam.capture(_raw()) for _ in range(4)]
+    assert all(f.bayer is None and f.wb is None for f in frames)
+    # The raw frame that showed nothing was thrown away and taken again in colour.
+    assert api.taken == [ImageType.RGB24, ImageType.RAW16, *[ImageType.RGB24] * 3]
+    ft.t += PATTERN_RETRY_S
+    api.colourful = True
+    assert cam.capture(_raw()).bayer is None
+    assert cam.capture(_raw()).bayer is not None
+    assert cam.bayer == Bayer.BG
+
+
+def test_zwo_compares_only_frames_that_belong_together() -> None:
+    """SPEC §4.15: not after a pause, not after a mode change, not a short exposure."""
+    api = SkyAsi(Bayer.BG)
+    cam, ft = make(api)
+    cam.capture(_raw())
+    ft.t += 151  # 120 s and the exposure of 30 s
+    assert cam.capture(_raw()).bayer is None
+    cam.capture(CaptureRequest(30_000_000, 100.0))  # a day frame between
+    assert cam.capture(_raw()).bayer is None
+    assert cam.capture(_raw(1000, 0.0)).bayer is None  # the moon HDR ladder
+    assert cam.capture(_raw(gain=170.0)).bayer is None
+    assert ImageType.RAW16 not in api.taken
+    assert cam.capture(_raw(gain=170.0)).bayer is not None
+
+
+def test_pattern_scores_need_enough_sky() -> None:
+    small = np.zeros((200, 200, 3), dtype=np.uint8)
+    reference = colour_reference(small)
+    assert reference is not None
+    scores = pattern_scores(reference, np.zeros((200, 200), dtype=np.uint16))
+    assert decide(scores) is None
+    assert colour_reference(small[:100]) is None

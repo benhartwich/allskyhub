@@ -49,7 +49,7 @@ PROFILES: dict[str, Profile] = {
     ),
     # SPEC §4.15 names RAW16 for this profile. `raw_night` stays off until
     # `tools/raw-compare.py` agrees with the SDK in the channel means and the star count,
-    # with the raw pattern read as the camera's FLIP leaves it.
+    # with the raw pattern measured (SPEC §4.15).
     "zwo-asi678mc": Profile(
         "zwo-asi678mc", "zwo", _limits(60_000_000, 400.0, 0.1), night_exposure_cap_us=300_000_000
     ),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -11,7 +12,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pytest
 
-from allskyhub_agent.adapters.camera import CaptureRequest
+from allskyhub_agent.adapters.camera import CaptureRequest, Frame, FrameDiscardedError
 from allskyhub_agent.adapters.sim import SimCamera, sky_radiance
 from allskyhub_agent.core.clock import SimClock
 from allskyhub_agent.core.exposure import AutoExposure
@@ -119,6 +120,32 @@ def runner_at(
         rotate=180,
     )
     return runner, clock, camera
+
+
+def test_a_frame_after_a_discarded_one_has_its_own_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC §4.15: the raw frame that showed no pattern is not stored, and the colour frame
+    after it starts when it really does, not one exposure earlier."""
+    linear = LinearStore(tmp_path)
+    runner, clock, camera = runner_at(tmp_path, DARK, linear)
+    take = camera.capture
+    asked: list[datetime] = []
+
+    def capture(req: CaptureRequest) -> Frame:
+        asked.append(clock.now())
+        if len(asked) == 1:
+            clock.sleep(60)
+            raise FrameDiscardedError("raw pattern undecided")
+        return take(replace(req, raw=False))
+
+    monkeypatch.setattr(camera, "capture", capture)
+    info = runner.step()
+    assert len(asked) == 2
+    assert info.captured_at == asked[1] == DARK + timedelta(seconds=60)
+    assert not info.linear
+    assert linear.path_for(info.night_id, info.name) is None
+    assert len(list((tmp_path / "images" / info.night_id).glob("*.jpg"))) == 1
 
 
 def test_dark_moonless_frames_get_a_linear_file(

@@ -9,7 +9,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
 
-from allskyhub_agent.adapters.camera import Camera, CameraError, CaptureRequest, Frame, Image
+from allskyhub_agent.adapters.camera import (
+    Camera,
+    CameraError,
+    CaptureRequest,
+    Frame,
+    FrameDiscardedError,
+    Image,
+)
 from allskyhub_agent.core.clock import Clock
 from allskyhub_agent.core.daynight import DayNightConfig, next_mode
 from allskyhub_agent.core.exposure import AutoExposure, Exposure
@@ -181,7 +188,14 @@ class Runner:
             g = self._wb.gains if mode is Mode.NIGHT else Gains()
             self._cam.set_white_balance(g.red, g.blue)
         raw = self._raw_night and mode is Mode.NIGHT
-        frame = self._cam.capture(CaptureRequest(settings.exposure_us, settings.gain, raw))
+        request = CaptureRequest(settings.exposure_us, settings.gain, raw)
+        try:
+            frame = self._cam.capture(request)
+        except FrameDiscardedError:
+            # SPEC §4.15: the stored frame is another exposure, so it gets its own time.
+            start = self._clock.now()
+            elevation = sun_elevation(start, self._loc.lat, self._loc.lon)
+            frame = self._cam.capture(request)
         moon_up = mode is Mode.NIGHT and bright_moon_up(start, self._loc.lat, self._loc.lon)
         shorts = self._shorts() if self._hdr_next and moon_up and not focus else []
         # SPEC §4.1: turned before anything else sees the frame.

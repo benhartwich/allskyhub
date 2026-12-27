@@ -20,6 +20,11 @@ class CameraError(RuntimeError):
     """A capture failed; the runner logs it and tries again."""
 
 
+class FrameDiscardedError(CameraError):
+    """The camera is fine, but this exposure was only good for finding out something (SPEC
+    §4.15, the Bayer pattern): the caller takes the next one at once, with its own time."""
+
+
 @dataclass(frozen=True)
 class CaptureRequest:
     exposure_us: int

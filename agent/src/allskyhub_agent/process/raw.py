@@ -50,6 +50,16 @@ _CELL = {
 }
 
 
+def flipped(pattern: int, flip: int) -> Bayer:
+    """The pattern of a mosaic the camera hands over mirrored (the ZWO SDK's FLIP control:
+    0 none, 1 horizontal, 2 vertical, 3 both). With an even width and height the first cell
+    is then the mirrored one: RGGB turned by 180 degrees reads BGGR."""
+    cell = _CELL[Bayer(pattern)]
+    dy, dx = (flip >> 1) & 1, flip & 1
+    red, blue = ((y ^ dy, x ^ dx) for y, x in (cell[0], cell[3]))
+    return next(p for p, c in _CELL.items() if (c[0], c[3]) == (red, blue))
+
+
 @lru_cache(maxsize=8)
 def _curve(gain: float, gamma: float) -> U8:
     """16-bit value → 8-bit value: the gain, the curve, then the upper 8 bits."""

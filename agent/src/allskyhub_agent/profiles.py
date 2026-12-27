@@ -26,8 +26,9 @@ class Profile:
     # SPEC §4.15, ZWO only: the white balance values (red, blue) at which the SDK's own
     # conversion gives a gain of 1. The SDK's neutral point differs by channel and by
     # model, so it is measured per profile with `tools/raw-compare.py`. For the ASI678MC:
-    # measured 2026-12-19 at the values in force at night (red 87, blue 99).
-    zwo_wb_unity: tuple[float, float] = (82.6, 103.4)
+    # the mean of three runs (2026-12-19 and 2026-12-27, gains 42.8 to 136.5) at the values
+    # in force at night (red 87, blue 99): 86.2 to 86.7 and 98.0 to 98.7.
+    zwo_wb_unity: tuple[float, float] = (86.5, 98.4)
 
     @property
     def night_cap_us(self) -> int:
@@ -46,9 +47,9 @@ PROFILES: dict[str, Profile] = {
     "sim": Profile(
         "sim", "sim", _limits(60_000_000, 400.0, 0.1), night_exposure_cap_us=300_000_000
     ),
-    # SPEC §4.15 names RAW16 for this profile. `raw_night` stays off until the star count of
-    # the agent's own picture is shown not to be worse than the SDK's
-    # (`tools/raw-compare.py`; the channel means agree since #628).
+    # SPEC §4.15 names RAW16 for this profile. `raw_night` stays off until
+    # `tools/raw-compare.py` agrees with the SDK in the channel means and the star count,
+    # with the raw pattern read as the camera's FLIP leaves it.
     "zwo-asi678mc": Profile(
         "zwo-asi678mc", "zwo", _limits(60_000_000, 400.0, 0.1), night_exposure_cap_us=300_000_000
     ),

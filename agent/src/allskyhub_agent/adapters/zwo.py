@@ -30,7 +30,7 @@ from allskyhub_agent.adapters.camera import (
     Image,
     RawImage,
 )
-from allskyhub_agent.process.raw import develop
+from allskyhub_agent.process.raw import Bayer, develop, flipped
 
 log = logging.getLogger(__name__)
 
@@ -49,8 +49,8 @@ class ZwoSettings:
     wb_b: int | None = None
     # SPEC §4.15: the white balance value at which the SDK's gain is 1, red and blue. From
     # the profile; the defaults are the ASI678MC's (see `profiles.py`).
-    wb_unity_r: float = 82.6
-    wb_unity_b: float = 103.4
+    wb_unity_r: float = 86.5
+    wb_unity_b: float = 98.4
     offset: int | None = None
     bandwidth: int = 40  # USB bandwidth percent; low values are more robust on a Pi
     readout_timeout_s: float = 30.0
@@ -104,6 +104,15 @@ class ZwoCamera:
                 self._wb_now[control] = base
         if self._cfg.offset is not None:
             self._set(Control.OFFSET, self._cfg.offset)
+        # The camera also keeps FLIP from another program, and the SDK then hands the raw
+        # mosaic over mirrored: its first cell is no longer the one `CameraInfo` names. Only
+        # read, never written: writing it would turn the owner's picture under the masks,
+        # the hot pixels and the orientation.
+        flip = api.get_control(self._id, Control.FLIP) if Control.FLIP in caps else 0
+        self._bayer = self._info.bayer
+        if self._info.is_color:
+            self._bayer = int(flipped(self._info.bayer, flip))
+            log.info("ZWO flip %d, raw pattern %s", flip, Bayer(self._bayer).name)
         self._gamma = api.get_control(self._id, Control.GAMMA) if Control.GAMMA in caps else 50
         if self._gamma != GAMMA_LINEAR:
             log.warning("ZWO gamma is %d, not %d: raw frames are developed with a guessed "
@@ -112,6 +121,11 @@ class ZwoCamera:
     @property
     def name(self) -> str:
         return self._info.name
+
+    @property
+    def bayer(self) -> int:
+        """The pattern raw frames arrive in, the camera's FLIP counted in (SPEC §4.15)."""
+        return self._bayer
 
     @property
     def info(self) -> CameraInfo:
@@ -173,12 +187,12 @@ class ZwoCamera:
             wb = (self._wb_gain(Control.WB_R), self._wb_gain(Control.WB_B))
             image = develop(
                 bayer,
-                self._info.bayer,
+                self._bayer,
                 wb[0],
                 wb[1],
                 GAMMA_LINEAR / self._gamma if self._gamma > 0 else 1.0,
             )
-            return Frame(image, req.exposure_us, req.gain, temp_of(), bayer, self._info.bayer, wb)
+            return Frame(image, req.exposure_us, req.gain, temp_of(), bayer, self._bayer, wb)
         size = self._w * self._h * 3
         data = self._api.read_data(self._id, size)
         # ndarray(buffer=...) instead of frombuffer(): numpy 2.5's frombuffer stub is partially

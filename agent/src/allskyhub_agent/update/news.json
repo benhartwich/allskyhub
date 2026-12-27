@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.20",
+    "de": [
+      "Update auf Knopfdruck: Auf der Seite deiner Kamera bei allskyhub.org kannst du ein neues Update sofort installieren, auch nachts.",
+      "Heimnetz-Adresse: Dort steht jetzt auch die IP-Adresse der lokalen Kameraseite. Nur du als Besitzer siehst sie."
+    ],
+    "en": [
+      "Update at the press of a button: on your camera's page at allskyhub.org you can install a new update right away, at night too.",
+      "Home network address: that page now also shows the IP address of the camera's local page. Only you as the owner see it."
+    ]
+  },
+  {
     "version": "0.1.19",
     "de": [
       "Import: Die Aufbewahrungszeit wird nur noch verlängert, wenn der Import wirklich Einzelbilder übernommen hat.",

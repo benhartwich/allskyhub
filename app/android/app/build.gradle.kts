@@ -8,7 +8,8 @@ plugins {
 
 android {
     namespace = "org.allskyhub.allskyhub_app"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 needs 37; Flutter 3.47 defaults to 36. The target stays Flutter's.
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

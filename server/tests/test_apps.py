@@ -341,7 +341,8 @@ async def test_vinventory_test_apk(
     monkeypatch.setattr(settings, "admin_emails", email)
     page = await client.get("/admin/apps")
     assert "Test-APK" in page.text
-    assert page.text.count('value="build-test-apk"') == 4  # Vinventory, Wichtl, Krok, Planetarino
+    assert page.text.count('value="build-test-apk"') == 5
+    # Vinventory, Wichtl, Krok, Plantaro, Planetarino
     token = csrf_from(page.text)
     r = await client.post(
         follow_redirects=True,
@@ -488,6 +489,44 @@ async def test_krok_only_a_test_apk(
     r = await client.get("/download/krok-test.json")
     assert r.json() == latest | {"url": "/download/krok-test.apk"}
     assert (await client.get("/download/krok-test.apk")).content == b"PK\x03\x04krok"
+
+
+async def test_plantaro_only_a_test_apk(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Benjamin, 2026-12-26: Plantaro, for now only a test APK; the app reads
+    /download/plantaro-test.json for its update notice."""
+    hub = stores.Stores(
+        tmp_path / "store", "benhartwich/allskyhub", release_out=tmp_path / "release"
+    )
+    monkeypatch.setitem(app_state(app), "stores", hub)
+    email = await make_account(client)
+    monkeypatch.setattr(settings, "admin_emails", email)
+    page = await client.get("/admin/apps")
+    card = page.text.split('id="app-plantaro"', 1)[1].split("</section>\n", 1)[0]
+    assert "Nur Test-APK" in card
+    assert 'value="setup"' not in card
+    r = await client.post(
+        "/admin/apps", follow_redirects=True,
+        data={"csrf_token": csrf_from(page.text), "app": "plantaro", "action": "build-test-apk"},
+    )  # fmt: skip
+    assert "baut die Test-APK" in r.text
+    request = (tmp_path / "android-release" / "request").read_text()
+    assert request.startswith("app=plantaro-test\n")
+    done = tmp_path / "release-plantaro-test"
+    done.mkdir()
+    (done / "plantaro-test-3.apk").write_bytes(b"PK\x03\x04plantaro")
+    latest = {"build": 3, "version": "0.1.0", "commit": "ed3e406",
+              "built_at": "2026-12-26T16:00:00Z", "size": 12, "sha256": "00",
+              "file": "plantaro-test-3.apk"}  # fmt: skip
+    (done / "latest.json").write_text(json.dumps(latest))
+    r = await client.get("/download/plantaro-test.json")
+    assert r.json() == latest | {"url": "/download/plantaro-test.apk"}
+    assert (await client.get("/download/plantaro-test.apk")).content == b"PK\x03\x04plantaro"
 
 
 async def test_planetarino_on_the_apps_page(

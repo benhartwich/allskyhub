@@ -392,6 +392,26 @@ OTHER_APPS = {
         app_paths=("app",),
         capabilities=(),
     ),
+    # Benjamin, 2026-12-26: Plantaro, a garden planner (Flutter, private repository), for now
+    # only its test APK built here (app=plantaro-test), read at /download/plantaro-test.json
+    # for its update notice; the stores come later.
+    "plantaro": OtherApp(
+        key="plantaro",
+        title="Plantaro",
+        package="app.plantaro",
+        name="Plantaro",
+        repo="benhartwich/plantaro-app",
+        codemagic_name="",
+        group="",
+        contact_email="support@webinx.eu",
+        website="https://plantaro.app",
+        privacy_url="https://plantaro.app/datenschutz",
+        private=True,
+        test_apk=True,
+        stores=False,
+        app_paths=("lib", "android", "assets", "pubspec.yaml", "pubspec.lock"),
+        capabilities=(),
+    ),
     # Benjamin, 2026-12-23: Planetarino, a planetarium for the TV (Fire TV, Google TV; plain
     # Gradle in android/ of a private repository), built here for Google Play
     # (app=planetarino; Amazon takes the same App Bundle, by hand) and as a test APK for

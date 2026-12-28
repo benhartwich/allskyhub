@@ -93,6 +93,13 @@ Further apps (admin/stores.py `OTHER_APPS`) come from the request's first line,
   `/var/lib/allskyhub-android/keys/krok-test.{p12,env}` (made on the first run; back it up),
   `--dart-define=KROK_BUILD=<commit count>` and `KROK_CHANNEL=test`. Public at
   `/download/krok-test.apk` and `/download/krok-test.json`.
+- `app=plantaro-test`: the same for Plantaro, a garden planner (Benjamin, 2026-12-26; the
+  stores come later): Flutter at the root of the private github.com/benhartwich/plantaro-app
+  (the token needs read access) with `PLANTARO_VARIANT=test` (package `app.plantaro.test`),
+  signed from `PLANTARO_*` with `/var/lib/allskyhub-android/keys/plantaro-test.{p12,env}` (made
+  on the first run; back it up), `--dart-define=PLANTARO_BUILD=<commit count>` and
+  `PLANTARO_CHANNEL=test`. Public at `/download/plantaro-test.apk` and
+  `/download/plantaro-test.json`, which the app reads for its update notice.
 - `app=planetarino`: Planetarino for Fire TV and Google TV (Benjamin, 2026-12-23), as an App
   Bundle for Google Play; Amazon takes the same file, uploaded by hand. The Google Play
   listing with TV banner and TV screenshots comes from `store/play` of its repository

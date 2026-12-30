@@ -1,0 +1,6 @@
+{# A Milky Way picture with the switch for its names; needs `file` and `sights`. #}
+<div class="sights-frame">
+  <a href="{{ file }}" data-lightbox><img class="product-image" src="{{ file }}" alt="{{ t('Milchstraße über der Kamera', 'Milky Way above the camera') }}"></a>
+  {% include "_stack_sights.html" %}
+</div>
+<div class="layer-chips"><button type="button" class="layer-chip" data-overlay-toggle="sights" aria-pressed="false">{{ t('Beschriftung', 'Names') }}</button></div>

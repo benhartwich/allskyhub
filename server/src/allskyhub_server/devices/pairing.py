@@ -298,6 +298,7 @@ async def unpair(db: AsyncSession, device: Device) -> None:
     # the old owner's Discord, nor their place the map or start page unasked.
     device.public_profile = None
     device.public_on_home = False
+    device.public_milky_way = False
     device.network = False
     device.stack_linear = False  # the admin's choice for this owner (SPEC §4.15)
     device.discord = None

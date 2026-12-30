@@ -52,3 +52,8 @@ body.widget::after { display: none; }
 .widget-img { width: 100%; height: auto; border-radius: 12px; background: #000; display: block; }
 .embed-code { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
 .ovation { width: 100%; border-radius: 12px; background: #000; }
+
+/* The Milky Way picture, if the owner shows it. */
+.public-milky { max-width: 900px; }
+.public-milky summary { cursor: pointer; font-weight: 600; }
+.public-milky details[open] > summary { margin-bottom: 12px; }

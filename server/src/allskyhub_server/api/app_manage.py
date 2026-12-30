@@ -98,18 +98,22 @@ async def me(user: AppUser) -> MemberItem:
 
 
 class AppPublicState(PublicState):
-    """SPEC §6.8 plus the hub's own start-page switch (not part of the profile)."""
+    """SPEC §6.8 plus the hub's own switches (not part of the profile)."""
 
     on_home: bool = False
+    milky_way: bool = False
 
 
 class AppPublicUpdate(PublicUpdate):
     on_home: bool | None = None
+    milky_way: bool | None = None
 
 
 def _app_state(request: Request, device: Device) -> AppPublicState:
     state = public.state(device, request.app.state.settings.base_url)
-    return AppPublicState(**state.model_dump(), on_home=device.public_on_home)
+    return AppPublicState(
+        **state.model_dump(), on_home=device.public_on_home, milky_way=device.public_milky_way
+    )
 
 
 class NetworkState(BaseModel):
@@ -160,6 +164,8 @@ async def public_profile_put(
         public.disable(device)
     if body.on_home is not None:
         device.public_on_home = body.on_home
+    if body.milky_way is not None:
+        device.public_milky_way = body.milky_way
     await db.commit()
     return _app_state(request, device)
 

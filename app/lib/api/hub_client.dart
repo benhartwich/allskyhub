@@ -708,11 +708,17 @@ class HubClient {
     bool? enabled,
     Map<String, dynamic>? profile,
     bool? onHome,
+    bool? milkyWay,
   }) async => PublicState.fromJson(
     await _send(
           'PUT',
           '/cameras/$cameraId/public/profile',
-          body: {'enabled': ?enabled, 'profile': ?profile, 'on_home': ?onHome},
+          body: {
+            'enabled': ?enabled,
+            'profile': ?profile,
+            'on_home': ?onHome,
+            'milky_way': ?milkyWay,
+          },
         )
         as Map<String, dynamic>,
   );
@@ -1228,13 +1234,17 @@ class PublicState {
     : enabled = json['enabled'] as bool,
       url = json['url'] as String?,
       profile = json['profile'] as Map<String, dynamic>,
-      onHome = json['on_home'] as bool? ?? false;
+      onHome = json['on_home'] as bool? ?? false,
+      milkyWay = json['milky_way'] as bool?;
 
   final bool enabled;
   final String? url;
 
   /// Also listed on the hub's start page (the hub's own switch, not in the profile).
   final bool onHome;
+
+  /// The newest Milky Way picture on the page; null from a hub that does not know it.
+  final bool? milkyWay;
 
   /// title, location_label, show_coordinates, camera, lens, computer, owner, notes and
   /// `sections` (live, loop, archive, events, sky, aurora, observatory). Sent back whole
@@ -1534,6 +1544,19 @@ class PublicEvent {
   final String url;
 }
 
+class PublicMilkyWay {
+  PublicMilkyWay.fromJson(Map<String, dynamic> json)
+    : nightId = json['night_id'] as String,
+      url = json['url'] as String,
+      frames = json['frames'] as int?,
+      sights = NightSights.fromJson(json['sights'] as Map<String, dynamic>);
+
+  final String nightId;
+  final String url;
+  final int? frames;
+  final NightSights sights;
+}
+
 class PublicCameraDetail extends PublicCamera {
   PublicCameraDetail.fromJson(super.json)
     : locationLabel = json['location_label'] as String? ?? '',
@@ -1555,6 +1578,9 @@ class PublicCameraDetail extends PublicCamera {
           (p as Map<String, dynamic>)['name'] as String: p['url'] as String,
       },
       videoUrl = json['video_url'] as String?,
+      milkyWay = json['milky_way'] == null
+          ? null
+          : PublicMilkyWay.fromJson(json['milky_way'] as Map<String, dynamic>),
       events = [
         for (final e in (json['events'] as List<dynamic>? ?? const []))
           PublicEvent.fromJson(e as Map<String, dynamic>),
@@ -1581,6 +1607,9 @@ class PublicCameraDetail extends PublicCamera {
   /// `keogram.jpg`, `startrails.jpg` → thumbnail path (`?full=1` for the full image).
   final Map<String, String> products;
   final String? videoUrl;
+
+  /// The newest Milky Way picture, when the owner shows it.
+  final PublicMilkyWay? milkyWay;
   final List<PublicEvent> events;
 }
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../api/hub_client.dart';
 import '../l10n.dart';
 import 'measurements_screen.dart' show nightTitle;
+import 'night_sights.dart';
 import 'product_screens.dart';
 
 /// "Andromedagalaxie, Plejaden und 9 weitere"; null when nothing clear was found.
@@ -233,6 +234,92 @@ class MilkyWayScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// The picture a public camera shows its guests, with the names over it on request.
+class GuestMilkyWay extends StatefulWidget {
+  const GuestMilkyWay({
+    super.key,
+    required this.picture,
+    required this.url,
+    required this.onTap,
+  });
+
+  final PublicMilkyWay picture;
+  final String url;
+  final VoidCallback onTap;
+
+  @override
+  State<GuestMilkyWay> createState() => _GuestMilkyWayState();
+}
+
+class _GuestMilkyWayState extends State<GuestMilkyWay> {
+  final _zoom = TransformationController();
+  bool _named = false;
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.picture;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          onTap: widget.onTap,
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.network(
+                  widget.url,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const SizedBox(),
+                ),
+                if (_named)
+                  CustomPaint(
+                    key: const Key('sights'),
+                    painter: SightsPainter(p.sights, _zoom),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          [
+            nightTitle(p.nightId),
+            if (p.frames case final n?)
+              tr('aus $n Aufnahmen', 'from $n frames'),
+          ].join(' · '),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilterChip(
+              key: const Key('sights-toggle'),
+              label: Text(tr('Beschriftung', 'Names')),
+              selected: _named,
+              onSelected: (on) => setState(() => _named = on),
+            ),
+            ActionChip(
+              key: const Key('sights-list'),
+              label: Text(tr('Das ist zu sehen', 'What it shows')),
+              onPressed: () => showSightsList(context, p.sights),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

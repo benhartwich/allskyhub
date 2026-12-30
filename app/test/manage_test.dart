@@ -20,6 +20,7 @@ class FakeManageHub {
   final members = <Map<String, dynamic>>[];
   var enabled = false;
   var onHome = false;
+  bool? milkyWay = false;
   var profile = <String, dynamic>{
     'title': '',
     'location_label': '',
@@ -65,12 +66,14 @@ class FakeManageHub {
           if (body['enabled'] is bool) enabled = body['enabled'] as bool;
           if (body['profile'] case final Map<String, dynamic> p) profile = p;
           if (body['on_home'] is bool) onHome = body['on_home'] as bool;
+          if (body['milky_way'] case final bool on) milkyWay = on;
         }
         return _json({
           'enabled': enabled,
           'url': enabled ? 'https://hub.example/sky/abc' : null,
           'profile': profile,
           'on_home': onHome,
+          'milky_way': ?milkyWay,
         });
       }
       if (path == '/api/v1/cameras/cam1/stats') {
@@ -271,12 +274,14 @@ void main() {
     await tester.tap(find.byKey(const Key('section-observatory')));
     await tester.tap(find.byKey(const Key('show-coordinates')));
     await tester.tap(find.byKey(const Key('on-home')));
+    await tester.tap(find.byKey(const Key('public-milky-way')));
     await tester.tap(find.byKey(const Key('public-save')));
     await tester.pumpAndSettle();
     expect(find.text('Gespeichert.'), findsOneWidget);
     expect(hub.profile['title'], 'Sternwarte');
     expect(hub.profile['show_coordinates'], isTrue);
     expect(hub.onHome, isTrue);
+    expect(hub.milkyWay, isTrue);
     expect(
       hub.profile.containsKey('on_home'),
       isFalse,
@@ -284,6 +289,15 @@ void main() {
     expect((hub.profile['sections'] as Map)['observatory'], isTrue);
     expect((hub.profile['sections'] as Map)['live'], isTrue);
     expect(hub.profile['future_field'], 'kept');
+  });
+
+  testWidgets('no Milky Way switch with a hub that does not know it', (
+    tester,
+  ) async {
+    final hub = FakeManageHub()..milkyWay = null;
+    await _pump(tester, PublicPageScreen(client: hub.client, camera: camera));
+    expect(find.byKey(const Key('on-home')), findsOneWidget);
+    expect(find.byKey(const Key('public-milky-way')), findsNothing);
   });
 
   testWidgets('statistics per year', (tester) async {

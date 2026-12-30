@@ -186,6 +186,36 @@ class Product {
   bool get isVideo => contentType == 'video/mp4';
 }
 
+/// One Milky Way picture (deep stack) of a camera, with what it shows in a few words.
+class MilkyWayPicture {
+  MilkyWayPicture({
+    required this.nightId,
+    required this.frames,
+    required this.finds,
+    required this.more,
+    required this.product,
+  });
+
+  factory MilkyWayPicture.fromJson(Map<String, dynamic> json) =>
+      MilkyWayPicture(
+        nightId: json['night_id'] as String,
+        frames: json['frames'] as int?,
+        finds: (json['finds'] as List<dynamic>).cast<String>(),
+        more: json['more'] as int,
+        product: Product.fromJson(json['product'] as Map<String, dynamic>),
+      );
+
+  final String nightId;
+
+  /// Null when it was stacked on the camera.
+  final int? frames;
+
+  /// The clear finds the hub names; `more` counts the others, the faint ones too.
+  final List<String> finds;
+  final int more;
+  final Product product;
+}
+
 /// What a night's Milky Way picture shows (SPEC §5.2 "What it shows"), placed by the hub on
 /// a square of `side` units.
 class NightSights {
@@ -791,6 +821,15 @@ class HubClient {
         await _send('GET', '/cameras/$cameraId/nights/$nightId/products')
             as List<dynamic>;
     return [for (final p in json) Product.fromJson(p as Map<String, dynamic>)];
+  }
+
+  /// The camera's Milky Way pictures, newest first.
+  Future<List<MilkyWayPicture>> milkyWay(String cameraId) async {
+    final json =
+        await _send('GET', '/cameras/$cameraId/milkyway') as List<dynamic>;
+    return [
+      for (final p in json) MilkyWayPicture.fromJson(p as Map<String, dynamic>),
+    ];
   }
 
   /// Null when nothing was named in the picture, or the hub is older than this.

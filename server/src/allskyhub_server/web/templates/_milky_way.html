@@ -1,0 +1,12 @@
+{# The newest Milky Way picture (devices/milky_way.py), whatever night it is from. #}
+{% set p = milky_way[0] %}
+{% set page = "/cameras/" ~ device.id ~ "/products/" ~ p.night_id ~ "/" ~ p.product.name %}
+<section class="card milky-way" id="milchstrasse" aria-labelledby="milchstrasse-h">
+  <a class="milky-pic" href="{{ page }}"><img src="{{ page }}/file{{ '' if p.product.has_full else '?variant=thumb' }}" alt="{{ t('Milchstraße über der Kamera', 'Milky Way above the camera') }}" loading="lazy"></a>
+  <div class="milky-text">
+    <h2 id="milchstrasse-h">{{ t('Milchstraße', 'Milky Way') }}</h2>
+    <p class="muted">{{ t('Nacht', 'Night') }} {{ p.night_id | night_title }}{% if p.frames %} · {{ t('aus', 'from') }} {{ p.frames }} {{ t('Aufnahmen', 'frames') }}{% endif %}</p>
+    {% include "_milky_finds.html" %}
+    <p class="actions"><a class="button small" href="{{ page }}">{{ t('Ansehen', 'View') }}</a>{% if milky_way | length > 1 %} <a class="button small secondary" href="/cameras/{{ device.id }}/milchstrasse">{{ t('Frühere Nächte', 'Earlier nights') }}</a>{% endif %}</p>
+  </div>
+</section>

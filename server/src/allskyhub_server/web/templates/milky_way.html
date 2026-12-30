@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block lang %}{{ 'en' if en else 'de' }}{% endblock %}
+{% block title %}{{ t('Milchstraße', 'Milky Way') }} · {{ device.name }} · allskyhub{% endblock %}
+{% block content %}
+<a class="back" href="/cameras/{{ device.id }}">← {{ device.name }}</a>
+<h1>{{ t('Milchstraße', 'Milky Way') }}</h1>
+{% if pictures %}
+<div class="milky-grid">
+  {% for p in pictures %}
+  {% set page = "/cameras/" ~ device.id ~ "/products/" ~ p.night_id ~ "/" ~ p.product.name %}
+  <article class="card milky-item">
+    <a class="milky-pic" href="{{ page }}"><img src="{{ page }}/file{{ '?variant=thumb' if p.product.has_thumb }}" alt="" loading="lazy"><strong>{{ p.night_id | night_title }} {{ p.night_id[:4] }}</strong></a>
+    {% if p.frames %}<p class="muted small">{{ t('aus', 'from') }} {{ p.frames }} {{ t('Aufnahmen', 'frames') }}</p>{% endif %}
+    {% include "_milky_finds.html" %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty"><p class="muted">{{ t('Noch kein Milchstraßenbild. Es entsteht nach einer klaren Nacht ohne Mond.', 'No Milky Way picture yet. It is made after a clear night without the moon.') }}</p></div>
+{% endif %}
+{% endblock %}

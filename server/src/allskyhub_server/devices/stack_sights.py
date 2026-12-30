@@ -114,25 +114,37 @@ async def of_night(
     return drawing(stacked.sights, english=english)
 
 
+def _objects(sights: dict[str, Any], english: bool) -> list[tuple[dict[str, Any], Find]]:
+    """The finds this version knows, the clear ones first."""
+    known: list[tuple[dict[str, Any], Find]] = []
+    for obj in sorted(sights["objects"], key=lambda o: not o["clear"]):
+        found = _known(obj["key"], english)
+        if found is not None:
+            name, kind = found
+            text = describe.text(obj["key"], kind, None, english)
+            label = describe.kind_label(kind, english)
+            known.append((obj, Find(name, label, text, bool(obj["clear"]))))
+    return known
+
+
+def finds(sights: dict[str, Any], *, english: bool) -> list[Find]:
+    return [find for _, find in _objects(sights, english)]
+
+
 def drawing(sights: dict[str, Any], *, english: bool) -> Drawing:
     placer = _Placer()
     rings: list[Ring] = []
     labels: list[Text | None] = []
-    finds: list[Find] = []
+    listed: list[Find] = []
     named: list[tuple[Ring, str]] = []
     # The clear ones first, in the list and for the best places.
-    for obj in sorted(sights["objects"], key=lambda o: not o["clear"]):
-        known = _known(obj["key"], english)
-        if known is None:
-            continue
-        name, kind = known
+    for obj, find in _objects(sights, english):
         x, y, r = (round(float(v) * SIDE, 1) for v in (*obj["at"], obj["r"]))
         ring = Ring(x, y, r, not obj["clear"])
         rings.append(ring)
         placer.taken.append((x - r * 0.8, y - r * 0.8, x + r * 0.8, y + r * 0.8))
-        named.append((ring, name))
-        text = describe.text(obj["key"], kind, None, english)
-        finds.append(Find(name, describe.kind_label(kind, english), text, bool(obj["clear"])))
+        named.append((ring, find.name))
+        listed.append(find)
     for ring, name in named:
         css = "sight-name faint" if ring.faint else "sight-name"
         labels.append(placer.put(ring.x, ring.y, ring.r + 7, FIND_PX, name, css))
@@ -160,4 +172,4 @@ def drawing(sights: dict[str, Any], *, english: bool) -> Drawing:
             mx = sum(e[0] for e in ends) / len(ends)
             my = sum(e[1] for e in ends) / len(ends)
             labels.append(placer.put(mx, my, 4, CON_PX, names[key][0].upper(), "sight-con"))
-    return Drawing(SIDE, lines, rings, [t for t in labels if t is not None], finds)
+    return Drawing(SIDE, lines, rings, [t for t in labels if t is not None], listed)

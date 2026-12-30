@@ -11,12 +11,14 @@ import cv2
 import httpx
 import numpy as np
 import numpy.typing as npt
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_protocol import FrameVariant
 from allskyhub_server import maintenance
+from allskyhub_server.devices import linear_stack
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.linear_stack import GIVE_UP, KEEP_AFTER, LinearStacker, night_end
 from allskyhub_server.devices.station_solve import to_orientation
@@ -269,3 +271,26 @@ async def test_stacks_are_built_again_with_clouds_weighted(
         await db.commit()
     await migrate()
     assert await _decision(app, dev.device_id) is None
+
+
+async def test_a_stack_that_fails_is_given_up(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _night(app, dev.device_id, 24)
+
+    def broken(*_: object) -> None:
+        raise RuntimeError("no stack today")
+
+    monkeypatch.setattr(linear_stack, "_build", broken)
+    stacker = LinearStacker(app.state.sessionmaker, app.state.images)
+    later = END + dt.timedelta(hours=1)
+    for _ in range(linear_stack.TRIES - 1):
+        assert await stacker.run_once(later) == 0
+        assert await _decision(app, dev.device_id) is None
+    assert await stacker.run_once(later) == 1
+    decision = await _decision(app, dev.device_id)
+    assert decision is not None
+    assert (decision.state, decision.note) == ("none", "failed 3 times")
+    assert await stacker.run_once(later) == 0

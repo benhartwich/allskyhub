@@ -46,6 +46,7 @@ INTERVAL_S = 600.0
 GIVE_UP = dt.timedelta(days=2)
 # SPEC §5.2: the linear frames stay three days after the stack.
 KEEP_AFTER = dt.timedelta(days=3)
+TRIES = 3  # a stack that fails takes minutes: not every INTERVAL_S for good
 THUMB_WIDTH = 400  # as the camera's product thumbnails
 BUILT, NONE = "built", "none"
 
@@ -115,6 +116,7 @@ class LinearStacker:
     def __init__(self, maker: async_sessionmaker[AsyncSession], store: ImageStore) -> None:
         self._maker = maker
         self._store = store
+        self._failed: dict[tuple[str, str], int] = {}
 
     async def run_forever(self) -> None:
         while True:
@@ -225,7 +227,18 @@ class LinearStacker:
         dark = ls.usable(ds.dark(frames, *place))
         job = _Job(device_id, night_id, dark, sol, *place)
         # No database connection is held while the stack is built (minutes).
-        built = await asyncio.to_thread(_build, self._store, job)
+        try:
+            built = await asyncio.to_thread(_build, self._store, job)
+        except Exception:
+            tries = self._failed[device_id, night_id] = (
+                self._failed.get((device_id, night_id), 0) + 1
+            )
+            if tries < TRIES:
+                raise
+            log.exception("deep stack of night %s failed", night_id, extra={"device_id": device_id})
+            note = f"failed {tries} times"
+            await self._decide(device_id, night_id, NONE, len(chosen), note, now)
+            return True
         if built is None:
             await self._decide(device_id, night_id, NONE, len(chosen), few, now)
             return True

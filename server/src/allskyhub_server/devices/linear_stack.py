@@ -42,6 +42,9 @@ from allskyhub_stack import linear as ls
 log = logging.getLogger(__name__)
 
 INTERVAL_S = 600.0
+# A stack takes most of the processor for minutes: not while the cameras connect again and
+# send their backlog after a start.
+START_DELAY_S = 180.0
 # SPEC §4.15: without every frame, the stack is built two days after the night.
 GIVE_UP = dt.timedelta(days=2)
 # SPEC §5.2: the linear frames stay three days after the stack.
@@ -119,6 +122,7 @@ class LinearStacker:
         self._failed: dict[tuple[str, str], int] = {}
 
     async def run_forever(self) -> None:
+        await asyncio.sleep(START_DELAY_S)
         while True:
             try:
                 await self.run_once()

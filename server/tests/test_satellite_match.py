@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -242,3 +243,103 @@ async def test_no_connection_waits_for_the_catalogue(
         release.set()
     assert not await task
     assert held == 0
+
+
+def _nothing(*_: Any) -> None:
+    pass
+
+
+async def _meteors(app: FastAPI, client: httpx.AsyncClient, ids: list[str]) -> str:
+    from tests.test_aircraft_labels import _camera
+    from tests.test_web_events import record
+
+    dev, _, _ = await _camera(app, client)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        device = await db.get(Device, dev.device_id)
+        assert device
+        device.last_status = {"settings": {"latitude": LAT, "longitude": LON}}
+        (a_alt, a_az), (b_alt, b_az) = _where(AT), _where(AT + dt.timedelta(seconds=4))
+        for event_id in ids:
+            row = record(dev.device_id)
+            row.event_id, row.start, row.end = event_id, AT, AT + dt.timedelta(seconds=4)
+            row.data = {**row.data, "start_altitude_deg": a_alt, "start_azimuth_deg": a_az,
+                        "end_altitude_deg": b_alt, "end_azimuth_deg": b_az}  # fmt: skip
+            db.add(row)
+        await db.commit()
+    return dev.device_id
+
+
+async def test_a_backlog_is_checked_one_by_one_without_a_connection(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-30: 162 meteors sent again after a start held every connection while they were
+    computed, and the pages waited 30 s for one."""
+    import asyncio
+
+    from allskyhub_server.devices import aircraft
+    from tests.test_aircraft_labels import _event
+
+    ids = [f"meteor-backlog-{i}" for i in range(20)]  # more than the pool has connections
+    device_id = await _meteors(app, client, ids)
+    engine = app.state.engine
+    running: list[int] = []
+    held: list[int] = []
+    active = 0
+
+    async def verdict(*_: Any, **__: Any) -> tuple[str, str]:
+        nonlocal active
+        active += 1
+        running.append(active)
+        held.append(engine.pool.checkedout())
+        await asyncio.sleep(0.005)
+        active -= 1
+        return "satellite", "ISS"
+
+    watch: aircraft.Watch = app.state.aircraft
+    monkeypatch.setattr(watch, "_verdict", verdict)
+    monkeypatch.setattr("allskyhub_server.devices.labels.deliver_later", _nothing)
+    assert all(await asyncio.gather(*(watch.check_new(device_id, i) for i in ids)))
+    assert len(running) == len(ids)
+    assert max(running) == 1
+    assert max(held) == 0
+    assert (await _event(app, device_id, ids[-1])).label_detail == "ISS"
+
+
+async def test_the_owner_labels_while_it_is_computed(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC §7.9: no label set by the owner, also when it came during the computation; and a
+    check that fails is made again when the camera sends the meteor again."""
+    from allskyhub_protocol import EventLabel
+    from allskyhub_server.devices import aircraft, labels
+    from tests.test_aircraft_labels import _event
+    from tests.test_web_events import NIGHT
+
+    one, two = "meteor-20261013T060330Z", "meteor-20261013T060330Z-2"
+    device_id = await _meteors(app, client, [one, two])
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    watch: aircraft.Watch = app.state.aircraft
+
+    async def verdict(*_: Any, **__: Any) -> tuple[str, str]:
+        async with maker() as db:
+            owner = EventLabel(night_id=NIGHT, event_id=one, label="confirmed", at=AT)
+            assert await labels.from_device(db, device_id, owner)
+        return "satellite", "ISS"
+
+    monkeypatch.setattr(watch, "_verdict", verdict)
+    assert not await watch.check_new(device_id, one)
+    assert (await _event(app, device_id, one)).label == "confirmed"
+
+    async def fails(*_: Any, **__: Any) -> tuple[str, str]:
+        raise RuntimeError
+
+    async def works(*_: Any, **__: Any) -> tuple[str, str]:
+        return "satellite", "ISS"
+
+    monkeypatch.setattr(watch, "_verdict", fails)
+    with pytest.raises(RuntimeError):
+        await watch.check_new(device_id, two)
+    monkeypatch.setattr(watch, "_verdict", works)
+    monkeypatch.setattr("allskyhub_server.devices.labels.deliver_later", _nothing)
+    assert await watch.check_new(device_id, two)

@@ -660,6 +660,8 @@ class Watch:
         # Meteors check_new has computed: a camera sends its backlog again after each
         # reconnect, and a long event costs seconds of SGP4.
         self._checked_new: dict[tuple[str, str], dt.datetime] = {}
+        # One such meteor at a time: after a restart the whole backlog comes at once.
+        self._one_new = asyncio.Lock()
         self._watched_until: dict[str, dt.datetime] = {}
         self._rounds = 0
         # SPEC §7.8: no request before ``_paused_until`` after adsb.lol said 429 or 5xx.
@@ -849,10 +851,18 @@ class Watch:
     async def check_new(self, device_id: str, event_id: str) -> bool:
         """SPEC §7.9: a meteor is checked for satellites when it arrives (also from a
         backlog: orbits can be computed for any time), and for aircraft if the kept
-        positions already cover it. True if it got an automatic label."""
+        positions already cover it. True if it got an automatic label.
+
+        One after the other, and without a database connection while it computes: on
+        2026-12-30 a backlog of 162 took the whole pool after a start, and the hub hardly
+        answered for 30 s."""
+        await self._load_satellites()
+        async with self._one_new:
+            return await self._check_new(device_id, event_id)
+
+    async def _check_new(self, device_id: str, event_id: str) -> bool:
         from allskyhub_server.devices import labels
 
-        await self._load_satellites()
         async with self._maker() as db:
             row = (
                 await db.execute(
@@ -864,19 +874,29 @@ class Watch:
             if row is None:
                 return False
             event, status = row
-            if event.kind != "meteor" or (event.labelled_at is not None and not event.label_auto):
-                return False
-            ends = _track_ends(event.data or {})
-            place = _place(status)
-            if (event.data or {}).get("imported") or ends is None or place is None:
-                return False
-            covered = self.tracks.covers(device_id, event.start - WINDOW, event.end + WINDOW)
-            key = (device_id, event_id)
-            if key in self._checked_new and not covered:
-                return False  # computed already; only new aircraft positions add to it
+        if event.kind != "meteor" or (event.labelled_at is not None and not event.label_auto):
+            return False
+        ends = _track_ends(event.data or {})
+        place = _place(status)
+        if (event.data or {}).get("imported") or ends is None or place is None:
+            return False
+        covered = self.tracks.covers(device_id, event.start - WINDOW, event.end + WINDOW)
+        key = (device_id, event_id)
+        if key in self._checked_new and not covered:
+            return False  # computed already; only new aircraft positions add to it
+        found = await self._verdict(event, place, ends, with_aircraft=covered)
+        if found is None:
             self._checked_new[key] = _now()
-            found = await self._verdict(event, place, ends, with_aircraft=covered)
-            if found is None or not await labels.set_auto(db, event, *found, _now()):
+            return False
+        async with self._maker() as db:
+            # Read again: the owner may have labelled it, the camera sent a longer track.
+            fresh = await db.get(EventRecord, event.id, with_for_update=True)
+            if fresh is None or (fresh.start, fresh.end, _track_ends(fresh.data or {})) != (
+                event.start, event.end, ends,
+            ):  # fmt: skip
+                return False  # the new version comes with a check of its own
+            self._checked_new[key] = _now()
+            if not await labels.set_auto(db, fresh, *found, _now()):
                 return False
             await db.commit()
         labels.deliver_later(self._maker, self._registry, device_id)

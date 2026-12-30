@@ -9,12 +9,18 @@ stand still: turned with the sky they become veils, streaks and rings. Here
 - what is still and finely structured (branches, roofs) is masked (`_still_things`);
 - each frame's background is measured after the stack so far was taken off it, a little
   finer in every pass, so the Milky Way's glow stays in the stack;
+- the Milky Way's glow is told from the sky's first: it moves with the stars, light domes
+  stay where they are (`_glow`);
 - drops and reflections are the median over the frames of what is left, taken off as well;
-- `develop` takes off the sky's last gradient, fitted away from the Milky Way, and sets the
-  colours so that the stars are white on average.
+- the last pass has twice the resolution and puts every frame's red, green and blue on the
+  stack's stars by themselves;
+- `develop` takes off the sky's last gradient, sets the colours so that the stars are white
+  on average, and shows the stars and the Milky Way each with a curve of its own; the
+  picture is the largest circle that lies wholly in the sky, without the gaps of trees and
+  clouds.
 
-The frames are read once a pass and never kept: about 1.5 GB of memory whatever their number,
-a minute for 60 frames.
+The frames are read once a pass and never kept: about 3.5 GB of memory whatever their
+number, one and a half minutes for 60 frames.
 """
 
 # OpenCV's type stubs leave many return types unknown; the numbers are checked here.
@@ -43,6 +49,7 @@ log = logging.getLogger(__name__)
 
 F32 = npt.NDArray[np.float32]
 U8 = npt.NDArray[np.uint8]
+F64 = npt.NDArray[np.float64]
 Mask = npt.NDArray[np.bool_]
 T = TypeVar("T")
 R = TypeVar("R")
@@ -58,6 +65,8 @@ STARS_NIGHT = 0.4  # ... and of the night's 95th
 
 CELL = 16
 CELL_MIN_SKY = 0.3
+# Wide gaps are bridged by wider surfaces: times the smoothing, and how much they count.
+WIDER = ((1.0, 1.0), (3.0, 0.03), (9.0, 0.001))
 PASSES = (10.0, 6.0, 4.0, 3.0, 3.0)  # the background's smoothing in cells, pass by pass
 KNOWN_SKY_PASSES = 3  # so long the background is measured only where the stack has sky
 
@@ -71,10 +80,19 @@ STILL_FINE, STILL_WIDE = 4.0, 7.0
 STILL_FROM = 0.024
 STILL_MIN_AREA = 1500
 
+GLOW_FRAMES = 60
+GLOW_ROUNDS, GLOW_STEPS = 3, 120
+GLOW_DONE = 1e-7  # of the first step's error
+GLOW_RIDGE = 1e-4
+GLOW_SMOOTH = 0.3
+
 REST_FRAMES = 60
 REST_FROM_PASS = 2
 REST_WIDE = 25.0
 POLE_DEC = 86.5  # beyond it stars hardly move: they would count as still
+
+FINE = 2  # the picture's grid against the frames'
+MARKS = 800  # stars that show how a frame lies on the stack
 
 CLIP_SIGMA = 2.7
 MIN_WEIGHT = 0.3  # of the 95th percentile: less, and a place has no sky
@@ -82,9 +100,19 @@ MIN_WEIGHT = 0.3  # of the 95th percentile: less, and a place has no sky
 BAND_DEG = 17.0  # galactic latitude: the Milky Way
 GRAD_CELL = 20
 GRAD_SIGMA = 45.0
-SKY_AT = 0.11
-SOFT = 0.05
-TINT_SIGMA, TINT_OFF = 30.0, 0.75  # wide colour casts are damped to a quarter
+# Stars this many times above the noise are cut out of the glow, this wide (at BASE_WIDTH).
+STAR_WIDTHS = ((2.5, 3), (20.0, 9), (60.0, 17), (150.0, 29))
+STAR_SHARP, STAR_BLUR = 3, 0.65
+STAR_COLOUR = 1.7
+STAR_SOFT = 0.03  # the arcsinh curve's softness
+# The glow's sizes and how much each is raised. Measured on 2026-12-28 against NASA's map
+# from Gaia: what is larger than some 3 px is real, below it is mostly noise.
+GLOW_SIZES = ((2.2, 1.6), (3.6, 1.8), (6.0, 1.7), (10.0, 1.4), (18.0, 1.1), (40.0, 1.0))
+GLOW_COLOUR = (1.06, 1.0, 0.94)
+GLOW_SHOWN = 0.50  # the Milky Way's brightest parts, of white
+SKY_COLOUR = (0.036, 0.042, 0.062)
+RIM = 34.0  # the picture's circle stays this far inside the sky, where few frames meet
+RIM_SOFT = 6.0
 
 
 def _blur(img: F32, sigma: float) -> F32:
@@ -174,6 +202,16 @@ class _Cells:
         big = _resize(coarse, (self.cw * self.cell, self.ch * self.cell), how)
         return big[: self.h, : self.w]
 
+    def across(self, values: F32, there: F32, sigma: float) -> F32:
+        """As `surface`, but wide gaps (the Milky Way, left out) are bridged by wider
+        surfaces, which count only where the narrow one has nothing."""
+        top = np.zeros(values.shape, np.float32)
+        bottom = np.zeros(there.shape, np.float32)
+        for times, share in WIDER:
+            top += share * _blur(values * there[..., None], times * sigma)
+            bottom += share * _blur(there, times * sigma)
+        return self.full(np.asarray(top / np.maximum(bottom, 1e-9)[..., None], np.float32))
+
     def surface(self, values: F32, there: F32, sigma: float) -> F32:
         """Cells without sky take their neighbours' value."""
         top, bottom = _blur(values * there[..., None], sigma), _blur(there, sigma)
@@ -243,6 +281,171 @@ def _galactic_latitude(turn: ds._Turn, lst_deg: float) -> F32:
     )
     b = np.degrees(np.arcsin(np.minimum(np.maximum(sin_b, -1.0), 1.0)))
     return _resize(b.reshape(turn.grid).astype(np.float32), turn.size)
+
+
+def _glow(levels: F32, weights: F32, sky_at: npt.NDArray[np.int64], band: Mask) -> F32:
+    """The Milky Way's own light in cells of the reference sky, 0 off its band.
+
+    A cell's level in a frame is the light that stands still in the camera (light domes,
+    vignetting) + a smooth surface of that frame (its drifting haze) + the Milky Way, which
+    moves with the sky. All three are fitted together, so that nothing has to be guessed
+    under the Milky Way. `levels` (frames, ch, cw, 3); `sky_at` the reference cell each
+    camera cell looks at, -1 for none."""
+    n, ch, cw = weights.shape
+    yy, xx = np.mgrid[:ch, :cw]
+    u, v = ((xx / max(cw - 1, 1) - 0.5) * 2).ravel(), ((yy / max(ch - 1, 1) - 0.5) * 2).ravel()
+    shape = np.empty((ch * cw, 6))
+    for i, term in enumerate((np.ones_like(u), u, v, u * u, u * v, v * v)):
+        shape[:, i] = term
+    use = (weights > 0) & (sky_at >= 0)
+    frame, cell = np.nonzero(use.reshape(n, -1))
+    out = np.zeros((ch, cw, 3), np.float32)
+    if not len(frame) or not band.any():
+        return out
+    at = sky_at.reshape(n, -1)[frame, cell]
+    inside = band.ravel()[at].astype(np.float64)
+    base = weights.reshape(n, -1)[frame, cell].astype(np.float64)
+    base = np.minimum(base / float(np.median(base)), 3.0)
+    terms = shape[cell]
+    size = ch * cw
+
+    def rough(x: F64) -> F64:
+        """The second differences' normal equations: keeps the cells' surfaces smooth."""
+        g = x.reshape(ch, cw)
+        out = np.zeros_like(g)
+        dx, dy = g[:, 1:] - g[:, :-1], g[1:] - g[:-1]
+        out[:, 1:] += dx
+        out[:, :-1] -= dx
+        out[1:] += dy
+        out[:-1] -= dy
+        return out.ravel()
+
+    def model(x: F64) -> F64:
+        way, still, own = x[:size], x[size : 2 * size], x[2 * size :].reshape(n, 6)
+        return way[at] * inside + still[cell] + (terms * own[frame]).sum(axis=1)
+
+    def back(y: F64) -> F64:
+        own = np.empty((n, 6))
+        for i in range(6):
+            own[:, i] = np.bincount(frame, y * terms[:, i], n)
+        return np.concatenate(
+            [np.bincount(at, y * inside, size), np.bincount(cell, y, size), own.ravel()]
+        )
+
+    for c in range(3):
+        y = levels[..., c].reshape(n, -1)[frame, cell].astype(np.float64)
+        scale = max(float(np.median(np.abs(y))), 1e-6)
+        y = y / scale
+        w = base.copy()
+        x = np.zeros(2 * size + 6 * n)
+        for _ in range(GLOW_ROUNDS):
+
+            def normal(x: F64, w: F64 = w) -> F64:
+                out = back(w * model(x)) + GLOW_RIDGE * x
+                out[:size] += GLOW_SMOOTH * rough(x[:size])
+                out[size : 2 * size] += GLOW_SMOOTH * rough(x[size : 2 * size])
+                return out
+
+            diag = back(w)
+            for i in range(6):
+                diag[2 * size + i :: 6] = np.bincount(frame, w * terms[:, i] ** 2, n)
+            diag += GLOW_RIDGE + 1e-3
+            diag[: 2 * size] += 4 * GLOW_SMOOTH
+            left = back(w * y) - normal(x)
+            z = left / diag
+            step = z.copy()
+            rz = float(left @ z)
+            enough = GLOW_DONE * max(float((base * y) @ y), 1e-30)
+            for _ in range(GLOW_STEPS):
+                q = normal(step)
+                a = rz / max(float(step @ q), 1e-30)
+                x += a * step
+                left -= a * q
+                z = left / diag
+                rz, last = float(left @ z), rz
+                if rz <= enough:
+                    break
+                step = z + rz / last * step
+            off = np.abs(y - model(x))
+            usual = 1.4826 * float(np.median(off))
+            w = base / (1.0 + (off / max(2.0 * usual, 1e-9)) ** 2)
+        way = x[:size] * band.ravel() * scale
+        out[..., c] = way.reshape(ch, cw)
+    return out
+
+
+def _marks(image: F32, covered: Mask) -> npt.NDArray[np.int64]:
+    """Well measurable stars of the stack, (n, 2) as y, x."""
+    grey = np.asarray(image.mean(axis=2), np.float32)
+    fine = grey - _blur(grey, 6.0)
+    top = np.asarray(cv2.dilate(fine, np.ones((11, 11), np.uint8)), np.float32)
+    inner = _shrink_mask(covered, 12)
+    h, w = grey.shape
+    inner[:12] = inner[h - 12 :] = False
+    inner[:, :12] = inner[:, w - 12 :] = False
+    if not inner.any():
+        return np.zeros((0, 2), np.int64)
+    noise = max(_mad(fine[inner]), 1e-3)
+    at = np.argwhere((fine == top) & (fine > 15 * noise) & (grey < 0.6 * ls.WHITE) & inner)
+    order = np.argsort(-fine[at[:, 0], at[:, 1]])[:MARKS]
+    return np.asarray(at[order], np.int64)
+
+
+def _centres(image: F32, at: npt.NDArray[np.int64]) -> F64:
+    """Of every mark its light's centre against the mark, (n, 2) as y, x."""
+    reach = np.arange(-3, 4)
+    box = image[at[:, 0, None, None] + reach[None, :, None], at[:, 1, None, None] + reach]
+    grey = box.astype(np.float64)
+    grey = np.maximum(grey - np.percentile(grey, 40.0, axis=(1, 2))[:, None, None], 0.0)
+    light = np.maximum(grey.sum(axis=(1, 2)), 1e-6)
+    out = np.empty((len(at), 2))
+    out[:, 0] = (grey * reach[None, :, None]).sum(axis=(1, 2)) / light
+    out[:, 1] = (grey * reach[None, None, :]).sum(axis=(1, 2)) / light
+    return out
+
+
+def _powers(x: F32 | F64, y: F32 | F64, size: tuple[int, int]) -> list[F64]:
+    u, v = x / size[0] * 2 - 1, y / size[1] * 2 - 1
+    return [np.asarray(u**i * v**j, np.float64) for i in range(4) for j in range(4 - i)]
+
+
+def _shifts(
+    moved: F32, stacked: F32, marks: npt.NDArray[np.int64]
+) -> Callable[[F32, F32], tuple[F32, F32]] | None:
+    """How far a turned frame's stars lie beside the stack's, as a smooth surface: the
+    lens is known to half a pixel only, and that blurs. None with too few stars."""
+    if len(marks) < 60:
+        return None
+    off = _centres(moved, marks) - _centres(stacked, marks)
+    h, w = stacked.shape
+    good = np.hypot(off[:, 0], off[:, 1]) < 1.5
+    terms = _powers(marks[:, 1].astype(np.float64), marks[:, 0].astype(np.float64), (w, h))
+    table = np.empty((len(marks), len(terms)))
+    for i, term in enumerate(terms):
+        table[:, i] = term
+    fits = np.zeros((2, len(terms)))
+    for _ in range(4):
+        if int(good.sum()) < 40:
+            return None
+        for a in range(2):
+            fits[a] = np.linalg.lstsq(table[good], off[good, a], rcond=None)[0]
+        left = np.hypot(off[:, 0] - table @ fits[0], off[:, 1] - table @ fits[1])
+        good = left < max(3.0 * float(np.median(left[good])), 0.05)
+
+    def shift(x: F32, y: F32) -> tuple[F32, F32]:
+        # Smooth: worked out on every 16th pixel.
+        gx, gy = x[::16, ::16], y[::16, ::16]
+        parts = _powers(gx, gy, (w, h))
+        out: list[F32] = []
+        for a in (1, 0):
+            coarse = np.zeros(gx.shape)
+            for i, part in enumerate(parts):
+                coarse += fits[a, i] * part
+            full = _resize(coarse.astype(np.float32), (x.shape[1], x.shape[0]), cv2.INTER_CUBIC)
+            out.append(np.minimum(np.maximum(full, -1.5), 1.5))
+        return out[0], out[1]
+
+    return shift
 
 
 @dataclass
@@ -372,13 +575,28 @@ def _stack(
     for i, (_, (level, _)) in enumerate(measured):
         levels[i] = level
     weights = _weights(levels, there)
-    del measured, levels
+    del measured
 
     ref = chosen[len(chosen) // 2].captured_at
     dec = _resize(turn.dec.reshape(turn.grid).astype(np.float32), size)
     moving = 1.0 - _blur((dec > POLE_DEC).astype(np.float32), 8 * k)
+    band = np.abs(_galactic_latitude(turn, sidereal_deg(ref, place.lon))) <= BAND_DEG
+    # The Milky Way's light first: every frame's background is measured without it.
+    c = cells.cell
+    cy = np.minimum(np.arange(cells.ch) * c + c // 2, h - 1)
+    cx = np.minimum(np.arange(cells.cw) * c + c // 2, w - 1)
+    sky_at = np.full((len(chosen), cells.ch, cells.cw), -1, np.int64)
+    fitted = _spread(len(chosen), GLOW_FRAMES)
+    for i in fitted:
+        f = chosen[i]
+        mx, my = _maps(turn, -(f.captured_at - ref).total_seconds())
+        x, y = mx[np.ix_(cy, cx)], my[np.ix_(cy, cx)]
+        on = (x >= 0) & (y >= 0) & (x < w) & (y < h) & (there > 0)
+        sky_at[i][on] = (y[on] // c).astype(np.int64) * cells.cw + (x[on] // c).astype(np.int64)
+    way = _glow(levels[fitted], weights[fitted], sky_at[fitted], band[np.ix_(cy, cx)])
+    del levels
     rest_of = set(_spread(len(chosen), REST_FRAMES))
-    result = np.zeros((h, w, 3), np.float32)
+    result = cells.full(way, cv2.INTER_LINEAR).copy()
     covered = np.zeros((h, w), dtype=np.bool_)
     sigma: F32 | None = None
     rest: F32 | None = None
@@ -402,24 +620,20 @@ def _stack(
                 img -= rest
             dt_s = (chosen[i].captured_at - ref).total_seconds()
             where = use
-            seen: F32 | None = None
-            if number > 0:
-                # The stack so far, turned back into this frame.
-                bx, by = _maps(turn, -dt_s)
-                seen = np.asarray(
-                    cv2.remap(result, bx, by, cv2.INTER_LINEAR, borderValue=0), np.float32
+            # The stack so far, turned back into this frame.
+            bx, by = _maps(turn, -dt_s)
+            seen = np.asarray(
+                cv2.remap(result, bx, by, cv2.INTER_LINEAR, borderValue=0), np.float32
+            )
+            if 0 < number < KNOWN_SKY_PASSES:
+                known = cv2.remap(
+                    covered.astype(np.float32), bx, by, cv2.INTER_LINEAR, borderValue=0
                 )
-                if number < KNOWN_SKY_PASSES:
-                    known = cv2.remap(
-                        covered.astype(np.float32), bx, by, cv2.INTER_LINEAR, borderValue=0
-                    )
-                    where = use & (np.asarray(known) > 0.99)
-                values, enough = cells.median(img - seen, where)
-            else:
-                values, enough = cells.median(img, where)
-            img -= cells.surface(values, enough, smooth)
+                where = use & (np.asarray(known) > 0.99)
+            values, enough = cells.median(img - seen, where)
+            img -= cells.across(values, enough, smooth)
             left: npt.NDArray[np.int16] | None = None
-            if keep_rest and seen is not None and i in rest_of:
+            if keep_rest and i in rest_of:
                 small = _resize(img - seen, half, cv2.INTER_AREA)
                 left = np.minimum(np.maximum(small, -32000.0), 32000.0).astype(np.int16)
             mx, my = _maps(turn, dt_s)
@@ -472,10 +686,74 @@ def _stack(
             add = _resize(fine, size) * (moving * use)[..., None]
             rest = np.asarray(add if rest is None else rest + add, np.float32)
         del lefts
-    if not covered.any():
+    if sigma is None or not covered.any():
         return None
-    band = np.abs(_galactic_latitude(turn, sidereal_deg(ref, place.lon))) <= BAND_DEG
-    image, shown = develop(result, covered, band)
+
+    # Once more on a grid twice as fine: the sky turns between the frames, so each falls on
+    # other pixels, and together they show more than one alone.
+    big = w * FINE, h * FINE
+    turn_fine = ds._Turn(place.sol, place.lat, big, fw * 2)
+    gy, gx = np.mgrid[: big[1], : big[0]].astype(np.float32)
+    gx /= FINE
+    gy /= FINE
+
+    def enlarge(img: F32, how: int = cv2.INTER_LINEAR) -> F32:
+        return np.asarray(cv2.remap(img, gx, gy, how, borderMode=cv2.BORDER_REPLICATE), np.float32)
+
+    first_mean = enlarge(result, cv2.INTER_CUBIC)
+    # Beside a star the finer grid is steeper than the mean it is compared with.
+    grey = result.mean(axis=2)
+    slope = np.asarray(cv2.morphologyEx(grey, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)))
+    bound = enlarge(np.asarray(CLIP_SIGMA * sigma + 1.0 * slope[..., None], np.float32))
+    marks = _marks(result, covered)
+
+    def finest(i: int) -> tuple[F32, F32] | None:
+        img = load(chosen[i])
+        if img is None:
+            return None
+        if rest is not None:
+            img -= rest
+        dt_s = (chosen[i].captured_at - ref).total_seconds()
+        bx, by = _maps(turn, -dt_s)
+        seen = cv2.remap(result, bx, by, cv2.INTER_LINEAR, borderValue=0)
+        values, enough = cells.median(np.asarray(img - seen, np.float32), use)
+        img -= cells.across(values, enough, PASSES[-1])
+        mx, my = _maps(turn, dt_s)
+        moved = np.asarray(cv2.remap(img, mx, my, cv2.INTER_CUBIC, borderValue=0), np.float32)
+        fx, fy = _maps(turn_fine, dt_s)
+        out = np.empty((big[1], big[0], 3), np.float32)
+        for c in range(3):
+            # Every colour by itself, all onto the stack's green: the lens bends blue and
+            # red light a little differently, which gave stars a blue and a red side.
+            shift = _shifts(moved[..., c], result[..., 1], marks)
+            cx, cy = fx, fy
+            if shift is not None:
+                ox, oy = shift(gx, gy)
+                px, py = (gx + ox) * FINE, (gy + oy) * FINE
+                cx = np.asarray(cv2.remap(fx, px, py, cv2.INTER_LINEAR, borderValue=-1e4))
+                cy = np.asarray(cv2.remap(fy, px, py, cv2.INTER_LINEAR, borderValue=-1e4))
+            out[..., c] = cv2.remap(
+                img[..., c], cx / FINE, cy / FINE, cv2.INTER_LANCZOS4, borderValue=0
+            )
+        weight = np.maximum(cells.full(weights[i], cv2.INTER_LINEAR), 0.0) * feather
+        turned = cv2.remap(weight, fx / FINE, fy / FINE, cv2.INTER_LINEAR, borderValue=0)
+        return out, np.asarray(turned, np.float32)
+
+    total = np.zeros((big[1], big[0], 3), np.float32)
+    kept = np.zeros((big[1], big[0], 3), np.float32)
+    for one in _each(pool, finest, list(range(len(chosen)))):
+        if one is None:
+            continue
+        moved, turned = one
+        weight = np.empty_like(moved)
+        weight[:] = turned[..., None]
+        weight *= np.abs(moved - first_mean) <= bound
+        total += moved * weight
+        kept += weight
+    fine_sky = enlarge(covered.astype(np.float32)) > 0.5
+    fine = np.where(kept > 1e-6, total / np.maximum(kept, 1e-6), first_mean).astype(np.float32)
+    fine[~fine_sky] = 0.0
+    image, shown = develop(fine, fine_sky, enlarge(band.astype(np.float32)) > 0.5)
     ds.log_line(
         used, chosen[0].captured_at, chosen[-1].captured_at,
         f"linear frames ({len(clear)} of {len(frames)} with a clear sky)", True, shown,
@@ -485,20 +763,35 @@ def _stack(
 
 
 def _gradient(image: F32, covered: Mask, band: Mask, k: float) -> F32:
-    """The light left in the stack, from the sky off the Milky Way and carried across it."""
+    """The light left in the stack, measured off the Milky Way: a surface of the second
+    degree over the whole sky and, off the Milky Way, what is left of it. Under the Milky
+    Way only the surface counts: bridging it from its sides took half of it away."""
     h, w = covered.shape
     cells = _Cells((w, h), max(4, round(GRAD_CELL * k)))
     values, there = cells.median(image, covered & ~band)
-    if not there.any():
+    if int(there.sum()) < 12:
         values, there = cells.median(image, covered)
-    top = np.zeros(values.shape, np.float32)
-    bottom = np.zeros(there.shape, np.float32)
-    # Wider surfaces count only where the narrow one has nothing.
-    for times, share in ((1.0, 1.0), (3.0, 0.03), (9.0, 0.001)):
-        sigma = times * GRAD_SIGMA * k / cells.cell
-        top += share * _blur(values * there[..., None], sigma)
-        bottom += share * _blur(there, sigma)
-    return cells.full(np.asarray(top / np.maximum(bottom, 1e-9)[..., None], np.float32))
+    yy, xx = np.mgrid[: cells.ch, : cells.cw]
+    u, v = xx / max(cells.cw - 1, 1) * 2 - 1, yy / max(cells.ch - 1, 1) * 2 - 1
+    terms = np.empty((cells.ch, cells.cw, 6))
+    for i, term in enumerate((np.ones_like(u), u, v, u * u, u * v, v * v)):
+        terms[..., i] = term
+    known = there > 0
+    surface = np.zeros(values.shape, np.float32)
+    if int(known.sum()) >= 12:
+        for c in range(3):
+            y = values[..., c][known].astype(np.float64)
+            weight = np.ones(len(y))
+            fit = np.zeros(6)
+            for _ in range(5):
+                fit = np.linalg.lstsq(terms[known] * weight[:, None], y * weight, rcond=None)[0]
+                off = np.abs(y - terms[known] @ fit)
+                weight = 1.0 / (1.0 + off / max(2.0 * float(np.median(off)), 1e-6))
+            surface[..., c] = terms @ fit
+    sigma = GRAD_SIGMA * k / cells.cell
+    left = _blur(np.asarray((values - surface) * there[..., None], np.float32), sigma)
+    left /= np.maximum(_blur(there, sigma), 0.4)[..., None]
+    return cells.full(np.asarray(surface + left, np.float32))
 
 
 def _star_gains(image: F32, inner: Mask, k: float) -> tuple[float, float]:
@@ -514,40 +807,168 @@ def _star_gains(image: F32, inner: Mask, k: float) -> tuple[float, float]:
     return min(max(red, 0.5), 2.0), min(max(blue, 0.5), 2.0)
 
 
+def _circle(covered: Mask) -> tuple[int, int, float]:
+    """The centre and radius of the largest circle inside the sky and the frame."""
+    h, w = covered.shape
+    padded = np.zeros((h + 2, w + 2), np.uint8)
+    padded[1:-1, 1:-1] = covered
+    far = np.asarray(cv2.distanceTransform(padded, cv2.DIST_L2, 5), np.float32)[1:-1, 1:-1]
+    # Under a clear sky as wide as the frame many are as large: the one nearest the middle.
+    yy, xx = np.mgrid[:h, :w]
+    away = np.hypot(xx - (w - 1) / 2, yy - (h - 1) / 2)
+    y, x = divmod(int(np.argmin(np.where(far >= far.max() - 1.0, away, np.inf))), w)
+    return x, y, float(far[y, x])
+
+
+def _cut(picture: F32, covered: Mask, k: float) -> U8:
+    """The circle as a square picture, black around it."""
+    x, y, radius = _circle(covered)
+    radius = max(radius - RIM * k, radius / 2)
+    half = math.ceil(radius + 2 * RIM_SOFT * k)
+    h, w = covered.shape
+    out = np.zeros((2 * half, 2 * half, 3), np.uint8)
+    top, left = max(y - half, 0), max(x - half, 0)
+    part = picture[top : min(y + half, h), left : min(x + half, w)]
+    ph, pw = part.shape[:2]
+    yy, xx = np.ogrid[top : top + ph, left : left + pw]
+    inside = (radius - np.hypot(xx - x, yy - y)) / max(RIM_SOFT * k, 1.0)
+    fade = np.minimum(np.maximum(inside, 0.0), 1.0)[..., None]
+    oy, ox = top - (y - half), left - (x - half)
+    out[oy : oy + ph, ox : ox + pw] = (part * fade * 255.0).astype(np.uint8)
+    return out
+
+
+def _bounded(x: F32, low: float, high: float) -> F32:
+    return np.asarray(np.minimum(np.maximum(x, low), high), np.float32)
+
+
+def _wide(img: F32, sigma: float) -> F32:
+    """`_blur`, a wide one worked out at a reduced size."""
+    f = max(1, int(sigma // 4))
+    h, w = img.shape[:2]
+    if f == 1 or min(h, w) < 8 * f:
+        return _blur(img, sigma)
+    small = _blur(_resize(img, (w // f, h // f), cv2.INTER_AREA), sigma / f)
+    return _resize(small, (w, h), cv2.INTER_CUBIC)
+
+
+def _between(img: F32, free: F32, sigma: float) -> tuple[F32, F32]:
+    """A blur over the pixels without stars, and how much of it was free."""
+    share = _wide(free, sigma)
+    if img.ndim == 3:
+        return np.asarray(
+            _wide(np.asarray(img * free[..., None], np.float32), sigma)
+            / np.maximum(share, 1e-3)[..., None],
+            np.float32,
+        ), share
+    top = _wide(np.asarray(img * free, np.float32), sigma)
+    return np.asarray(top / np.maximum(share, 1e-3), np.float32), share
+
+
+def _starless(grey: F32, covered: Mask, off: Mask, k: float) -> F32:
+    """1 where no star is. Found at the frames' own resolution, brighter ones wider."""
+    h, w = grey.shape
+    half = (max(round(w / k), 8), max(round(h / k), 8))
+    small = _resize(grey, half, cv2.INTER_AREA)
+    near = np.asarray(cv2.medianBlur(cv2.medianBlur(small, 5), 5), np.float32)
+    above = small - _blur(near, 4.0)
+    dark = _resize(off.astype(np.float32), half, cv2.INTER_AREA) > 0.5
+    if not dark.any():
+        dark = np.ones_like(dark)
+    above -= float(np.median(above[dark]))
+    noise = max(_mad(above[dark]), 1e-3)
+    mask = np.zeros(above.shape, np.uint8)
+    for times, px in STAR_WIDTHS:
+        found = np.asarray(cv2.dilate((above > times * noise).astype(np.uint8), _ellipse(px)))
+        mask = np.maximum(mask, found)
+    full = np.asarray(cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST))
+    return np.asarray((full == 0) & covered, np.float32)
+
+
+def _shown_glow(image: F32, free: F32, covered: Mask, band: Mask, off: Mask, k: float) -> F32:
+    """The Milky Way over a dark, slightly blue sky, 0 to 1: what lies between the stars, by
+    sizes; each size is raised, and what is not above its own noise is left out."""
+    grey = np.asarray(image.mean(axis=2), np.float32)
+    layers = [_between(grey, free, size * k) for size, _ in GLOW_SIZES]
+    levels = [layers[-1][0]]
+    for level, share in reversed(layers[:-1]):  # where stars leave nothing, the wider one
+        known = np.minimum(share / 0.25, 1.0)
+        levels.append(np.asarray(levels[-1] * (1.0 - known) + level * known, np.float32))
+    levels.reverse()
+    glow = levels[-1].copy()
+    for i, (_, gain) in enumerate(GLOW_SIZES[:-1]):
+        part = levels[i] - levels[i + 1]
+        noise = max(_mad(np.asarray(part[off][::7], np.float32)), 1e-6)
+        glow += gain * part * (part * part / (part * part + noise * noise))
+    glow -= float(np.median(glow[off][::7]))
+    way = covered & band
+    high = float(np.percentile(glow[way if way.any() else covered][::7], 99.3))
+    low = float(np.percentile(glow[covered][::7], 22.0))
+    # Without a Milky Way (or with one that drowns) the noise is not blown up to one.
+    span = max(high - low, 6.0 * _mad(np.asarray(glow[off][::7], np.float32)), 1e-3)
+    level = _bounded(np.asarray((glow - low) / span, np.float32), -0.3, 1.6)
+    level = np.maximum((1.0 / (1.0 + np.exp(-(level - 0.55) * 4.0)) - 0.05) / 0.95, 0.0)
+    tint = _between(image, free, 16 * k)[0]
+    tint -= tint.mean(axis=2, keepdims=True)
+    there = covered.astype(np.float32)
+    cast = _wide(np.asarray(tint * there[..., None], np.float32), 75 * k)
+    cast /= np.maximum(_wide(there, 75 * k), 0.05)[..., None]
+    colour = _bounded(np.asarray((tint - 0.8 * cast) / span, np.float32), -0.35, 0.35)
+    tone = np.array(GLOW_COLOUR, np.float32) + colour
+    sky = np.array(SKY_COLOUR, np.float32)
+    return _bounded(np.asarray(sky + GLOW_SHOWN * level[..., None] * tone, np.float32), 0.0, 1.0)
+
+
+def _shown_stars(image: F32, free: F32, off: Mask, k: float) -> F32:
+    """The stars as fine points in their own colours, 0 to 1."""
+    stars = np.asarray(image - _between(image, free, 5 * k)[0], np.float32)
+    grey = np.asarray(stars.mean(axis=2), np.float32)
+    noise = max(_mad(np.asarray(grey[off][::7], np.float32)), 1e-3)
+    # A star is wider than a pixel of noise.
+    sure = _bounded(_blur(grey, 0.8 * k) / (2.2 * noise), 0.0, 1.0) ** 2
+    light = np.asarray(np.maximum(grey - noise, 0.0) * sure + 1e-3, np.float32)
+    # Richardson-Lucy with a small Gaussian: takes back what the lens and turning blurred.
+    sharp = light.copy()
+    for _ in range(STAR_SHARP):
+        ratio = light / np.maximum(_blur(sharp, STAR_BLUR * k), 1e-3)
+        sharp *= _blur(np.asarray(ratio, np.float32), STAR_BLUR * k)
+    # A star has one colour: its light over its own area. Faint ones, mostly noise, are white.
+    weight = np.minimum(light / (5 * noise), 1.0)[..., None]
+    own = _blur(np.asarray(np.maximum(stars, 0.0) * weight, np.float32), 1.8 * k)
+    colour = np.asarray(own / np.maximum(own.mean(axis=2, keepdims=True), 1e-3), np.float32)
+    colour = _bounded(np.asarray(1.0 + (colour - 1.0) * STAR_COLOUR, np.float32), 0.25, 2.2)
+    known = np.asarray(np.minimum(light / (9 * noise), 1.0), np.float32)
+    known = _blur(np.asarray(cv2.dilate(known, np.ones((3, 3), np.uint8)), np.float32), 0.75 * k)
+    colour = np.asarray(1.0 + (colour - 1.0) * known[..., None], np.float32)
+    colour /= np.maximum(colour.max(axis=2, keepdims=True), 1.0)
+    white = max(float(np.percentile(sharp[off][::7], 99.93)), 1e-3)
+    bent = np.arcsinh(sharp / white / STAR_SOFT) / math.asinh(1.0 / STAR_SOFT)
+    shown = _bounded(np.asarray(bent, np.float32), 0.0, 1.0) ** 1.35
+    return _bounded(np.asarray(1.15 * shown[..., None] * colour, np.float32), 0.0, 1.0)
+
+
 def develop(linear: F32, covered: Mask, band: Mask) -> tuple[U8, list[tuple[float, float]]]:
     """The picture for `deepstack.jpg`, and each channel's sky and white value."""
     k = covered.shape[1] / BASE_WIDTH
-    out = np.zeros(linear.shape, dtype=np.uint8)
+    if not covered.any():
+        return np.zeros(linear.shape, dtype=np.uint8), []
     inner = _shrink_mask(covered, 20 * k)
     if not inner.any():
         inner = covered
-    if not inner.any():
-        return out, []
-    image = linear - _gradient(linear, covered, band, k)
-    off = inner & ~band
+    off = covered & ~band
     if not off.any():
-        off = inner
+        off = covered
+    image = linear - _gradient(linear, covered, band, k)
+    image[~covered] = 0.0
     for c in range(3):
         image[..., c] -= float(np.median(image[..., c][off]))
     red, blue = _star_gains(image, inner, k)
     image[..., 0] *= red
     image[..., 2] *= blue
     image[~covered] = 0.0
-    grey = np.asarray(image.mean(axis=2), np.float32)
-    white = max(float(np.percentile(grey[inner], ds.HIGH_PCT)), 1e-3)
-    # The colour is smoothed, the brightness is not; wide casts are damped.
-    tint = np.asarray(
-        cv2.bilateralFilter(np.asarray(image - grey[..., None], np.float32), 9, 0.035 * white, 3),
-        np.float32,
-    )
-    there = covered.astype(np.float32)
-    bound = 0.07 * white
-    limited = np.minimum(np.maximum(tint, -bound), bound) * there[..., None]
-    wide = _blur(np.asarray(limited, np.float32), TINT_SIGMA * k)
-    wide /= np.maximum(_blur(there, TINT_SIGMA * k), 0.05)[..., None]
-    image = grey[..., None] + tint - TINT_OFF * wide
-    bent = np.arcsinh(image / white / SOFT) / math.asinh(1.0 / SOFT)
-    edge = _blur(_shrink_mask(covered, 30 * k).astype(np.float32), 14 * k) * there
-    lit = np.minimum(np.maximum(SKY_AT + (1.0 - SKY_AT) * bent, 0.0), 1.0)
-    out[:] = (lit * edge[..., None] * 255.0).astype(np.uint8)
-    return out, [(0.0, white / red), (0.0, white), (0.0, white / blue)]
+    free = _starless(np.asarray(image.mean(axis=2), np.float32), covered, off, k)
+    under = _shown_glow(image, free, covered, band, off, k)
+    over = _shown_stars(image, free, off, k)
+    white = max(float(np.percentile(image.mean(axis=2)[inner], ds.HIGH_PCT)), 1e-3)
+    picture = np.asarray(1.0 - (1.0 - under) * (1.0 - over), np.float32)
+    return _cut(picture, covered, k), [(0.0, white / red), (0.0, white), (0.0, white / blue)]

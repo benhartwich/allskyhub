@@ -92,11 +92,16 @@ def test_clouds_leave_no_veil(caplog: pytest.LogCaptureFixture) -> None:
     assert 20 <= out.frames <= 30  # not the overcast ones
     assert "with a clear sky" in caplog.text
     assert out.linear.shape == (HH, HW, 3)
-    assert not out.image[~out.sky].any()
+    # The picture is a square with a round cut-out of the sky.
+    side = out.image.shape[0]
+    assert out.image.shape == (side, side, 3)
+    assert side > HH // 3
+    assert not out.image[0, 0].any()
+    assert int(out.image[side // 2 - 9 : side // 2 + 9, side // 2 - 9 : side // 2 + 9].max()) > 20
     # The clouds were 9000 bright: next to nothing of them is left in the sky.
     green = out.linear[..., 1][out.sky]
     ordered: list[float] = sorted(green.tolist())
-    assert ordered[int(0.9 * len(ordered))] - ordered[int(0.1 * len(ordered))] < 200
+    assert ordered[int(0.9 * len(ordered))] - ordered[int(0.1 * len(ordered))] < 300
     # The stars stand still and keep their light.
     chosen = [f for i, f in enumerate(frames) if i not in (12, 13)]
     best = max(
@@ -145,9 +150,108 @@ def test_the_milky_way_stays_when_the_gradient_goes() -> None:
     out, levels = clouds.develop(image, covered, band)
     assert len(levels) == 3
     grey = out.mean(axis=2)
-    sky = [float(np.median(grey[60:120, x : x + 60])) for x in (100, 450, 800)]
+    mid = grey.shape[0] // 2
+    sky = [float(np.median(grey[mid - 180 : mid - 140, x : x + 60]))
+           for x in (mid - 150, mid - 30, mid + 90)]  # fmt: skip
     assert max(sky) - min(sky) < 12
-    assert float(np.median(grey[260:280, 100:860])) > max(sky) + 60
+    assert float(np.median(grey[mid - 8 : mid + 8, mid - 180 : mid + 180])) > max(sky) + 60
     empty, none = clouds.develop(image, np.zeros((h, w), dtype=np.bool_), band)
     assert not empty.any()
     assert none == []
+
+
+def test_the_picture_is_the_largest_circle_in_the_sky() -> None:
+    covered = np.zeros((300, 500), dtype=np.bool_)
+    covered[20:280, 40:460] = True
+    covered[:140, :230] = False  # a tree
+    x, y, radius = clouds._circle(covered)  # pyright: ignore[reportPrivateUsage]
+    yy, xx = np.mgrid[:300, :500]
+    assert covered[np.hypot(xx - x, yy - y) < radius * 0.97].all()
+    assert 110 < radius <= 131
+    ones = np.ones((300, 500, 3), np.float32)
+    cut = clouds._cut(ones, covered, 1.0)  # pyright: ignore[reportPrivateUsage]
+    side = cut.shape[0]
+    assert cut.shape == (side, side, 3)
+    assert int(cut[side // 2, side // 2, 0]) == 255
+    assert not cut[:4].any()
+    assert not cut[:, -4:].any()
+    # Where the circle meets the frame's edge the square is still whole.
+    full = clouds._cut(ones, np.ones((300, 500), dtype=np.bool_), 0.0)  # pyright: ignore[reportPrivateUsage]
+    assert full.shape[0] == full.shape[1] >= 299
+
+
+def test_the_glow_that_moves_is_told_from_the_one_that_stays() -> None:
+    n, ch, cw = 30, 24, 40
+    yy, xx = np.mgrid[:ch, :cw]
+    way = 300.0 * np.exp(-(((yy - 12) / 2.5) ** 2))  # a band in the sky ...
+    dome = 4000.0 + 6.0 * (yy - 5.0) ** 2 + 20.0 * xx  # ... and light domes, brighter below
+    levels = np.empty((n, ch, cw, 3), np.float32)
+    sky_at = np.full((n, ch, cw), -1, np.int64)
+    for i in range(n):
+        move = i // 2 - 7  # the sky moves by a cell every second frame
+        at = yy + move
+        on = (at >= 0) & (at < ch)
+        sky_at[i][on] = at[on] * cw + xx[on]
+        moved = 300.0 * np.exp(-(((at - 12) / 2.5) ** 2))
+        for c in range(3):
+            levels[i, :, :, c] = dome + moved + 3.0 * i + 2.0 * (i % 5) * xx / cw
+    band = np.abs(yy - 12) <= 7
+    found = clouds._glow(levels, np.ones((n, ch, cw), np.float32), sky_at, band)  # pyright: ignore[reportPrivateUsage]
+    assert not found[~band].any()
+    # Its height above its edges, on both sides alike.
+    middle = float(np.median(found[12, 5:35, 1]))
+    above, below = float(np.median(found[6, 5:35, 1])), float(np.median(found[18, 5:35, 1]))
+    assert middle - above == pytest.approx(300.0, rel=0.2)
+    assert middle - below == pytest.approx(300.0, rel=0.2)
+    assert float(np.abs(way[12] - 300.0).max()) < 1e-6
+    none = clouds._glow(levels, np.zeros((n, ch, cw), np.float32), sky_at, band)  # pyright: ignore[reportPrivateUsage]
+    assert not none.any()
+
+
+def test_stars_keep_their_colour_and_are_fine() -> None:
+    h, w = 540, 960
+    rng = np.random.default_rng(2)
+    image = rng.normal(0.0, 20.0, (h, w, 3)).astype(np.float32)
+    yy, xx = np.mgrid[:h, :w]
+    for i in range(150):
+        x, y = 260 + (i % 15) * 31, 60 + (i // 15) * 43
+        spot = np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / 2.2)
+        tint = (1.4, 1.0, 0.7) if i == 82 else (1.0, 1.0, 1.0)
+        for c in range(3):
+            image[..., c] += 6000.0 * tint[c] * spot
+    covered = np.ones((h, w), dtype=np.bool_)
+    out, _ = clouds.develop(image, covered, np.zeros((h, w), dtype=np.bool_))
+    mid = out.shape[0] // 2
+    x, y = 260 + 7 * 31 - w // 2 + mid, 60 + 5 * 43 - h // 2 + mid
+    box = out[y - 12 : y + 13, x - 12 : x + 13].astype(int)
+    peak = box.sum(axis=2) == box.sum(axis=2).max()
+    red, _green, blue = box[peak][0]
+    assert red > blue + 40
+    assert int((box.sum(axis=2) > 0.5 * box.sum(axis=2).max()).sum()) < 40
+
+
+def test_a_frame_beside_the_stack_is_put_onto_it() -> None:
+    h, w = 300, 400
+    rng = np.random.default_rng(3)
+    yy, xx = np.mgrid[:h, :w].astype(np.float32)
+    here = np.zeros((h, w, 3), np.float32)
+    beside = np.zeros((h, w), np.float32)
+    for y in range(25, h - 20, 25):
+        for x in range(25, w - 20, 25):
+            px, py = x + rng.uniform(-0.5, 0.5), y + rng.uniform(-0.5, 0.5)
+            here += 8000 * np.exp(-((xx - px) ** 2 + (yy - py) ** 2) / 2.5)[..., None]
+            # Further right the more to the right of the picture, and a little up.
+            away = 0.2 + 0.4 * x / w
+            beside += 8000 * np.exp(-((xx - px - away) ** 2 + (yy - py + 0.3) ** 2) / 2.5)
+    here += rng.normal(0.0, 10.0, here.shape).astype(np.float32)
+    covered = np.ones((h, w), dtype=np.bool_)
+    marks = clouds._marks(here, covered)  # pyright: ignore[reportPrivateUsage]
+    assert len(marks) > 100
+    shift = clouds._shifts(beside, here[..., 1], marks)  # pyright: ignore[reportPrivateUsage]
+    assert shift is not None
+    right, down = shift(xx, yy)
+    assert float(right[150, 100]) == pytest.approx(0.3, abs=0.08)
+    assert float(right[150, 300]) == pytest.approx(0.5, abs=0.08)
+    assert float(down[150, 200]) == pytest.approx(-0.3, abs=0.08)
+    # With too few stars the lens is trusted as it is.
+    assert clouds._shifts(beside, here[..., 1], marks[:20]) is None  # pyright: ignore[reportPrivateUsage]

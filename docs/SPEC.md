@@ -561,16 +561,32 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
     stack and the background leave, and are taken off, except within 3.5° of the pole.
   - *Clouds.* In cells of 16 px a frame counts less the brighter it is than that place of
     the camera is when clear (the 15th percentile over the frames, from 12 % on), the
-    patchier and the noisier. A place whose weight is below 30 % of the usual stays black,
-    and the edge fades out.
+    patchier and the noisier. A place whose weight is below 30 % of the usual stays black.
+  - *The Milky Way's glow* is told from the sky's before anything is taken off: over up to
+    60 frames the cells' levels are fitted as the sum of what stands still in the camera
+    (light domes, vignetting), a surface of the second degree per frame (haze) and what
+    moves with the stars; the last counts within 17° of the Milky Way's plane only.
   - *Background.* Five passes: each frame's background is the median in those cells after
-    the stack of the pass before was taken off, smoothed over 10, 6, 4, 3 and 3 cells, so
-    the Milky Way's glow stays in the stack. Values more than 2.7 standard deviations from
-    the pass before are left out. There is no division by the median.
-  - *Picture.* `deepstack-linear.tif` is this stack as it is. For `deepstack.jpg` the
-    sky's last gradient is fitted more than 17° from the Milky Way's plane and carried
-    across it, red and blue are set so that the stars are white on average, wide colour
-    casts are damped to a quarter, and the arcsinh curve shows the sky at 0.11 of white.
+    the stack of the pass before (in the first, the Milky Way's glow) was taken off,
+    smoothed over 10, 6, 4, 3 and 3 cells, so the glow stays in the stack. Values more than
+    2.7 standard deviations from the pass before are left out. There is no division by the
+    median.
+  - *Fine pass.* `deepstack-linear.tif` is this stack as it is. For the picture the frames
+    are averaged once more on a grid twice as fine; the sky turns between them, so together
+    they show more than one alone. In each frame red, green and blue are first put onto the
+    stack's stars by themselves (a surface of the third degree through up to 800 stars):
+    the lens is known to half a pixel only and bends the colours differently.
+  - *Picture.* The sky's last gradient is taken off (a surface of the second degree fitted
+    off the Milky Way; off it also what is left there), and red and blue are set so that
+    the stars are white on average. Stars and glow are then shown apart. The glow is what
+    lies between the stars, split into sizes from 2 to 40 px; each size is raised and left
+    out where it is not above its noise, and the sum gets a curve of its own over a dark,
+    slightly blue sky, which is a choice and not measured. The stars are sharpened (three
+    steps of Richardson-Lucy, σ 0.65 px), with an arcsinh curve and their own colours raised
+    by a factor of 1.7. Nothing is painted in: no star map, no picture of the Milky Way.
+    The picture is square and shows the largest circle that lies wholly
+    inside the stack's sky (34 px in from its edge), so trees and cloudy edges leave no
+    ragged outline.
 - **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default
   off): the horizon unwrapped as a 360° strip from 0° up to 40° altitude through the lens
   (§4.8), north at the left edge, east to its right, one video frame per night frame. Below

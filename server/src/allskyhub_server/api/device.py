@@ -57,6 +57,7 @@ from allskyhub_server.auth.accounts import DEFAULT_EVENT_KEEP_DAYS
 from allskyhub_server.auth.hub_keys import HubKeys
 from allskyhub_server.devices import (
     aircraft,
+    aurora_check,
     labels,
     local_access,
     meteor_pairs,
@@ -810,7 +811,7 @@ async def _handle(
     elif isinstance(body, Products):
         await _on_products(body, conn, maker, registry)
     elif isinstance(body, Event):
-        await _on_event(body, conn, maker, registry, notifier, store)
+        await _on_event(body, conn, maker, registry, notifier, store, kp)
     elif isinstance(body, EventLabel):
         async with maker() as db:
             await labels.from_device(db, conn.device_id, body)
@@ -1000,6 +1001,7 @@ async def _on_event(
     registry: ConnectionRegistry,
     notifier: Notifier,
     store: ImageStore,
+    kp: KpCache,
 ) -> None:
     """SPEC §6.4: upsert by the device's stable id (events are resent after a reconnect);
     fetch the thumbnail right away, the full picture when someone opens it (or right away
@@ -1014,6 +1016,8 @@ async def _on_event(
         # SPEC §6.4 imported: kept with the data, where push and Discord look for it.
         "data": _bounded(dict(body.data)) | ({"imported": True} if body.imported else {}),
     }
+    # SPEC §7.14: before anyone is told of it. Fetched outside the database session.
+    activity = await kp.get() if body.kind == "aurora" and not body.imported else None
     async with maker() as db:
         if not await _still_paired(db, conn.device_id):
             return
@@ -1056,9 +1060,16 @@ async def _on_event(
             .where(EventRecord.device_id == conn.device_id, EventRecord.event_id == body.id)
             .execution_options(populate_existing=True)
         )
+        relabelled = (
+            stored is not None
+            and activity is not None
+            and await aurora_check.judge(db, stored, activity)
+        )
         await db.commit()
     if stored is None:
         return
+    if relabelled:
+        labels.deliver_later(maker, registry, conn.device_id)
     if replaced:
         # Never serve (or let browsers cache) the old picture under the new revision.
         for variant in EventVariant:

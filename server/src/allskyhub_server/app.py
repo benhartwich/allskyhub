@@ -50,6 +50,7 @@ from allskyhub_server.billing.paddle import Paddle
 from allskyhub_server.db import create_engine, create_sessionmaker
 from allskyhub_server.devices import (
     aircraft,
+    aurora_check,
     bright_satellites,
     domains,
     gmn,
@@ -352,6 +353,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             asyncio.create_task(app.state.youtube.run_forever()),
             asyncio.create_task(app.state.aircraft.run_forever()),
             asyncio.create_task(StallWatch().run_forever()),
+            asyncio.create_task(
+                aurora_check.run_forever(
+                    app.state.sessionmaker, app.state.kp, app.state.connections
+                )
+            ),  # SPEC §7.14
             asyncio.create_task(
                 CloudPairs(
                     app.state.sessionmaker, app.state.images, app.state.connections

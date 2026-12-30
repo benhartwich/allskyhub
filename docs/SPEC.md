@@ -1924,6 +1924,29 @@ once push is on.
 Recognising drops on the dome in the image itself follows once there are frames of a wet
 dome to tune it on; until then only the sensor counts.
 
+### 7.14 Aurora cross-check (proposal, 2026-12-30)
+
+The camera recognises aurora by its colour alone (§6.4 `aurora`): green, structured, low in
+the sky. Cloud lit from below, moonlit cloud and a white balance that is off can look the
+same; the reference camera reported seven "auroras" in two nights with a Kp between 2 and
+4.3. Without a geomagnetic storm there is no aurora at mid latitudes, so the hub compares
+every `aurora` event with NOAA's planetary Kp index (public domain; the list the aurora box
+on public pages already uses, about a week back and three days ahead, three hours a value).
+
+An aurora is possible when the highest Kp from three hours before the event to three hours
+after it reaches `(65 − |geomagnetic latitude|) / 2.2 − 2`: the rule of the public page for
+the eye, less 2, because a camera sees aurora fainter and lower. The latitude is that of the
+centred dipole, not the geographic one. If it is not possible, the event gets the automatic
+label `false_positive`/`other` with detail `zu ruhiges Erdmagnetfeld (Kp)` (§6.4 Labels),
+which goes to the camera with `label_event`: it then counts nowhere (summary, pushes, public
+page, statistics) and stays in the list of dismissed events. The hub checks an event when it
+arrives, before anyone is told of it, and all events of the last six days once an hour, as
+NOAA's values are estimates at first; when they rise enough the label is taken off again.
+Labels set by the owner win as always.
+
+Not checked and never labelled: imported events, cameras without a place, and events the
+values do not cover (NOAA unreachable). The detector itself is unchanged.
+
 ## 8. Updates
 
 Signed update packages (agent and profiles), installed by the device itself into an

@@ -6,7 +6,7 @@ shows nothing when NOAA is unreachable."""
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 import httpx
@@ -29,6 +29,9 @@ class KpDay:
 class KpForecast:
     now: float | None  # the latest observed or estimated Kp
     days: list[KpDay]
+    # Every value NOAA lists, about a week back and three days ahead: the start of its three
+    # hours (UTC) and the Kp (SPEC §7.14).
+    values: list[tuple[dt.datetime, float]] = field(default_factory=list[tuple[dt.datetime, float]])
 
 
 def parse(payload: Any, today: dt.date) -> KpForecast:
@@ -60,7 +63,10 @@ def parse(payload: Any, today: dt.date) -> KpForecast:
         if old is None or kp > old.kp:
             by_day[day] = KpDay(day, kp, predicted or (old is not None and old.predicted))
     days = [by_day[d] for d in sorted(by_day)][:3]
-    return KpForecast(current[-1] if current else None, days)
+    values = [
+        (w.astimezone(dt.UTC) if w.tzinfo else w.replace(tzinfo=dt.UTC), kp) for w, kp, _ in rows
+    ]
+    return KpForecast(current[-1] if current else None, days, values)
 
 
 def needed_kp(latitude: float) -> float:

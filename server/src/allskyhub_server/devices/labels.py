@@ -126,6 +126,18 @@ async def set_auto(
     return True
 
 
+async def clear_auto(db: AsyncSession, event: EventRecord, at: dt.datetime) -> bool:
+    """Takes an automatic label off again when what spoke for it no longer holds; never the
+    owner's. The camera gets it with ``deliver``. The caller commits."""
+    if not event.label_auto or event.label is None:
+        return False
+    event.label = event.label_reason = event.label_detail = None
+    event.labelled_at = at
+    event.label_pending = True
+    await stats.refresh_night(db, event.device_id, event.night_id)
+    return True
+
+
 async def from_device(db: AsyncSession, device_id: str, body: EventLabel) -> bool:
     """`event_label` from the camera: taken if it wins over the stored one
     (``EventLabel.replaces``, the same rule on both sides). Commits."""

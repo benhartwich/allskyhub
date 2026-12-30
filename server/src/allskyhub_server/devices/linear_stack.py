@@ -2,11 +2,12 @@
 frames", §4.15 "Who stacks").
 
 For a night whose linear frames the hub fetched (devices/linear_fetch.py) it builds the
-stack with the code the camera uses (packages/stack): once the night is over and every
+stack (packages/stack, clouds.py): once the night is over and every
 linear frame the camera named is here, or two days after the night from those that came.
 With fewer than 20 frames that pass the tests there is none. The result is listed as the
 night's products ``deepstack.jpg`` and ``deepstack-linear.tif``; the linear frames go
-three days after.
+three days after. Of a night with enough frames under a clear sky it takes every dark,
+moonless one and lets the stars in them decide (packages/stack, clouds.py).
 
 The hub has neither the camera's sky mask nor its profile's image circle (SPEC §4.7 keeps
 both on the camera): it stacks inside the default circle.
@@ -34,6 +35,7 @@ from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.station_solve import from_orientation
 from allskyhub_server.models import Device, Frame, LinearNight, Product, SkySample
 from allskyhub_solve.solve import Solution
+from allskyhub_stack import clouds
 from allskyhub_stack import deepstack as ds
 from allskyhub_stack import linear as ls
 
@@ -44,6 +46,7 @@ INTERVAL_S = 600.0
 GIVE_UP = dt.timedelta(days=2)
 # SPEC §5.2: the linear frames stay three days after the stack.
 KEEP_AFTER = dt.timedelta(days=3)
+TRIES = 3  # a stack that fails takes minutes: not every INTERVAL_S for good
 THUMB_WIDTH = 400  # as the camera's product thumbnails
 BUILT, NONE = "built", "none"
 
@@ -79,7 +82,7 @@ def _build(store: ImageStore, job: _Job) -> tuple[int, int, int] | None:
         except (OSError, ValueError):
             return None
 
-    stacked = ls.stack(job.frames, read, ds.Place(job.sol, job.lat, job.lon))
+    stacked = clouds.stack(job.frames, read, ds.Place(job.sol, job.lat, job.lon))
     if stacked is None:
         return None
     jpg_name, tif_name = (PRODUCT_NAMES[k][0] for k in (ProductKind.DEEPSTACK, _TIF))
@@ -113,6 +116,7 @@ class LinearStacker:
     def __init__(self, maker: async_sessionmaker[AsyncSession], store: ImageStore) -> None:
         self._maker = maker
         self._store = store
+        self._failed: dict[tuple[str, str], int] = {}
 
     async def run_forever(self) -> None:
         while True:
@@ -220,9 +224,21 @@ class LinearStacker:
         if len(chosen) < ds.MIN_FRAMES:
             await self._decide(device_id, night_id, NONE, len(chosen), few, now)
             return True
-        job = _Job(device_id, night_id, chosen, sol, *place)
+        dark = ls.usable(ds.dark(frames, *place))
+        job = _Job(device_id, night_id, dark, sol, *place)
         # No database connection is held while the stack is built (minutes).
-        built = await asyncio.to_thread(_build, self._store, job)
+        try:
+            built = await asyncio.to_thread(_build, self._store, job)
+        except Exception:
+            tries = self._failed[device_id, night_id] = (
+                self._failed.get((device_id, night_id), 0) + 1
+            )
+            if tries < TRIES:
+                raise
+            log.exception("deep stack of night %s failed", night_id, extra={"device_id": device_id})
+            note = f"failed {tries} times"
+            await self._decide(device_id, night_id, NONE, len(chosen), note, now)
+            return True
         if built is None:
             await self._decide(device_id, night_id, NONE, len(chosen), few, now)
             return True

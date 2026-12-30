@@ -15,7 +15,8 @@ turning and two averaging passes are used here as they are:
 - the result is kept linear (`deepstack-linear.tif`) and stretched with an arcsinh curve
   from the sky's median (`deepstack.jpg`).
 
-The same code runs on the camera and on the hub.
+A camera that stacks itself uses this; the hub uses `clouds.py`, which shares the reading,
+the black level and the TIFF with it.
 """
 
 # OpenCV's type stubs leave many return types unknown; the numbers are checked here.

@@ -123,7 +123,7 @@ Every frame carries: capture time (UTC), mode, exposure (µs), gain, measured me
 sun elevation, sensor temperature if available, the profile id, and `bad` (§4.9; null
 for a good frame, missing from older agents).
 A frame with a linear file (§4.15, draft) also carries `linear: true` and `wb`
-`{red, blue}`, the gains on red and blue that made its stored frame (green is 1); both
+`{red, blue}`, the gains on red and blue that its values still need (green is 1); both
 missing for every other frame.
 Frames fused with short exposures (§4.13) also carry `hdr`
 `{short_exposures_us: [..], short_gain, region_px}`; missing for every other frame.
@@ -524,8 +524,8 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
 
   **From linear frames** (§4.15, draft, Benjamin 2026-12-18). In a night with at least 20
   linear frames that pass the same tests (good, sun, moon, `cloud_cover`), the stack is
-  built from those and not from the JPEGs, on the camera or on the hub, with the same
-  code. What changes against the paragraph above:
+  built from those and not from the JPEGs, on the camera or on the hub (which does more,
+  below). What changes against the paragraph above:
   the values are linear from the start (the measured black level taken off, §4.15, then
   the white balance of that frame), at the linear frame's own size and at most 2048 px wide; what stands still
   in the camera (sky glow, vignetting, dark current and amplifier glow) is the per-pixel
@@ -546,6 +546,31 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
   values. On the hub the product is listed for the night like one
   the camera sent; the hub keeps the night's linear frames until the stack is built and
   for 3 days after it, then deletes them.
+
+  **On the hub** (draft, 2026-12-30). A stack in which every frame counts alike everywhere
+  shows the clouds that drifted along the edge of the sky, trees and drops on the dome as
+  veils, streaks and rings. The hub has the memory and the time for more; a camera that
+  stacks itself stays with the paragraph above. Sizes are in pixels at 1920 px width.
+  - *Frames.* A night with at least 20 frames that pass the tests above is stacked, but
+    from all its good linear frames without sun and moon, whatever their `cloud_cover`,
+    chosen by the stars they show: at least 65 % of the 90th percentile of the frames
+    within 1.5 hours and 40 % of the night's 95th percentile; at most 300, evenly spread;
+    with fewer than 20 there is no stack.
+  - *What stands still.* Fine structure in the median of 40 frames (branches, masts,
+    roofs) is masked. Drops and reflections are the median over the frames of what the
+    stack and the background leave, and are taken off, except within 3.5° of the pole.
+  - *Clouds.* In cells of 16 px a frame counts less the brighter it is than that place of
+    the camera is when clear (the 15th percentile over the frames, from 12 % on), the
+    patchier and the noisier. A place whose weight is below 30 % of the usual stays black,
+    and the edge fades out.
+  - *Background.* Five passes: each frame's background is the median in those cells after
+    the stack of the pass before was taken off, smoothed over 10, 6, 4, 3 and 3 cells, so
+    the Milky Way's glow stays in the stack. Values more than 2.7 standard deviations from
+    the pass before are left out. There is no division by the median.
+  - *Picture.* `deepstack-linear.tif` is this stack as it is. For `deepstack.jpg` the
+    sky's last gradient is fitted more than 17° from the Milky Way's plane and carried
+    across it, red and blue are set so that the stars are white on average, wide colour
+    casts are damped to a quarter, and the arcsinh curve shows the sky at 0.11 of white.
 - **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default
   off): the horizon unwrapped as a 360° strip from 0° up to 40° altitude through the lens
   (§4.8), north at the left edge, east to its right, one video frame per night frame. Below

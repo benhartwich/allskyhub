@@ -91,13 +91,15 @@ class Place:
 
 def pick(frames: list[FrameInfo], sky: list[SkyMetrics], lat: float, lon: float) -> list[FrameInfo]:
     """The night's frames that go into the stack."""
-    clear = {m.at: m.cloud_cover for m in sky}
+    clear = {m.at for m in sky if m.cloud_cover is not None and m.cloud_cover <= MAX_CLOUD}
+    return dark([f for f in frames if f.captured_at in clear], lat, lon)
+
+
+def dark(frames: list[FrameInfo], lat: float, lon: float) -> list[FrameInfo]:
+    """The night's good frames without sun and moon, whatever the clouds."""
     out: list[FrameInfo] = []
     for f in frames:
         if f.mode is not Mode.NIGHT or f.bad is not None or f.sun_elevation > MAX_SUN_DEG:
-            continue
-        cover = clear.get(f.captured_at)
-        if cover is None or cover > MAX_CLOUD:
             continue
         mid = f.captured_at + timedelta(microseconds=f.exposure_us / 2)
         if moon_altitude(mid, lat, lon) >= 0.0:

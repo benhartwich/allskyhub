@@ -31,6 +31,7 @@ from allskyhub_server.devices import (
     flight_map,
     health,
     map_tiles,
+    milky_way,
     night_summary,
     nowcast,
     pairing,
@@ -232,6 +233,8 @@ async def _camera_context(
         ),
         "nowcast": await nowcast.for_device(db, forecast, device, now),
         "last_night": await _last_night(db, device),
+        # Two: with an earlier one the card links to the page with all of them.
+        "milky_way": await milky_way.pictures(db, device.id, english=english(), limit=2),
         **await _brightness(db, device, now),
         "health": await health.full_check(db, device, online, now, forecast),
         "hfr_usual": await star_size.usual_now(db, device),

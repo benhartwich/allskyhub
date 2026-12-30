@@ -18,6 +18,7 @@ import 'home_assistant_screen.dart';
 import 'late_fireball_screens.dart';
 import 'manage_screens.dart';
 import 'measurements_screen.dart';
+import 'milky_way.dart';
 import 'sky_view_screen.dart';
 import 'stats_screen.dart';
 import 'target_screen.dart';
@@ -497,6 +498,7 @@ class _CameraScreenState extends State<CameraScreen> {
                 ),
               ),
           ],
+          MilkyWayCard(client: widget.client, cameraId: _camera.id),
           if (_reviewYear case final year?)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

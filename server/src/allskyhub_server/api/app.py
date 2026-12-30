@@ -38,6 +38,7 @@ from allskyhub_server.devices import (
     events,
     labels,
     lightning_li,
+    milky_way,
     pairing,
     public,
     queries,
@@ -55,7 +56,7 @@ from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.devices.queries import Role
 from allskyhub_server.i18n import english, tr
-from allskyhub_server.models import Device, EventRecord, PushToken, User
+from allskyhub_server.models import Device, EventRecord, Product, PushToken, User
 from allskyhub_server.web.deps import DbSession, SettingsDep, client_ip
 from allskyhub_server.web.routes_account import finish_deletion
 
@@ -148,6 +149,27 @@ class ProductItem(BaseModel):
     has_full: bool
     has_thumb: bool
     pending: bool
+
+
+class MilkyWayItem(BaseModel):
+    night_id: str
+    frames: int | None  # None: stacked on the camera
+    finds: list[str]  # clear ones, in the app's language
+    more: int  # finds beyond these
+    product: ProductItem
+
+
+def _product(p: Product, registry: ConnectionRegistry) -> ProductItem:
+    return ProductItem(
+        kind=p.kind,
+        name=p.name,
+        content_type=p.content_type,
+        size=p.size,
+        duration_s=p.duration_s,
+        has_full=p.has_full,
+        has_thumb=p.has_thumb,
+        pending=registry.is_pending(p.device_id, p.night_id, p.name, FrameVariant.FULL, "product"),
+    )
 
 
 class SkyItem(BaseModel):
@@ -627,6 +649,25 @@ async def frame_image(
     )
 
 
+@router.get("/cameras/{device_id}/milkyway")
+async def milky_way_pictures(
+    request: Request, db: DbSession, user: AppUser, device_id: str
+) -> list[MilkyWayItem]:
+    """The camera's Milky Way pictures (SPEC §5.2 deep stack), newest first."""
+    device = await _own(db, user, device_id)
+    registry = _registry(request)
+    return [
+        MilkyWayItem(
+            night_id=p.night_id,
+            frames=p.frames,
+            finds=p.finds,
+            more=p.more,
+            product=_product(p.product, registry),
+        )
+        for p in await milky_way.pictures(db, device.id, english=english())
+    ]
+
+
 @router.get("/cameras/{device_id}/nights/{night_id}/products")
 async def products(
     request: Request,
@@ -638,16 +679,7 @@ async def products(
     device = await _own(db, user, device_id)
     registry = _registry(request)
     return [
-        ProductItem(
-            kind=p.kind,
-            name=p.name,
-            content_type=p.content_type,
-            size=p.size,
-            duration_s=p.duration_s,
-            has_full=p.has_full,
-            has_thumb=p.has_thumb,
-            pending=registry.is_pending(device.id, night_id, p.name, FrameVariant.FULL, "product"),
-        )
+        _product(p, registry)
         for p in await archive.night_products(db, device.id, night_id)
         # The stack before stretching is a 32-bit TIFF: no app shows it (SPEC §5.2).
         if p.kind != ProductKind.DEEPSTACK_LINEAR.value

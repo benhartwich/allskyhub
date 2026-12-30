@@ -1,0 +1,2 @@
+{# What a Milky Way picture shows in one line; needs `p` (devices/milky_way.py). #}
+{% if p.finds %}<p><strong>{{ t('Zu sehen:', 'Shows:') }}</strong> {{ p.finds | join(', ') }}{% if p.more %} {{ t('und', 'and') }} {{ p.more }} {{ t('weitere' if p.more > 1 else 'weiteres', 'more') }}{% endif %}</p>{% endif %}

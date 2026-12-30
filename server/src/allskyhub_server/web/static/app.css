@@ -776,6 +776,15 @@ h1.break { overflow-wrap: anywhere; }
 }
 .sight-list { list-style: none; padding: 0; display: grid; gap: 12px; }
 .sight-list small { color: var(--muted); }
+/* The Milky Way card on the camera page and the page with all of them (devices/milky_way.py). */
+/* Text beside the picture only where the card itself is wide: on a computer it sits in the narrow column. */
+.milky-way { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.milky-pic { display: grid; gap: 8px; color: var(--text); text-decoration: none; }
+.milky-pic img { display: block; width: 100%; border-radius: 16px; background: #000; }
+.milky-text { display: grid; gap: 10px; align-content: center; }
+.milky-text p, .milky-item p { margin: 0; }
+.milky-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
+.milky-item { display: grid; gap: 6px; align-content: start; }
 [data-theme="red"] .sights .sight-ring { stroke: rgb(255 60 60 / .8); }
 [data-theme="red"] .sights text { fill: rgb(255 110 110 / .9); }
 /* With the grid on, its own letters are enough. */

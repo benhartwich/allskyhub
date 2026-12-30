@@ -34,6 +34,7 @@ from allskyhub_server.devices import (
     labels,
     lightning_li,
     meteor_pairs,
+    milky_way,
     night_archive,
     overflight_map,
     public,
@@ -479,6 +480,16 @@ async def frame_image(
     return await archive.frame_file(
         db, request.app.state.images, _registry(request), device.id, night_id, name, variant
     )
+
+
+@router.get("/cameras/{device_id}/milchstrasse")
+async def milky_way_page(
+    request: Request, db: DbSession, session: CurrentSession, device_id: str
+) -> Response:
+    """All Milky Way pictures of the camera, newest first."""
+    device = await _own(db, session, device_id)
+    found = await milky_way.pictures(db, device.id, english=lang.is_en(request))
+    return render(request, "milky_way.html", {"device": device, "pictures": found}, session=session)
 
 
 @router.get("/cameras/{device_id}/products/{night_id}/{name}/file", response_model=None)

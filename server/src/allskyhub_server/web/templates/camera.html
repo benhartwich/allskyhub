@@ -59,6 +59,7 @@
   <div class="sat-box" hx-get="/cameras/{{ device.id }}/satelliten" hx-trigger="load" hx-swap="outerHTML"><p class="muted">{{ t('Lade …', 'Loading …') }}</p></div>
 </section>
 {% if last_night %}{% include "_last_night.html" %}{% endif %}
+{% if milky_way %}{% include "_milky_way.html" %}{% endif %}
 {% if brightness_chart %}{% include "_brightness_map.html" %}{% endif %}
 {% if events %}
 <section class="card">

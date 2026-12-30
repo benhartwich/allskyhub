@@ -67,6 +67,14 @@ def constellations(*, latin: bool = False) -> dict[str, tuple[str, float, float]
     }
 
 
+def constellation_lines() -> dict[str, list[list[tuple[float, float]]]]:
+    """IAU abbreviation → its lines, each a path of (RA, Dec) in J2000."""
+    return {
+        key: [[(float(ra), float(dec)) for ra, dec in path] for path in paths]
+        for key, paths in _catalogue()["lines"].items()
+    }
+
+
 def _julian(at: dt.datetime) -> float:
     return at.timestamp() / 86400.0 + 2440587.5
 

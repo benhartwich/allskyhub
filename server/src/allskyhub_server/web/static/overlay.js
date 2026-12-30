@@ -15,6 +15,8 @@
     balloons: ["ash-balloons-overlay", "balloons-on"],
     // Draft 6: meteors and overflights over a saved frame (sky_history.js).
     events: ["ash-events-overlay", "events-on"],
+    // Names over the Milky Way picture (devices/stack_sights.py).
+    sights: ["ash-sights-overlay", "sights-on"],
   };
   const root = document.documentElement;
   const sync = () => {

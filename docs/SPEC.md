@@ -588,6 +588,21 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
     The picture is square and shows the largest circle that lies wholly
     inside the stack's sky (34 px in from its edge), so trees and cloudy edges leave no
     ragged outline.
+  - *What it shows.* The hub looks for the catalogue stars (to magnitude 4) in the stack
+    and corrects the lens with them (the time by up to 15 minutes, then a surface of the
+    second degree). With fewer than 20 stars, or more than 0.7 px (at 1920 px) between
+    them and the catalogue, nothing is named. An object of the catalogue (Messier's to
+    magnitude 6.6 and 16 more clusters and nebulae) counts as seen when the median light
+    in its circle, less that of the ring around it, is higher than at 96 % of up to 400
+    other places nearby and stands out by 3 times their scatter; as clear from 99 % and
+    4.5 times on. Measured at 700 empty places of one night, 3 % counted as faint or more
+    and 1 % as clear, so now and then an object is named that does not show. A nebula is
+    never more than faint, because the stars in it may be what is seen. A planet counts when a
+    point lies within 0.6 px of its place and the chance of a star there is below 1 %;
+    Uranus and Neptune are never more than faint.
+    The night's page of the picture has a switch that draws constellations, star names and
+    these objects over it, and lists them; the picture itself stays as it is. Only who sees
+    the picture sees them.
 - **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default
   off): the horizon unwrapped as a 360° strip from 0° up to 40° altitude through the lens
   (§4.8), north at the left edge, east to its right, one video frame per night frame. Below

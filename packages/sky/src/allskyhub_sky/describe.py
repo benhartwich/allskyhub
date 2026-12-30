@@ -229,6 +229,66 @@ _OWN: dict[str, tuple[str, str]] = {
         "Der Ptolemäus-Haufen im Skorpion, schon in der Antike beschrieben; tief im Süden.",
         "Ptolemy's Cluster in Scorpius, described in antiquity; low in the south.",
     ),
+    "M34": (
+        "Ein lockerer Sternhaufen im Perseus, rund 1500 Lichtjahre entfernt.",
+        "A loose star cluster in Perseus, about 1500 light years away.",
+    ),
+    "M35": (
+        "Ein Sternhaufen am Fuß der Zwillinge, rund 2800 Lichtjahre entfernt.",
+        "A star cluster at the foot of Gemini, about 2800 light years away.",
+    ),
+    "M36": (
+        "Der kleinste der drei Messier-Haufen im Fuhrmann, gut 4000 Lichtjahre weit weg.",
+        "The smallest of Messier's three clusters in Auriga, some 4000 light years away.",
+    ),
+    "M37": (
+        "Der reichste der drei Messier-Haufen im Fuhrmann, mit Hunderten von Sternen.",
+        "The richest of Messier's three clusters in Auriga, with hundreds of stars.",
+    ),
+    "M38": (
+        "Einer der drei Messier-Haufen im Fuhrmann, dicht neben M36.",
+        "One of Messier's three clusters in Auriga, close to M36.",
+    ),
+    "NGC457": (
+        "Ein Sternhaufen in der Kassiopeia. Zwei helle Sterne sehen aus wie Eulenaugen.",
+        "A star cluster in Cassiopeia. Two bright stars look like an owl's eyes.",
+    ),
+    "NGC752": (
+        "Ein weiter, alter Sternhaufen in der Andromeda, gut eine Milliarde Jahre alt.",
+        "A wide, old star cluster in Andromeda, more than a billion years old.",
+    ),
+    "Mel25": (
+        "Die Hyaden, der nächste Sternhaufen, rund 150 Lichtjahre entfernt. Sie bilden den "
+        "Kopf des Stiers; der helle Aldebaran steht nur zufällig davor.",
+        "The Hyades, the nearest star cluster, about 150 light years away. They form the head "
+        "of the Bull; bright Aldebaran only happens to stand in front.",
+    ),
+    "Mel20": (
+        "Der Sternhaufen um Mirfak im Perseus, rund 570 Lichtjahre entfernt; im Fernglas "
+        "füllt er das ganze Bild.",
+        "The cluster around Mirfak in Perseus, about 570 light years away; it fills the view "
+        "of binoculars.",
+    ),
+    "Mel111": (
+        "Ein lockerer Sternhaufen im Haar der Berenike, rund 280 Lichtjahre entfernt.",
+        "A loose star cluster in Coma Berenices, about 280 light years away.",
+    ),
+    "NGC869": (
+        "Zwei Sternhaufen nebeneinander, rund 7500 Lichtjahre entfernt, zwischen Perseus und "
+        "Kassiopeia.",
+        "Two star clusters side by side, about 7500 light years away, between Perseus and "
+        "Cassiopeia.",
+    ),
+    "NGC1499": (
+        "Eine rötliche Gaswolke im Perseus, geformt wie Kalifornien. Mit bloßem Auge ist sie "
+        "kaum zu sehen, auf lange belichteten Bildern schon.",
+        "A reddish gas cloud in Perseus, shaped like California. Hardly visible to the eye, "
+        "but long exposures show it.",
+    ),
+    "NGC7000": (
+        "Eine große rötliche Gaswolke neben Deneb im Schwan, geformt wie Nordamerika.",
+        "A large reddish gas cloud beside Deneb in Cygnus, shaped like North America.",
+    ),
     "M24": (
         "Ein Stück Milchstraße im Schützen, durch eine Lücke im Staub zu sehen: unzählige "
         "Sterne auf einem Fleck.",

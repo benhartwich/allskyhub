@@ -107,8 +107,8 @@ async def test_public_page_is_opt_in_and_shows_only_public_things(
     assert (await new_client.get(f"/sky/{slug}/latest.jpg?thumb=1")).content == b"thumb"
     keogram = await new_client.get(f"/sky/{slug}/products/20261007/keogram.jpg")
     assert keogram.content == JPEG
-    # The Milky Way image (SPEC §5.2 deep stack) stays with the owner until it is good
-    # enough to show (Benjamin, 2026-12-18).
+    # The Milky Way image (SPEC §5.2 deep stack) stays with the owner unless they switch it
+    # on (test_milky_way.py).
     assert (await new_client.get(f"/sky/{slug}/products/20261007/deepstack.jpg")).status_code == 404
     assert "deepstack.jpg" not in anon.text
     assert "deepstack.jpg" not in (await new_client.get(f"/sky/{slug}/nights/20261007")).text

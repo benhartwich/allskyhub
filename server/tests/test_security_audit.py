@@ -39,7 +39,9 @@ async def test_unpairing_forgets_the_owners_choices(
     """A camera given away must not post to the old owner's Discord, nor carry their
     public texts or map and start-page choices to the next owner."""
     device_id, _ = await _public(app, client, new_client)
-    await _save(client, device_id, title="Sternwarte", show_coordinates="on", on_home="on")
+    await _save(
+        client, device_id, title="Sternwarte", show_coordinates="on", on_home="on", milky_way="on"
+    )
     maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
     async with maker() as db:
         device = await db.get(Device, device_id)
@@ -59,6 +61,7 @@ async def test_unpairing_forgets_the_owners_choices(
     assert r.status_code == 303
     device = await _device(app, device_id)
     assert (device.discord, device.public_profile, device.public_on_home) == (None, None, False)
+    assert device.public_milky_way is False
     assert device.network is False
     assert device.youtube is None
     assert device.stack_linear is False

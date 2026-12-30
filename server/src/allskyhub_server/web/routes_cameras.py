@@ -546,7 +546,7 @@ def _lang() -> str:
 async def public_visibility(
     request: Request, db: DbSession, session: CurrentSession, device_id: str
 ) -> Response:
-    """The two switches from the camera page: on the camera map, on the start page."""
+    """The switches from the camera page: camera map, start page, Milky Way picture."""
     device = await _own_device(db, session, device_id)
     form = await request.form()
     profile = public.profile(device).model_copy(
@@ -554,6 +554,7 @@ async def public_visibility(
     )
     device.public_profile = profile.model_dump()
     device.public_on_home = form.get("on_home") == "on"
+    device.public_milky_way = form.get("milky_way") == "on"
     await db.commit()
     return RedirectResponse(f"/cameras/{device.id}#oeffentlich", status_code=303)
 
@@ -580,6 +581,7 @@ async def public_save(
     data: dict[str, Any] = {key: str(form.get(key) or "") for key in PUBLIC_TEXTS}
     data["show_coordinates"] = form.get("show_coordinates") == "on"
     device.public_on_home = form.get("on_home") == "on"
+    device.public_milky_way = form.get("milky_way") == "on"
     data["sections"] = {key: form.get(f"section_{key}") == "on" for key in PUBLIC_SECTIONS}
     try:
         profile = public.PublicProfile.model_validate(data)

@@ -15,11 +15,12 @@ import '../l10n.dart';
 import '../night_mode.dart';
 import 'camera_status.dart';
 import 'join_screen.dart';
+import 'milky_way.dart';
 import 'product_screens.dart' show productTitles;
 import 'timelapse_player.dart';
 import 'zoomable.dart';
 
-enum _Tab { now, night, events, about }
+enum _Tab { now, night, milkyWay, events, about }
 
 Widget _broken(BuildContext context, Object error, StackTrace? stack) =>
     const ColoredBox(color: Colors.black);
@@ -132,6 +133,8 @@ class _PublicCameraScreenState extends State<PublicCameraScreen> {
       _Tab.now: tr('Jetzt', 'Now'),
       if (camera.lastNight != null || camera.videoUrl != null)
         _Tab.night: tr('Letzte Nacht', 'Last night'),
+      if (camera.milkyWay != null)
+        _Tab.milkyWay: tr('Milchstraße', 'Milky Way'),
       if (camera.events.isNotEmpty) _Tab.events: tr('Ereignisse', 'Events'),
       _Tab.about: tr('Über', 'About'),
     };
@@ -167,6 +170,7 @@ class _PublicCameraScreenState extends State<PublicCameraScreen> {
         ...switch (tab) {
           _Tab.now => _now(camera),
           _Tab.night => _night(camera),
+          _Tab.milkyWay => _milkyWay(camera.milkyWay!),
           _Tab.events => _events(camera),
           _Tab.about => _about(camera),
         },
@@ -305,6 +309,25 @@ class _PublicCameraScreenState extends State<PublicCameraScreen> {
         ),
     ];
   }
+
+  List<Widget> _milkyWay(PublicMilkyWay picture) => [
+    _Card(
+      title: tr('Milchstraße', 'Milky Way'),
+      note: tr(
+        'Die dunkelsten Aufnahmen der Nacht, so übereinandergelegt, dass die Sterne an ihrem Platz bleiben. Das zeigt mehr als ein einzelnes Bild.',
+        'The darkest frames of the night, stacked so that the stars stay in place. That shows more than a single picture.',
+      ),
+      child: GuestMilkyWay(
+        picture: picture,
+        url: _url(picture.url),
+        onTap: () => _fullscreen(
+          [picture.url],
+          0,
+          (_) => tr('Milchstraße', 'Milky Way'),
+        ),
+      ),
+    ),
+  ];
 
   List<Widget> _events(PublicCameraDetail camera) => [
     Padding(

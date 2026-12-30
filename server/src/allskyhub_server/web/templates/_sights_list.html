@@ -1,0 +1,11 @@
+{# What a Milky Way picture shows (devices/stack_sights.py); needs `sights`. #}
+{% if sights.finds %}
+<ul class="sight-list">
+  {% for f in sights.finds %}
+  <li><strong>{{ f.name }}</strong> <small>{{ f.kind }}{% if not f.clear %} · {{ t('schwach', 'faint') }}{% endif %}</small><br>{{ f.text }}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>{{ t('Galaxien, Sternhaufen, Nebel oder Planeten heben sich in diesem Bild nicht ab.', 'No galaxies, star clusters, nebulae or planets stand out in this picture.') }}</p>
+{% endif %}
+<p class="muted">{{ t('Der Hub vergleicht das Bild mit den Sternen des Katalogs und nennt nur, was sich an der richtigen Stelle abhebt. „Schwach“ heißt: Dort ist etwas, es können aber auch nur einzelne Sterne sein.', 'The hub compares the picture with the catalogue’s stars and names only what stands out in the right place. “Faint” means: something is there, but it may just be single stars.') }}</p>

@@ -16,6 +16,7 @@ from allskyhub_server.devices import (
     archive,
     brightness,
     map_tiles,
+    milky_way,
     network,
     night_archive,
     public,
@@ -221,6 +222,7 @@ async def sky_page(
             "night_id": night_id,
             "products": products if sections.archive else [],
             "video": await public.night_video(db, device, night_id, since) if night_id else None,
+            "milky": await milky_way.public_picture(db, device, since, english=english()),
             "loop_frames": await public.loop_frames(db, device, now) if sections.loop else [],
             "events": events,
             "nights": nights if sections.archive else [],
@@ -314,6 +316,22 @@ async def sky_product(
     store: ImageStore = request.app.state.images
     variant = FrameVariant.FULL if full else FrameVariant.THUMB
     return _jpeg(store.product_path(device.id, night_id, name, variant), PUBLIC_CACHE)
+
+
+@router.get("/sky/{slug}/milchstrasse/{night_id}.jpg")
+async def sky_milky_way(
+    request: Request, db: DbSession, slug: str, night_id: NightId, thumb: bool = False
+) -> Response:
+    """The Milky Way picture the page shows; no other night's."""
+    device = await _device(db, slug)
+    found = await milky_way.public_picture(db, device, _since(request, device), english=english())
+    if found is None or found.picture.night_id != night_id:
+        raise HTTPException(404)
+    product = found.picture.product
+    small = product.has_thumb and (thumb or not product.has_full)
+    store: ImageStore = request.app.state.images
+    variant = FrameVariant.THUMB if small else FrameVariant.FULL
+    return _jpeg(store.product_path(device.id, night_id, product.name, variant), PUBLIC_CACHE)
 
 
 @router.get("/sky/{slug}/nights/{night_id}/timelapse.mp4")

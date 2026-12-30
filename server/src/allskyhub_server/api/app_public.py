@@ -17,10 +17,17 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from allskyhub_server.devices import events, night_archive, public, retention
+from allskyhub_server.devices import (
+    events,
+    milky_way,
+    night_archive,
+    public,
+    retention,
+    stack_sights,
+)
 from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.event_text import EVENT_TITLES
-from allskyhub_server.i18n import tr
+from allskyhub_server.i18n import english, tr
 from allskyhub_server.models import Device, EventRecord
 from allskyhub_server.settings import Settings
 from allskyhub_server.web.deps import DbSession
@@ -75,6 +82,15 @@ class NightProduct(BaseModel):
     url: str  # thumbnail; ``?full=1`` gives the full image
 
 
+class PublicMilkyWay(BaseModel):
+    """The one the owner shows (devices/milky_way.py), with its names and finds."""
+
+    night_id: str
+    url: str
+    frames: int | None
+    sights: stack_sights.Drawing
+
+
 class PublicEvent(BaseModel):
     slug: str
     camera: str
@@ -100,6 +116,8 @@ class PublicCameraDetail(PublicCamera):
     last_night: str | None
     products: list[NightProduct]
     video_url: str | None
+    # Not among the products: apps up to 1.6.8 call each of those but the keogram star trails.
+    milky_way: PublicMilkyWay | None
     events: list[PublicEvent]
     nights: list[str]
 
@@ -245,6 +263,7 @@ async def camera(request: Request, db: DbSession, slug: str) -> JSONResponse:
     since = retention.since(device, settings, now)
     night_id, products = await public.newest_products(db, device, since)
     video = await public.night_video(db, device, night_id, since) if night_id else None
+    milky = await milky_way.public_picture(db, device, since, english=english())
     loop = await public.loop_frames(db, device, now) if sections.loop else []
     recent = await public.recent_events(db, device, limit=EVENTS_MAX) if sections.events else []
     nights = (
@@ -277,6 +296,16 @@ async def camera(request: Request, db: DbSession, slug: str) -> JSONResponse:
         if sections.archive
         else [],
         video_url=f"/sky/{slug}/nights/{night_id}/timelapse.mp4" if video else None,
+        milky_way=(
+            PublicMilkyWay(
+                night_id=milky.picture.night_id,
+                url=f"/sky/{slug}/milchstrasse/{milky.picture.night_id}.jpg",
+                frames=milky.picture.frames,
+                sights=milky.sights,
+            )
+            if milky
+            else None
+        ),
         events=[_event(device, e) for e in recent],
         nights=nights,
     )

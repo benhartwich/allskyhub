@@ -146,6 +146,19 @@
 </section>
 {% endif %}
 
+{% if milky %}
+{% set p = milky.picture %}
+{% set sights = milky.sights %}
+{% set file = "/sky/" ~ slug ~ "/milchstrasse/" ~ p.night_id ~ ".jpg" %}
+<section class="card public-milky" id="milchstrasse">
+  <div class="cam-meta"><h2>{{ t('Milchstraße', 'Milky Way') }}</h2><span class="muted">{{ p.night_id | night_title }}{% if p.frames %} · {{ t('aus', 'from') }} {{ p.frames }} {{ t('Aufnahmen', 'frames') }}{% endif %}</span></div>
+  <p class="muted">{{ t('Die dunkelsten Aufnahmen der Nacht, so übereinandergelegt, dass die Sterne an ihrem Platz bleiben. Das zeigt mehr als ein einzelnes Bild.', 'The darkest frames of the night, stacked so that the stars stay in place. That shows more than a single picture.') }}</p>
+  {% include "_sights_picture.html" %}
+  {% include "_milky_finds.html" %}
+  <details><summary>{{ t('Das ist zu sehen', 'What it shows') }}</summary>{% include "_sights_list.html" %}</details>
+</section>
+{% endif %}
+
 {% if nights %}
 <section class="stack">
   <h2>{{ t('Archiv', 'Archive') }}</h2>

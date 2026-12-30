@@ -59,7 +59,10 @@ final _detail = {
   'nights': ['20261027'],
 };
 
-HubClient _hub({List<Object> cameras = const [_camera]}) => HubClient(
+HubClient _hub({
+  List<Object> cameras = const [_camera],
+  Map<String, Object> more = const {},
+}) => HubClient(
   baseUrl: 'https://hub.example',
   httpClient: MockClient(
     (request) async => switch (request.url.path) {
@@ -68,7 +71,10 @@ HubClient _hub({List<Object> cameras = const [_camera]}) => HubClient(
         jsonEncode({'events': _detail['events']}),
         200,
       ),
-      '/api/v1/public/cameras/abc' => http.Response(jsonEncode(_detail), 200),
+      '/api/v1/public/cameras/abc' => http.Response(
+        jsonEncode({..._detail, ...more}),
+        200,
+      ),
       _ => http.Response('', 404),
     },
   ),
@@ -138,6 +144,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ZWO ASI678MC'), findsOneWidget);
     expect(find.text('Ben'), findsOneWidget);
+  });
+
+  testWidgets('guests see the Milky Way picture the owner shows', (
+    tester,
+  ) async {
+    _tall(tester);
+    Future<void> open(Map<String, Object> more) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PublicCameraScreen(
+            key: UniqueKey(),
+            client: _hub(more: more),
+            slug: 'abc',
+            title: 'x',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open({}); // off, or an older hub
+    expect(find.byKey(const Key('tab-milkyWay')), findsNothing);
+
+    await open({
+      'milky_way': {
+        'night_id': '20261010',
+        'url': '/sky/abc/milchstrasse/20261010.jpg',
+        'frames': 58,
+        'sights': {
+          'side': 1000,
+          'lines': <Object>[],
+          'rings': [
+            {'x': 300.0, 'y': 400.0, 'r': 10.0, 'faint': false},
+          ],
+          'labels': <Object>[],
+          'finds': [
+            {
+              'name': 'M31 Andromedagalaxie',
+              'kind': 'Galaxie',
+              'text': 'Weit weg.',
+              'clear': true,
+            },
+          ],
+        },
+      },
+    });
+    await tester.tap(find.byKey(const Key('tab-milkyWay')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('aus 58 Aufnahmen'), findsOneWidget);
+    expect(find.byKey(const Key('sights')), findsNothing);
+    await tester.tap(find.byKey(const Key('sights-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sights')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sights-list')));
+    await tester.pumpAndSettle();
+    expect(find.text('M31 Andromedagalaxie'), findsOneWidget);
   });
 
   testWidgets('own camera: guests can sign in from there', (tester) async {

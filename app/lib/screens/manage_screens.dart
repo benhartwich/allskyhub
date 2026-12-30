@@ -247,6 +247,7 @@ class _PublicPageScreenState extends State<PublicPageScreen> {
   Map<String, dynamic> _profile = {};
   Map<String, dynamic> _sections = {};
   bool _onHome = false;
+  bool? _milkyWay;
   String? _message;
   bool _messageIsError = false;
   bool _busy = false;
@@ -269,6 +270,7 @@ class _PublicPageScreenState extends State<PublicPageScreen> {
     _state = state;
     _profile = Map.of(state.profile);
     _onHome = state.onHome;
+    _milkyWay = state.milkyWay;
     _sections = Map.of(
       (state.profile['sections'] as Map<String, dynamic>?) ?? const {},
     );
@@ -307,6 +309,7 @@ class _PublicPageScreenState extends State<PublicPageScreen> {
         enabled: enabled,
         profile: profile,
         onHome: _onHome,
+        milkyWay: _milkyWay,
       );
       if (mounted) setState(() => _take(state));
       _show(switch (enabled) {
@@ -429,6 +432,25 @@ class _PublicPageScreenState extends State<PublicPageScreen> {
                   value: _onHome,
                   onChanged: (on) => setState(() => _onHome = on ?? false),
                 ),
+                if (_milkyWay case final shown?)
+                  CheckboxListTile(
+                    key: const Key('public-milky-way'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      tr(
+                        'Milchstraßenbild zeigen',
+                        'Show the Milky Way picture',
+                      ),
+                    ),
+                    subtitle: Text(
+                      tr(
+                        'Das neueste, mit Beschriftung; nur Bilder, die der Hub aus Rohdaten gerechnet hat.',
+                        'The newest, with names; only pictures the hub made from raw data.',
+                      ),
+                    ),
+                    value: shown,
+                    onChanged: (on) => setState(() => _milkyWay = on ?? false),
+                  ),
                 const SizedBox(height: 16),
                 Text(
                   tr('Über die Kamera', 'About the camera'),

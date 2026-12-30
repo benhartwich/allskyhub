@@ -302,6 +302,21 @@ class Notifier:
         except Exception:
             log.exception("push: event notification failed")
 
+    async def lifted(self, device_id: str, event_id: str) -> None:
+        """SPEC §7.14: an aurora dismissed for a quiet field is possible after all. Told now
+        as if it were new; what is too old to be news stays unsaid, as always."""
+        await self.event(device_id, event_id)
+        if self.discord is not None:
+            async with self._maker() as db:
+                has_thumb = await db.scalar(
+                    select(EventRecord.has_thumb).where(
+                        EventRecord.device_id == device_id, EventRecord.event_id == event_id
+                    )
+                )
+            # Without its picture yet, the picture's arrival posts it.
+            await self.discord.event(device_id, event_id, picture_arrived=bool(has_thumb))
+        await self.aurora_seen(device_id, event_id)
+
     async def check_offline(self, registry: ConnectionRegistry) -> None:
         """One pass: cameras silent for ``OFFLINE_AFTER`` whose owner wants to know."""
         if self._sender is None:

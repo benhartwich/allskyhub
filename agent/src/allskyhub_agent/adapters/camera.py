@@ -43,7 +43,7 @@ class Frame:
     # and its pattern (`process.raw.Bayer`); `image` was made from it.
     bayer: RawImage | None = None
     bayer_pattern: int = 0
-    # The gains on red and blue that `image` was made with (green is 1).
+    # The gains on red and blue that `bayer` still needs to look like `image` (green is 1).
     wb: tuple[float, float] | None = None
 
 

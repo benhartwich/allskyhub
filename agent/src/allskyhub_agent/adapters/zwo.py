@@ -43,10 +43,11 @@ from allskyhub_agent.process.raw import Bayer, develop
 log = logging.getLogger(__name__)
 
 # SPEC §4.15: what the SDK's own conversion (RGB24) does, to be rebuilt from RAW16. Measured
-# on the reference camera with `tools/raw-compare.py`: the SDK leaves green as it is (so the
-# curve is a straight line and a gamma of 50 means none), does not touch raw values, and
-# gives red and blue a gain of about value / unity, with a unity of its own for each channel
-# and camera model. The unity values come with the profile (`ZwoSettings.wb_unity_*`).
+# on the reference camera: the curve is a straight line (a gamma of 50 means none), and the
+# white balance (WB_R, WB_B) already sits in the raw values, so nothing is multiplied here.
+# Until 0.1.21 it was, a second time: the first check of the raw values looked at the wrong
+# channel (the Bayer pattern was not known yet), and every comparison ran at 87/99, where the
+# second gain happened to be 1. At other values the night turned green (2026-12-28).
 GAMMA_LINEAR = 50
 # SPEC §4.15: after a raw frame that did not show its pattern, colour frames for this long.
 PATTERN_RETRY_S = 1800.0
@@ -71,10 +72,6 @@ class ZwoSettings:
     binning: int = 1
     wb_r: int | None = None  # None: keep the camera default
     wb_b: int | None = None
-    # SPEC §4.15: the white balance value at which the SDK's gain is 1, red and blue. From
-    # the profile; the defaults are the ASI678MC's (see `profiles.py`).
-    wb_unity_r: float = 86.5
-    wb_unity_b: float = 98.4
     # The Bayer pattern raw frames arrive in, if known; None: measured (SPEC §4.15).
     bayer: int | None = None
     offset: int | None = None
@@ -122,8 +119,7 @@ class ZwoCamera:
         self._wb_now: dict[int, int] = {}
         self._set(Control.BANDWIDTHOVERLOAD, self._cfg.bandwidth)
         # The camera keeps its controls from the process before (a learned night white
-        # balance, §4.11), so the normal values are written, not assumed: what `_wb_gain`
-        # takes for a raw frame (§4.15) is then what the SDK works with.
+        # balance, §4.11), so the normal values are written, not assumed.
         for control, base in self._wb_base.items():
             if base is not None and control in self._writable:
                 self._set(control, base)
@@ -167,12 +163,6 @@ class ZwoCamera:
             if self._wb_now.get(control) != value:
                 self._set(control, value)
                 self._wb_now[control] = value
-
-    def _wb_gain(self, control: Control) -> float:
-        """The white balance in force as a gain (SPEC §4.15)."""
-        value = self._wb_now.get(control, self._wb_base.get(control))
-        unity = self._cfg.wb_unity_r if control == Control.WB_R else self._cfg.wb_unity_b
-        return value / unity if value and unity > 0 else 1.0
 
     def capture(self, req: CaptureRequest) -> Frame:
         if not req.raw or not self._info.is_color:
@@ -245,10 +235,10 @@ class ZwoCamera:
         return out
 
     def _raw_frame(self, req: CaptureRequest, bayer: RawImage, pattern: int) -> Frame:
-        wb = (self._wb_gain(Control.WB_R), self._wb_gain(Control.WB_B))
         gamma = GAMMA_LINEAR / self._gamma if self._gamma > 0 else 1.0
-        image = develop(bayer, pattern, wb[0], wb[1], gamma)
-        return Frame(image, req.exposure_us, req.gain, self._temp(), bayer, pattern, wb)
+        image = develop(bayer, pattern, gamma=gamma)
+        # The gains whoever stacks still has to put on: none, they are in the values.
+        return Frame(image, req.exposure_us, req.gain, self._temp(), bayer, pattern, (1.0, 1.0))
 
     def _flip(self) -> int:
         """Only for the log: the reference camera read 0 once and 3 later (2026-12-27)."""

@@ -401,8 +401,9 @@ pattern taken, and what the SDK reports (pattern and flip).
 
 **The stored frame stays the same.** From the raw frame the agent itself makes the 8-bit
 RGB frame that the camera's own conversion gave before: demosaiced, with the white balance
-in force (§4.11, the camera's red and blue gains), the camera's gamma (linear at its
-default) and its step from the sensor's 12 bits to 8. So every night frame goes the same
+in force (§4.11, the camera's red and blue gains) exactly once (a ZWO camera's raw values
+already carry it, so the agent puts none on; measured 2026-12-30), the camera's gamma
+(linear at its default) and its step from the sensor's 12 bits to 8. So every night frame goes the same
 way, and dusk or moonrise leave no break in the timelapse. Everything after it (hot pixels, flat, denoising, auto exposure,
 detections, the JPEG, the hub's latest image, the other products) works on that frame as
 on any other. Cadence, exposure and gain do not change. Before a release with this
@@ -410,17 +411,23 @@ section the two conversions are compared on the reference camera by a script in 
 that takes the same exposure and gain first the old way, then raw: the frame means must
 agree within 2 % per channel, and the plate solve and the star count must not get worse.
 Star shapes are not compared; how the camera's own conversion demosaics is not known.
+The colour is also compared at several white balance values, one frame each way: red and blue
+over green must agree within 5 % (wider than the 2 %, as these are single frames, darker at
+the low values, under a sky that changes between the two). A comparison at one value alone
+hid that the white balance was put on twice (0.1.21). Release 0.1.22, which corrects that,
+does not wait for this run, it follows on the first suitable night: raw red already rose by
+13.1 % on 2026-12-27 when the control went from 87 to 99 (13.8 %).
 
 **The linear frame.** Besides, the raw frame is written as
 `<data>/linear/<night-id>/<name>.png`, `<name>` being the stored frame's name without
 `.jpg`: a 16-bit RGB PNG at half the sensor's width and height, each pixel one Bayer cell
-(red, the mean of the two greens, blue), the values as the sensor gave them: no black
-level taken off, no white balance, no hot pixel map, no flat, no curve; compressed
+(red, the mean of the two greens, blue), the values as the camera gave them: no black
+level taken off, no white balance put on by the agent, no hot pixel map, no flat, no curve; compressed
 lightly (level 1: the noise does not compress, and more costs seconds a frame on a Pi).
 About 8 to 12 MB a frame, at one frame a minute up to about 5 GB in a long winter night.
 The frame's index entry (§5.1) and its `frame` message (§6.3) carry `linear: true` and
-`wb` `{red, blue}`: the white balance in force as gains on red and blue (§4.11; what the
-camera's control values mean differs by model, so the gains are sent, not the values).
+`wb` `{red, blue}`: the gains on red and blue that the values still need for the white
+balance in force (§4.11). A ZWO camera's values already carry it, so it sends 1 and 1.
 Whoever stacks multiplies with them; a linear frame without `wb` (none should exist) is
 stacked with the gains of the nearest frame that has them, or left out when none has. The
 black level is not sent: the camera's offset setting has no reliable relation to the

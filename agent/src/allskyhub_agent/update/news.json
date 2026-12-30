@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.22",
+    "de": [
+      "Nachtbilder der ZWO ASI678MC haben wieder die richtigen Farben. Seit 0.1.21 wurde der Weißabgleich doppelt angewendet, dadurch wurde der Himmel vor allem am Abend grün.",
+      "In der ersten Nacht nach dem Update kann der Himmel anfangs etwas rötlich aussehen, bis sich der Weißabgleich neu eingestellt hat."
+    ],
+    "en": [
+      "Night frames of the ZWO ASI678MC have the right colours again. Since 0.1.21 the white balance was applied twice, which turned the sky green, above all in the evening.",
+      "In the first night after the update the sky may look a little reddish at first, until the white balance has settled again."
+    ]
+  },
+  {
     "version": "0.1.21",
     "de": [
       "Milchstraße aus Rohdaten: Die ZWO ASI678MC nimmt Nachtbilder jetzt roh auf. In dunklen Stunden ohne Mond entsteht das gestapelte Bild der Nacht aus den vollen Sensordaten statt aus JPEGs.",

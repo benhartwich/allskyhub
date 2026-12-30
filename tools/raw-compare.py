@@ -10,13 +10,13 @@ must not get worse. Run it at night, with the agent stopped (the camera is exclu
     sudo systemctl start allskyhub-agent
 
 It takes the SDK's picture and the raw one in turn (`--pairs`, ending with the SDK's: the
-sky drifts, and a star count is only worth something against its neighbours), then
-two short raw frames with a different red white balance to see whether the SDK's white
-balance already sits in the raw values, and the SDK's picture at a few white balance values
-(`--sweep`) with a raw frame after them, to learn which gain the SDK gives a value. The
-agent sets the camera's normal white balance at open; `--wb-r`/`--wb-b` give the values in
-force at night instead. The camera's white balance is put back at the end. Nothing is
-written but the pictures in `--out`.
+sky drifts, and a star count is only worth something against its neighbours). Then, at a
+few white balance values (`--sweep`), the SDK's picture and the raw one at once after it: they
+must agree at every value, not only at the one in force. That is how it showed too late that
+the white balance already sits in the raw values (2026-12-30). The agent sets the camera's
+normal white balance at open; `--wb-r`/`--wb-b` give the values in force at night instead.
+The camera's white balance is put back at the end. Nothing is written but the pictures in
+`--out`.
 """
 
 from __future__ import annotations
@@ -40,10 +40,10 @@ from allskyhub_agent.adapters.zwo import ZwoCamera, ZwoSettings
 from allskyhub_agent.core.metering import circle_mask
 from allskyhub_agent.detect.hfr import HfrConfig, star_hfr
 from allskyhub_agent.process.raw import develop, linear_rgb
-from allskyhub_agent.profiles import get_profile
 from allskyhub_solve.solve import detect, solve_verdict
 
 LIMIT_PCT = 2.0
+SWEEP_LIMIT_PCT = 5.0  # single frames, dark at the low values
 MAX_STARS = 5000
 SHOWN = (Control.WB_R, Control.WB_B, Control.GAMMA, Control.OFFSET, Control.GAIN)
 U8 = npt.NDArray[np.uint8]
@@ -77,7 +77,7 @@ def solved(image: U8, at: datetime, lat: float | None, lon: float | None) -> str
 
 
 def raw_means(frame: Frame, pattern: int) -> list[float]:
-    """The raw values in the image circle as 8 bit, no gain: what the SDK's gains work on."""
+    """The raw values in the image circle as 8 bit, no gain."""
     if frame.bayer is None:
         raise SystemExit("the camera gave no raw frame")
     half = linear_rgb(frame.bayer, pattern)
@@ -95,7 +95,7 @@ def main() -> int:
     ap.add_argument("--wb-r", type=int, help="as in the agent's settings; default: the camera's")
     ap.add_argument("--wb-b", type=int)
     ap.add_argument("--sweep", default="62,75,87,99", help="white balance values for the "
-                    "SDK's picture, one exposure each and one more; '' leaves it out")  # fmt: skip
+                    "comparison, two exposures each; '' leaves it out")  # fmt: skip
     ap.add_argument("--pairs", type=int, default=3, help="raw frames, each between two of "
                     "the SDK's")  # fmt: skip
     ap.add_argument("--out", type=Path, required=True)
@@ -105,15 +105,12 @@ def main() -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     api = AsiSdk(args.asi_sdk)
-    unity_r, unity_b = get_profile("zwo-asi678mc").zwo_wb_unity
-    cam = ZwoCamera(api, settings=ZwoSettings(
-        wb_r=args.wb_r, wb_b=args.wb_b, wb_unity_r=unity_r, wb_unity_b=unity_b))  # fmt: skip
+    cam = ZwoCamera(api, settings=ZwoSettings(wb_r=args.wb_r, wb_b=args.wb_b))
     cid = cam.info.camera_id
     caps = {c.control: c for c in api.controls(cid)}
     in_force = {c: api.get_control(cid, c) for c in SHOWN if c in caps}
-    swept: list[tuple[int, list[float]]] = []
+    swept: list[tuple[int, list[float], list[float]]] = []
     pairs = max(1, args.pairs)
-    lin_after: list[float] | None = None
     try:
         us = round(args.exposure_s * 1e6)
         # SPEC §4.15: the camera measures the raw pattern first (a colour frame, a raw one).
@@ -134,16 +131,7 @@ def main() -> int:
             PILImage.fromarray(frame.image).save(args.out / f"{label}.jpg", quality=95)
             if frame.bayer is not None:  # for a look at it later, off the camera
                 cv2.imwrite(str(args.out / f"{label}-bayer.png"), frame.bayer)
-        # Does the SDK's white balance already sit in the raw values? Two short frames.
-        short = CaptureRequest(max(1, us // 10), args.gain, raw=True)
-        red: list[float] = []
-        for factor in (1.0, 1.4):
-            cam.set_white_balance(factor, 1.0)
-            bayer = cam.capture(short).bayer
-            if bayer is None:
-                raise SystemExit("the camera gave no raw frame")
-            red.append(float(linear_rgb(bayer, pattern)[:, :, 0].mean()))
-        # Which gain does the SDK give a white balance value? Its picture at a few values.
+        # Do the two agree at other white balance values too?
         h, w = shots[0][1].image.shape[:2]
         mask = circle_mask(h, w, 0.48)
         for value in sweep:
@@ -152,12 +140,13 @@ def main() -> int:
                 if cap is not None and cap.writable:
                     api.set_control(cid, control, min(cap.max_value, max(cap.min_value, value)))
             got = api.get_control(cid, Control.WB_R)
-            frame = cam.capture(CaptureRequest(us, args.gain))
-            swept.append((got, means(frame.image, mask)))
-            PILImage.fromarray(frame.image).save(args.out / f"sdk-wb{got}.jpg", quality=95)
-        if sweep:  # the sky's change over the sweep
-            lin_after = raw_means(cam.capture(CaptureRequest(us, args.gain, raw=True)),
-                                  pattern)  # fmt: skip
+            pair: list[list[float]] = []
+            for label, raw in (("sdk", False), ("raw", True)):
+                frame = cam.capture(CaptureRequest(us, args.gain, raw))
+                pair.append(means(frame.image, mask))
+                name = f"{label}-wb{got}.jpg"
+                PILImage.fromarray(frame.image).save(args.out / name, quality=95)
+            swept.append((got, pair[0], pair[1]))
     finally:
         for control in (Control.WB_R, Control.WB_B):
             if control in in_force and caps[control].writable:
@@ -192,25 +181,15 @@ def main() -> int:
     print(f"  raw values / 256, no gain       {lin[0]:7.2f} {lin[1]:7.2f} {lin[2]:7.2f}")
     gain = [sdk[c] / max(1e-6, lin[c]) for c in range(3)]
     print(f"  the SDK's gain (SDK / raw)      {gain[0]:7.3f} {gain[1]:7.3f} {gain[2]:7.3f}")
-    # Divided by green's, which the SDK leaves alone: the sky's drift drops out.
-    for name, c, control in (("red", 0, Control.WB_R), ("blue", 2, Control.WB_B)):
-        if control in in_force and gain[c] > 0:
-            rel = gain[c] / max(1e-6, gain[1])
-            print(f"  {name}: gain / green's {rel:.3f} at value {in_force[control]}, "
-                  f"unity {in_force[control] / rel:.1f} (profile: "
-                  f"{unity_r if c == 0 else unity_b:g})")  # fmt: skip
-    if swept and lin_after is not None:
-        mid = [(a + b) / 2 for a, b in zip(lin, lin_after, strict=True)]
-        print(f"  raw values / 256 after the sweep {lin_after[0]:6.2f} {lin_after[1]:7.2f} "
-              f"{lin_after[2]:7.2f}")  # fmt: skip
-        print("the SDK's picture by white balance value (WB_R = WB_B); gain = SDK / raw (mean "
-              "of before and after), unity = value / (gain / green's):")  # fmt: skip
-        for value, m in swept:
-            g = [m[c] / max(1e-6, mid[c]) for c in range(3)]
-            u = [value * g[1] / max(1e-6, g[c]) for c in (0, 2)]
-            print(f"  value {value:3d}: mean {m[0]:7.2f} {m[1]:7.2f} {m[2]:7.2f}   "
-                  f"gain {g[0]:6.3f} {g[1]:6.3f} {g[2]:6.3f}   "
-                  f"unity red {u[0]:6.1f} blue {u[1]:6.1f}")  # fmt: skip
+    worst = 0.0
+    if swept:
+        print("by white balance value (WB_R = WB_B): agent / SDK, red and blue over green's, so "
+              "the sky's drift drops out")  # fmt: skip
+        for value, a, b in swept:
+            ratio = [b[c] / max(1e-6, a[c]) for c in range(3)]
+            red, blue = ratio[0] / max(1e-6, ratio[1]), ratio[2] / max(1e-6, ratio[1])
+            worst = max(worst, abs(red - 1) * 100, abs(blue - 1) * 100)
+            print(f"  value {value:3d}: red {red:.3f} blue {blue:.3f}")
     # SPEC §4.15: the star count must not get worse. In the order taken, so the sky's
     # change shows; then each raw frame once more with the edge-aware demosaic.
     print("stars, in the order taken:")
@@ -218,11 +197,9 @@ def main() -> int:
     for label, frame, at in shots:
         counts[label], text = star_line(frame.image)
         print(f"  {label:6s} {text}; {solved(frame.image, at, args.lat, args.lon)}")
-    wb = [in_force.get(Control.WB_R, 0) / unity_r or 1.0,
-          in_force.get(Control.WB_B, 0) / unity_b or 1.0]  # fmt: skip
     for label, frame, _ in shots:
         if frame.bayer is not None:
-            again = develop(frame.bayer, pattern, wb[0], wb[1], edge_aware=True)
+            again = develop(frame.bayer, pattern, edge_aware=True)
             print(f"  {label:6s} {star_line(again)[1]} (edge-aware demosaic)")
     rel: list[float] = []
     for i in range(1, pairs + 1):
@@ -234,11 +211,11 @@ def main() -> int:
           + ", ".join(f"{r:+.1f} %" for r in rel)
           + f"; mean {sum(rel) / len(rel):+.1f} %; largest step between two SDK frames "
           f"{step:.1f} %")  # fmt: skip
-    change = red[1] / max(1e-6, red[0])
-    verdict = "the SDK applies it to raw values" if change > 1.2 else "raw values are untouched"
-    print(f"raw red with the red white balance x1.4: x{change:.3f} ({verdict})")
     ok = all(abs(d) <= LIMIT_PCT for d in diff)
     print("means within 2 %: " + ("yes" if ok else "NO"))
+    if swept:
+        print(f"colour at every white balance value: {worst:.1f} % at worst (5 % allowed)")
+        ok = ok and worst <= SWEEP_LIMIT_PCT
     return 0 if ok else 1
 
 

@@ -582,6 +582,8 @@ table.stats.ovf-list th, table.stats.ovf-list td { text-align: left; }
 }
 /* The smallest phones (320 px) with all seven icons of an admin: narrower icons, the logo stays. */
 .brand { flex: none; }
+/* Seven icons were 6 px too wide for a 360 px phone and made the whole page wider. */
+@media (max-width: 24rem) { .appbar:has(.nav-out) .nav-link { padding: 0 6px; } }
 @media (max-width: 22rem) {
   .appbar:has(.nav-lang) .nav-link { padding: 0 7px; }
   .appbar .button.small { padding: 0 12px; }
@@ -758,6 +760,7 @@ h1.break { overflow-wrap: anywhere; }
 /* What the Milky Way picture shows (devices/stack_sights.py): faint finds are dashed. */
 .sights-frame { position: relative; }
 .sights-frame .product-image { display: block; }
+.sights-frame + .layer-chips { margin: 14px 0; }
 .sights { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none;
   font-family: var(--body); }
 .sights-on .sights { display: block; }

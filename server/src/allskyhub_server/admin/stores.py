@@ -79,6 +79,10 @@ MAX_UPLOAD = 64 * 1024
 TIMEOUT = 20.0
 UPLOAD_TIMEOUT = 600.0  # an App Bundle is some 50 MB
 TRACK = "internal"
+PRODUCTION = "production"
+# Google's own track for Android TV, once it is switched on in the Play Console: phones
+# and TV are then two releases (https://developers.google.com/android-publisher/tracks).
+TV_PRODUCTION = "tv:production"
 # While the root helper's build runs, its upload (another process) may hold a Play edit;
 # Google would expire it if the hub opened one for the listing or the submission.
 ANDROID_BUSY = "Erst wenn der Android-Build fertig ist (sein Upload braucht Google für sich)."
@@ -104,6 +108,21 @@ def whats_new(folder: Path = WHATS_NEW) -> dict[str, str]:
         if text:
             found[language] = text
     return found
+
+
+def play_notes(folder: Path) -> dict[str, str]:
+    """What's new for Google Play: the short text in ``play/`` where there is one, else
+    the stores' common one, cut after the last whole sentence Google has room for."""
+    found = {**whats_new(folder), **whats_new(folder / "play")}
+    return {language: _shorter(text, WHATS_NEW_PLAY_MAX) for language, text in found.items()}
+
+
+def _shorter(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    cut = text[: limit + 1]
+    end = max(cut.rfind(mark) for mark in (". ", ".\n", "! ", "!\n", "? ", "?\n", "\n"))
+    return cut[: end + 1].strip() if end > 0 else text[:limit]
 
 
 CONTACT_EMAIL = "support@webinx.eu"  # as in the imprint
@@ -1132,18 +1151,37 @@ SEND_BY_HAND = (
     "Google schickt diese Änderung nicht von selbst zur Prüfung: in der Play Console unter "
     "„Veröffentlichungsübersicht“ → „Änderungen zur Prüfung senden“."
 )
+# Without this parameter a commit cancels a review that is under way and sends everything
+# in again. With it Google answers 400 instead, and the review goes on.
+KEEP_REVIEW = {"changesInReviewBehavior": "ERROR_IF_IN_REVIEW"}
+IN_REVIEW = (
+    "Google prüft gerade noch eine Einreichung dieser App; sie läuft unverändert weiter. Sobald "
+    "sie fertig ist, noch einmal drücken."
+)
+
+
+def in_review(r: httpx.Response) -> bool:
+    """Whether Google refused a commit with ``KEEP_REVIEW`` because of a running review."""
+    return r.status_code == 400 and (
+        "CHANGES_ALREADY_IN_REVIEW" in r.text or "already have changes in review" in r.text
+    )
 
 
 async def _commit(
-    client: httpx.AsyncClient, edit: str, auth: dict[str, str]
+    client: httpx.AsyncClient, edit: str, auth: dict[str, str], keep_review: bool = False
 ) -> tuple[httpx.Response, bool]:
     """Commit an edit (``.../edits/<id>``); the answer and whether it waits to be sent
-    to review in the Play Console (``NOT_SENT``)."""
-    r = await client.post(f"{edit}:commit", headers=auth)
-    if r.status_code == 400 and NOT_SENT in r.text:
-        r = await client.post(f"{edit}:commit", params={NOT_SENT: "true"}, headers=auth)
-        return r, r.status_code == 200
-    return r, False
+    to review in the Play Console (``NOT_SENT``). ``keep_review``: never cancel a review
+    that is under way (``KEEP_REVIEW``)."""
+    params = dict(KEEP_REVIEW) if keep_review else {}
+    r = await client.post(f"{edit}:commit", params=params, headers=auth)
+    by_hand = r.status_code == 400 and NOT_SENT in r.text
+    if by_hand:
+        r = await client.post(f"{edit}:commit", params={**params, NOT_SENT: "true"}, headers=auth)
+    if keep_review and in_review(r):
+        await client.delete(edit, headers=auth)
+        raise StoreError(IN_REVIEW)
+    return r, by_hand and r.status_code == 200
 
 
 class Stores:
@@ -2363,11 +2401,11 @@ class Stores:
             "signiert; zum Herunterladen unter /download/" + f"{key}.apk.",
         )  # fmt: skip
 
-    async def submit_play(self, package: str = PACKAGE) -> Report:
+    async def submit_play(self, package: str = PACKAGE, tv: bool = False) -> Report:
         """The newest App Bundle of the internal test into production, which sends it to
-        Google's review."""
+        Google's review; with ``tv`` into the production of Android TV, nothing else."""
         report = Report()
-        title = "Google Play: Produktion"
+        title = "Google Play: Android TV" if tv else "Google Play: Produktion"
         if not self.vault.has("play"):
             report.add(title, "warn", "Kein Google-Play-Dienstkonto hinterlegt.")
             return report
@@ -2377,7 +2415,9 @@ class Stores:
         client = self._http()
         try:
             async with self.play_edits:
-                state, text = await self._submit_play(client, package)
+                state, text = await self._submit_play(
+                    client, package, TV_PRODUCTION if tv else PRODUCTION
+                )
             report.add(title, state, text)
         except StoreError as exc:
             report.add(title, "fail", str(exc))
@@ -2387,30 +2427,34 @@ class Stores:
             await self._close(client)
         return report
 
-    async def _submit_play(self, client: httpx.AsyncClient, package: str) -> tuple[str, str]:
+    async def _submit_play(
+        self, client: httpx.AsyncClient, package: str, track: str
+    ) -> tuple[str, str]:
+        where = "Produktion für Android TV" if track == TV_PRODUCTION else "Produktion"
         # An app never published takes draft releases only; Google says so when the
         # track is set or only at the commit, which spoils the edit: then once more.
         for status in ("completed", "draft"):
-            code, refused, by_hand = await self._production(client, package, status)
+            code, refused, by_hand = await self._production(client, package, status, track)
             if not refused:
                 break
         else:
             raise StoreError("Google nimmt auch keinen Entwurf an.")
         if by_hand and status != "draft":
-            return "warn", f"Version {code} steht in der Produktion. {SEND_BY_HAND}"
+            return "warn", f"Version {code} steht in der {where}. {SEND_BY_HAND}"
         if status == "draft":
             return "warn", (
-                f"Version {code} liegt als Entwurf in der Produktion. Die erste "
+                f"Version {code} liegt als Entwurf in der {where}. Die erste "
                 "Veröffentlichung gibt Google nur in der Play Console frei (Produktion → "
                 "Release prüfen → Einführen); vorher müssen dort alle Punkte unter „App "
                 "einrichten“ erledigt sein."
             )
-        return "ok", f"Version {code} ist eingereicht und geht nach Googles Prüfung live."
+        on = " für Android TV" if track == TV_PRODUCTION else ""
+        return "ok", f"Version {code} ist{on} eingereicht und geht nach Googles Prüfung live."
 
     async def _production(
-        self, client: httpx.AsyncClient, package: str, status: str
+        self, client: httpx.AsyncClient, package: str, status: str, track: str
     ) -> tuple[str, bool, bool]:
-        """One edit: the internal test's newest version code to production with
+        """One edit: the internal test's newest version code to ``track`` with
         ``status``. Returns the code, whether Google wants a draft instead and whether
         the change waits to be sent to review by hand (``NOT_SENT``)."""
         auth = {"Authorization": f"Bearer {await self._play_token(client)}"}
@@ -2432,24 +2476,55 @@ class Stores:
             raise StoreError("Im internen Test liegt noch keine Version; erst Release bauen.")
         code = str(max(codes))
         release: dict[str, Any] = {"versionCodes": [code], "status": status}
-        if package == PACKAGE and (notes := whats_new()):
+        other = next((a for a in OTHER_APPS.values() if a.package == package and a.tv), None)
+        notes: dict[str, str] = {}
+        if package == PACKAGE:
+            notes = play_notes(WHATS_NEW)
+        elif other is not None:
+            notes = await self._notes(client, other, f"{app}/edits/{edit}", auth)
+        if notes:
             release["releaseNotes"] = [
-                {"language": language, "text": text[:WHATS_NEW_PLAY_MAX]}
-                for language, text in notes.items()
+                {"language": language, "text": text} for language, text in notes.items()
             ]
-        body = {"track": "production", "releases": [release]}
-        r = await client.put(f"{app}/edits/{edit}/tracks/production", json=body, headers=auth)
+        body = {"track": track, "releases": [release]}
+        target = f"{app}/edits/{edit}/tracks/{track.replace(':', '%3A')}"
+        r = await client.put(target, json=body, headers=auth)
+        if r.status_code == 404 and track == TV_PRODUCTION:
+            await client.delete(f"{app}/edits/{edit}", headers=auth)
+            raise StoreError(
+                "Google kennt für diese App keinen eigenen Track für Android TV; er wird in der "
+                "Play Console eingeschaltet."
+            )
         if r.status_code == 400 and status != "draft" and "draft" in r.text.lower():
             await client.delete(f"{app}/edits/{edit}", headers=auth)
             return code, True, False
         if r.status_code != 200:
             raise StoreError(f"Produktion nicht gesetzt ({_message(r)}).")
-        r, by_hand = await _commit(client, f"{app}/edits/{edit}", auth)
+        r, by_hand = await _commit(client, f"{app}/edits/{edit}", auth, other is not None)
         if r.status_code == 400 and status != "draft" and "draft" in r.text.lower():
             return code, True, False
         if r.status_code != 200:
             raise StoreError(f"Einreichen abgelehnt ({_message(r)}).")
         return code, False, by_hand
+
+    async def _notes(
+        self, client: httpx.AsyncClient, app: OtherApp, edit: str, auth: dict[str, str]
+    ) -> dict[str, str]:
+        """What's new of a further app from its repository, under the languages its entry
+        at Google has. Without the repository the release goes without a text."""
+        from allskyhub_server.admin import playlisting
+
+        try:
+            notes = play_notes(await self.fetch_listing(client, app) / "whats_new")
+        except (StoreError, httpx.HTTPError) as exc:
+            log.warning("what's new of %s: %s", app.key, exc)
+            return {}
+        r = await client.get(f"{edit}/listings", headers=auth)
+        if r.status_code != 200:
+            return {}
+        there = [str(x.get("language")) for x in _list(_dict(r.json()).get("listings"))]
+        code = playlisting.codes(there)
+        return {code[la]: text for la, text in notes.items() if code[la] in there}
 
     # Store listing
 

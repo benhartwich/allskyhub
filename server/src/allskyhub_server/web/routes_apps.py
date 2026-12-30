@@ -41,6 +41,7 @@ TITLES = {
     "build-tvos": "Apple-TV-Release bauen",
     "appstore-tvos": "App Store für Apple TV übertragen",
     "review-tvos": "Apple TV zur Prüfung einreichen",
+    "review-play-tv": "Android TV zur Prüfung einreichen",
 }
 TITLES_EN = {
     "setup": "Set up",
@@ -60,6 +61,7 @@ TITLES_EN = {
     "build-tvos": "Build Apple TV release",
     "appstore-tvos": "Send to App Store for Apple TV",
     "review-tvos": "Submit Apple TV for review",
+    "review-play-tv": "Submit Android TV for review",
 }
 
 
@@ -194,6 +196,16 @@ async def apps_action(
                 "Diese App gibt es nicht für Apple TV.", "This app does not exist for Apple TV."
             ),
         )
+    if action == "review-play-tv" and not (other and other.tv):
+        return await apps_page(
+            request,
+            session,
+            400,
+            error=tr(
+                "Diese App hat keine eigene Einreichung für Android TV.",
+                "This app has no submission of its own for Android TV.",
+            ),
+        )
     if action == "testflight" and (other is None or not other.tv):
         return await apps_page(
             request,
@@ -290,6 +302,14 @@ async def apps_action(
             report = await appstore.submit_report(stores, other, tvos=True)
             apps.save_review(stores, other.key, "appstore-tvos", by, report)
             log.info("review Apple TV %s submitted by %s: %s", name, by,
+                     [(x.title, x.state, x.text) for x in report.steps])  # fmt: skip
+            return await apps_page(
+                request, session, report=report, report_title=f"{name}: {titles()[action]}"
+            )
+        elif action == "review-play-tv" and other is not None:
+            report = await stores.submit_play(other.package, tv=True)
+            apps.save_review(stores, other.key, "play-tv", by, report)
+            log.info("review Android TV %s submitted by %s: %s", name, by,
                      [(x.title, x.state, x.text) for x in report.steps])  # fmt: skip
             return await apps_page(
                 request, session, report=report, report_title=f"{name}: {titles()[action]}"

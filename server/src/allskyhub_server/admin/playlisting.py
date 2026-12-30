@@ -22,6 +22,8 @@ from typing import Any
 import httpx
 
 from allskyhub_server.admin.stores import (
+    IN_REVIEW,
+    KEEP_REVIEW,
     LANGUAGES,
     NOT_SENT,
     PLAY,
@@ -36,6 +38,7 @@ from allskyhub_server.admin.stores import (
     _dict,  # pyright: ignore[reportPrivateUsage]
     _list,  # pyright: ignore[reportPrivateUsage]
     _message,  # pyright: ignore[reportPrivateUsage]
+    in_review,
 )
 
 # What waits for Benjamin's second button: {"seen": <fingerprint>, "review": bool}.
@@ -270,10 +273,10 @@ async def _transfer(
     # and otherwise answers 400 with its name.
     commit = f"{entry.edit}:commit"
     if allowed.get("review"):
-        r = await client.post(commit, headers=auth)
+        r = await client.post(commit, params=KEEP_REVIEW, headers=auth)
     else:
-        r = await client.post(commit, params={NOT_SENT: "true"}, headers=auth)
-        if r.status_code == 400 and NOT_SENT in r.text:
+        r = await client.post(commit, params={**KEEP_REVIEW, NOT_SENT: "true"}, headers=auth)
+        if not in_review(r) and r.status_code == 400 and NOT_SENT in r.text:
             report.add(
                 "Nichts übertragen", "warn",
                 "Google nimmt alle Texte und Bilder an, aber nicht mit dem Vermerk „noch nicht "
@@ -282,6 +285,8 @@ async def _transfer(
             )  # fmt: skip
             stores.vault.write_json(confirm, {"seen": seen, "review": True})
             return False
+    if in_review(r):
+        raise StoreError(IN_REVIEW)
     if r.status_code != 200:
         raise StoreError(f"Abschließen abgelehnt ({_message(r)}).")
     shots = len(material.pictures["tvScreenshots"])

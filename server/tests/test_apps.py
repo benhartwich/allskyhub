@@ -751,9 +751,10 @@ async def test_planetarinos_first_bundle_goes_by_hand(tmp_path: Path) -> None:
     hub.vault.write_json("live-planetarino.json", {"main_version": "0.1.6"})  # asked before
     [card] = await apps.cards(hub, "planetarino")
     assert card.version == "0.1.7"
-    way, ios, apple_tv = card.steps
+    way, tv, ios, apple_tv = card.steps
     assert (way.store, way.row.action) == ("Android", None)
     assert "von Hand" in way.row.status
+    assert (tv.store, tv.row.action) == ("Android TV", None)
     assert (ios.store, ios.row.action) == ("iOS", "setup")
     assert (apple_tv.store, apple_tv.row.action) == ("Apple TV", "setup")
 
@@ -851,7 +852,7 @@ async def test_planetarinos_automatic_version_is_only_for_ios(tmp_path: Path) ->
     released = [{"version": "0.1.9", "state": "READY_FOR_SALE"}]
     assert appstore.remember_version(hub, other, "0.1.9", released) == "0.1.10"
     [card] = await apps.cards(hub, "planetarino")
-    assert [way.version for way in card.steps] == ["0.1.9", "0.1.10", "0.1.9"]
+    assert [way.version for way in card.steps] == ["0.1.9", "0.1.9", "0.1.10", "0.1.9"]
     await hub.build("android", "a", app=other)
     assert "version=" not in (hub.release_dir / "request").read_text()
 

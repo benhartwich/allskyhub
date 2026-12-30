@@ -35,6 +35,8 @@ from allskyhub_server.admin.stores import (
     CM_FAILED,
     OTHER_APPS,
     PACKAGE,
+    PRODUCTION,
+    TV_PRODUCTION,
     AndroidJob,
     OtherApp,
     Report,
@@ -51,7 +53,7 @@ ACTIONS = (
     "setup", "build-android", "build-ios", "play-listing", "appstore",
     "review-play", "review-appstore", "apk", "build-test-apk", "build-screenshots",
     "take-screenshots", "testflight", "play-listing-confirm", "check-tvos", "build-tvos",
-    "appstore-tvos", "review-tvos",
+    "appstore-tvos", "review-tvos", "review-play-tv",
 )  # fmt: skip
 # What the stores say, kept this long before the page asks again.
 LIVE_MAX_AGE = dt.timedelta(minutes=10)
@@ -106,7 +108,7 @@ class Step:
 
 @dataclass(frozen=True)
 class Steps:
-    store: str  # "Android", "iOS" or "Apple TV"
+    store: str  # "Android", "Android TV", "iOS" or "Apple TV"
     version: str
     steps: tuple[Step, ...]
 
@@ -126,7 +128,7 @@ class Steps:
 
 @dataclass(frozen=True)
 class Row:
-    store: str  # "Android", "iOS" or "Apple TV"
+    store: str  # "Android", "Android TV", "iOS" or "Apple TV"
     tone: str  # done, todo, wait, fail
     status: str
     action: str | None = None  # one of ACTIONS
@@ -490,9 +492,11 @@ def _newer(a: str, b: str) -> bool:
     return pa is not None and pb is not None and pa > pb
 
 
-def _production(play: dict[str, Any] | None, code: str) -> dict[str, Any] | None:
+def _production(
+    play: dict[str, Any] | None, code: str, track: str = PRODUCTION
+) -> dict[str, Any] | None:
     """The production release holding that version code, if Google has one."""
-    releases: list[dict[str, Any]] = (play or {}).get("production") or []
+    releases: list[dict[str, Any]] = (play or {}).get(track) or []
     return next((r for r in releases if code in (r.get("codes") or [])), None)
 
 
@@ -668,9 +672,64 @@ def android_steps(
                label=_submit()), google)  # fmt: skip
 
 
-def _older_release(play: dict[str, Any] | None, code: str) -> str:
+ANDROID_TV = ("Interner Test", "Eingereicht", "Google")
+
+
+def android_tv_steps(
+    version: str,
+    job: AndroidJob,
+    review: dict[str, Any] | None,
+    play: dict[str, Any] | None = None,
+) -> Steps:
+    """Android TV with its own track at Google: the App Bundle of the Android row, but a
+    release of its own (Planetarino, Benjamin 2026-12-30)."""
+    latest = job.latest or {}
+
+    def way(*done: Step) -> Steps:
+        return _steps("Android TV", version, ANDROID_TV, *done)
+
+    number, built = str(latest.get("build", "")), str(latest.get("version", ""))
+    google = Step("Google", "todo", _older_release(play, number, TV_PRODUCTION))
+    if not latest or job.busy or job.build_failed or job.state == "built" or built != version:
+        first = tr("Erst muss der Android-Build im internen Test sein.",
+                   "The Android build has to be in internal testing first.")  # fmt: skip
+        return way(Step("Interner Test", "todo", first), Step("Eingereicht", "todo"), google)
+    tested = Step("Interner Test", "done", f"Build {number} (Version {built})")
+    release = _production(play, number, TV_PRODUCTION)
+    if release is not None:  # also when submitted by hand in the Play Console
+        kind, text = {
+            "draft": ("current", tr(
+                f"Build {number} ({built}) liegt als Entwurf in der Produktion für Android TV: "
+                "in der Play Console einführen.",
+                f"Build {number} ({built}) is a draft in production for Android TV: roll it out "
+                "in the Play Console.")),
+            "halted": ("fail", tr(
+                f"Build {number} ({built}): die Einführung ist angehalten (Play Console).",
+                f"Build {number} ({built}): the rollout is halted (Play Console).")),
+        }.get(str(release.get("status")), ("store", tr(
+            f"Build {number} ({built}) ist in der Produktion für Android TV: bei Google in "
+            "Prüfung oder schon live.",
+            f"Build {number} ({built}) is in production for Android TV: in review at Google or "
+            "already live.")))  # fmt: skip
+        return way(tested, Step("Eingereicht", "done"), Step("Google", kind, text))
+    if review and str(review.get("at", "")) > str(latest.get("built_at", "")):
+        steps: list[dict[str, Any]] = review.get("steps") or []
+        state, text, sent_at = _state(steps), _text(steps), str(review.get("at", ""))
+        if state == "ok":
+            return way(tested, Step("Eingereicht", "done", text, sent_at), google)
+        failed = state == "fail"
+        return way(tested, Step("Eingereicht", "fail" if failed else "current",
+                   (_submit_failed() if failed else "") + text, sent_at,
+                   action="review-play-tv", label=_submit_again()), google)  # fmt: skip
+    ready = tr(f"Build {number} (Version {built}) ist für Android TV noch nicht eingereicht.",
+               f"Build {number} (version {built}) is not yet submitted for TV.")  # fmt: skip
+    return way(tested, Step("Eingereicht", "current", ready, action="review-play-tv",
+               label=tr("TV einreichen", "Submit TV")), google)  # fmt: skip
+
+
+def _older_release(play: dict[str, Any] | None, code: str, track: str = PRODUCTION) -> str:
     """A note on what Google has in production now, when it is another build."""
-    releases: list[dict[str, Any]] = (play or {}).get("production") or []
+    releases: list[dict[str, Any]] = (play or {}).get(track) or []
     other = next((r for r in releases if code not in (r.get("codes") or [])), None)
     if other is None:
         return ""
@@ -1089,6 +1148,15 @@ async def cards(stores: Stores, only: str | None = None) -> list[Card]:
                 main=main,
             )
         )
+        if app is not None and app.tv:
+            card.steps.append(
+                android_tv_steps(
+                    version,
+                    job,
+                    stores.vault.read_json(review_file(key, "play-tv")),
+                    live.get("play"),
+                )
+            )
         card.steps.append(_ios_way(stores, app, key, ios_version, builds, live))
         if app is not None and app.tvos_check:
             check = _newest(builds, key, "tvos-check")

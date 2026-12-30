@@ -1,8 +1,9 @@
 {# One app on /admin/apps; while something of it is on its way it reloads itself (routes_apps.app_card). #}
-<section class="card stack" id="app-{{ card.key }}"{% if card.waiting or android_busy %} hx-get="/admin/apps/card/{{ card.key }}" hx-trigger="every 10s" hx-swap="outerHTML"{% endif %}>
+<section class="card stack" id="app-{{ card.key }}"{% if card.waiting or android_busy or live_busy %} hx-get="/admin/apps/card/{{ card.key }}" hx-trigger="every {{ 3 if live_busy else 10 }}s" hx-swap="outerHTML"{% endif %}>
   <h2>{{ card.title }} <span class="muted small">· Version {{ card.version }}</span></h2>
+  {% if live_busy %}<p class="small tone-wait">⏳ {{ t('Wird gerade neu geprüft …', 'Being checked again …') }}</p>{% endif %}
   {% if card.stores %}
-  <p class="muted small">{% if card.live_at %}{{ t('Stand bei Apple und Google:', 'State at Apple and Google:') }} {{ card.live_at[:16] | replace('T', ' ') }} UTC ({{ t('alle zehn Minuten neu', 'renewed every ten minutes') }}){% else %}{{ t('Apple und Google werden gerade gefragt; Seite gleich neu laden.', 'Apple and Google are being asked right now; reload the page shortly.') }}{% endif %}</p>
+  <p class="muted small">{% if card.live_at %}{{ t('Stand bei Apple und Google:', 'State at Apple and Google:') }} {{ card.live_at[:16] | replace('T', ' ') }} UTC ({{ t('alle zehn Minuten neu', 'renewed every ten minutes') }}){% else %}{{ t('Apple und Google wurden noch nicht gefragt.', 'Apple and Google have not been asked yet.') }}{% endif %}</p>
   {% from "_pending.html" import pending %}
   <p class="small">{{ t('Seit dem letzten Build:', 'Since the last build:') }} {{ pending(card, en) }}</p>
   {% else %}

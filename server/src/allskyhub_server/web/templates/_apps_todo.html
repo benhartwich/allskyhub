@@ -1,0 +1,21 @@
+{# What needs doing, on top of /admin/apps; reloads itself while the stores and GitHub are
+   asked (routes_apps.apps_todo). #}
+{% from "_pending.html" import pending %}
+<section class="card stack" id="apps-todo"{% if live_busy %} hx-get="/admin/apps/todo" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <h2>{{ t('Was ist zu tun?', 'What needs doing?') }}</h2>
+  {% if live_busy %}<p class="tone-wait">⏳ {{ t('Wird gerade neu geprüft, bis dahin steht hier der letzte Stand.', 'Being checked again right now; until then this is the last known state.') }}</p>{% endif %}
+  <div class="store-rows">
+    {% for card in cards %}
+    <div class="store-row">
+      <strong><a href="#app-{{ card.key }}">{{ card.title }}</a></strong>
+      <span>{{ pending(card, en) }}{% for row in card.rows if row.tone in ('todo', 'fail') %}<br><span class="small">{{ row.store }}: {{ row.status }}</span>{% endfor %}</span>
+      <span></span>
+    </div>
+    {% endfor %}
+  </div>
+  {% if en %}
+  <p class="muted small">New commits: changes on <code>main</code> in the app's folders since its last build (Android: that build's commit, iOS: the start of the Codemagic build), from GitHub every ten minutes. Then build again and, if the version is new, submit.</p>
+  {% else %}
+  <p class="muted small">Neue Commits: Änderungen auf <code>main</code> in den Ordnern der App seit ihrem letzten Build (Android: dessen Commit, iOS: Start des Codemagic-Builds), von GitHub alle zehn Minuten. Dann neu bauen und, wenn die Version neu ist, einreichen.</p>
+  {% endif %}
+</section>

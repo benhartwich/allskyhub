@@ -328,9 +328,11 @@ def _glow(levels: F32, weights: F32, sky_at: npt.NDArray[np.int64], band: Mask) 
         own = np.empty((n, 6))
         for i in range(6):
             own[:, i] = np.bincount(frame, y * terms[:, i], n)
-        return np.concatenate(
-            [np.bincount(at, y * inside, size), np.bincount(cell, y, size), own.ravel()]
-        )
+        out = np.empty(2 * size + 6 * n)
+        out[:size] = np.bincount(at, y * inside, size)
+        out[size : 2 * size] = np.bincount(cell, y, size)
+        out[2 * size :] = own.ravel()
+        return out
 
     for c in range(3):
         y = levels[..., c].reshape(n, -1)[frame, cell].astype(np.float64)
@@ -391,6 +393,14 @@ def _marks(image: F32, covered: Mask) -> npt.NDArray[np.int64]:
     return np.asarray(at[order], np.int64)
 
 
+def _light(image: F32, at: npt.NDArray[np.int64]) -> F64:
+    """Of every mark how far its brightest pixel stands above what is around it."""
+    reach = np.arange(-3, 4)
+    box = image[at[:, 0, None, None] + reach[None, :, None], at[:, 1, None, None] + reach]
+    grey = box.astype(np.float64)
+    return np.asarray(grey.max(axis=(1, 2)) - np.median(grey, axis=(1, 2)), np.float64)
+
+
 def _centres(image: F32, at: npt.NDArray[np.int64]) -> F64:
     """Of every mark its light's centre against the mark, (n, 2) as y, x."""
     reach = np.arange(-3, 4)
@@ -416,8 +426,14 @@ def _shifts(
     lens is known to half a pixel only, and that blurs. None with too few stars."""
     if len(marks) < 60:
         return None
-    off = _centres(moved, marks) - _centres(stacked, marks)
     h, w = stacked.shape
+    # Only stars this frame shows: outside its sky it is empty, which would look like a
+    # star in the right place.
+    light, usual = _light(moved, marks), _light(stacked, marks)
+    marks = marks[(light > 0.3 * usual) & (light < 3.0 * usual)]
+    if len(marks) < 40:
+        return None
+    off = _centres(moved, marks) - _centres(stacked, marks)
     good = np.hypot(off[:, 0], off[:, 1]) < 1.5
     terms = _powers(marks[:, 1].astype(np.float64), marks[:, 0].astype(np.float64), (w, h))
     table = np.empty((len(marks), len(terms)))

@@ -575,7 +575,8 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
     are averaged once more on a grid twice as fine; the sky turns between them, so together
     they show more than one alone. In each frame red, green and blue are first put onto the
     stack's stars by themselves (a surface of the third degree through up to 800 stars):
-    the lens is known to half a pixel only and bends the colours differently.
+    the lens is known to half a pixel only and bends the colours differently. This picture
+    may be wider than the 2048 px above.
   - *Picture.* The sky's last gradient is taken off (a surface of the second degree fitted
     off the Milky Way; off it also what is left there), and red and blue are set so that
     the stars are white on average. Stars and glow are then shown apart. The glow is what

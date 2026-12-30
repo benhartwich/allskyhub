@@ -253,5 +253,12 @@ def test_a_frame_beside_the_stack_is_put_onto_it() -> None:
     assert float(right[150, 100]) == pytest.approx(0.3, abs=0.08)
     assert float(right[150, 300]) == pytest.approx(0.5, abs=0.08)
     assert float(down[150, 200]) == pytest.approx(-0.3, abs=0.08)
+    # Where the frame has no sky its stars are missing: they do not count as in place.
+    part = beside.copy()
+    part[:, 230:] = 0.0
+    shift = clouds._shifts(part, here[..., 1], marks)  # pyright: ignore[reportPrivateUsage]
+    assert shift is not None
+    assert float(shift(xx, yy)[0][150, 100]) == pytest.approx(0.3, abs=0.08)
+    assert float(shift(xx, yy)[1][150, 200]) == pytest.approx(-0.3, abs=0.08)
     # With too few stars the lens is trusted as it is.
     assert clouds._shifts(beside, here[..., 1], marks[:20]) is None  # pyright: ignore[reportPrivateUsage]

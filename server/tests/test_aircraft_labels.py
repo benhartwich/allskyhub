@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from typing import Any
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -178,3 +180,54 @@ async def test_the_cameras_receiver_feeds_the_hub(
     assert watch.tracks.at(at) == {}  # only for this camera
     assert (fix.flight, fix.alt_m) == ("AUA12", 9000.0)
     assert watch.tracks.covers(dev.device_id, at, at)
+
+
+async def test_what_changes_during_the_check_is_kept(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC §7.8: never over the owner's label, also when it came while the hub computed; a
+    track the camera changed meanwhile is checked again in the next round."""
+    dev, _, _ = await _camera(app, client)
+    watch: aircraft.Watch = app.state.aircraft
+    now = dt.datetime.now(dt.UTC)
+    start = now - dt.timedelta(minutes=2)
+    for s in range(-90, 91, 10):
+        watch.tracks.covered(dev.device_id, start + dt.timedelta(seconds=s))
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    owned, longer = "meteor-20261013T200000Z", "meteor-20261013T200000Z-2"
+    async with maker() as db:
+        for event_id in (owned, longer):
+            row = record(dev.device_id)
+            row.event_id = event_id
+            row.start, row.end = start, start + dt.timedelta(seconds=1)
+            row.data = {**row.data, "start_altitude_deg": 20.0, "start_azimuth_deg": 0.0,
+                        "end_altitude_deg": 22.0, "end_azimuth_deg": 5.0}  # fmt: skip
+            db.add(row)
+        await db.commit()
+    engine = app.state.engine
+    held: list[int] = []
+    computed: list[str] = []
+
+    async def verdict(event: EventRecord, *_: Any, **__: Any) -> tuple[str, str]:
+        held.append(engine.pool.checkedout())
+        computed.append(event.event_id)
+        async with maker() as db:
+            if event.event_id == owned:
+                label = EventLabel(night_id=NIGHT, event_id=owned, label="confirmed", at=now)
+                assert await labels.from_device(db, dev.device_id, label)
+            elif computed.count(longer) == 1:
+                row = await db.get(EventRecord, event.id)
+                assert row is not None
+                row.end = start + dt.timedelta(seconds=2)
+                await db.commit()
+        return "aircraft", "DLH4AB 3c6444"
+
+    monkeypatch.setattr(watch, "_verdict", verdict)
+    assert await watch.check_meteors(now) == set()
+    kept = await _event(app, dev.device_id, owned)
+    assert (kept.label, kept.label_auto) == ("confirmed", False)
+    assert (await _event(app, dev.device_id, longer)).label is None
+    assert await watch.check_meteors(now) == {dev.device_id}
+    assert (await _event(app, dev.device_id, longer)).label_detail == "DLH4AB 3c6444"
+    assert sorted(computed) == [owned, longer, longer]
+    assert max(held) == 0

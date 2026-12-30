@@ -786,6 +786,8 @@ class Watch:
                     )
                 )
             ).all()
+        # No connection is held from here on: each verdict may take seconds.
+        try:
             for event, status in rows:
                 key = (event.device_id, event.event_id)
                 if key in self._checked:
@@ -802,17 +804,41 @@ class Watch:
                     continue
                 self._checked[key] = now
                 found = await self._verdict(event, place, ends, with_aircraft=True)
-                if found is not None and await labels.set_auto(db, event, *found, now):
+                if found is None:
+                    continue
+                marked = await self._mark(event, found, now)
+                if marked is None:
+                    del self._checked[key]  # the next round takes the new track
+                elif marked:
                     log.info(
                         "meteor is no meteor",
                         extra={"device_id": event.device_id, "event": event.event_id,
                                "reason": found[0]},
                     )  # fmt: skip
                     changed.add(event.device_id)
-            await db.commit()
-        for device_id in changed:
-            labels.deliver_later(self._maker, self._registry, device_id)
+        finally:
+            for device_id in changed:
+                labels.deliver_later(self._maker, self._registry, device_id)
         return changed
+
+    async def _mark(
+        self, event: EventRecord, found: tuple[str, str], at: dt.datetime
+    ) -> bool | None:
+        """Sets the automatic label on the event as it is now: the owner may have labelled
+        it during the computation, or the camera sent a longer track (None: not labelled,
+        the new track needs a check of its own)."""
+        from allskyhub_server.devices import labels
+
+        async with self._maker() as db:
+            fresh = await db.get(EventRecord, event.id, with_for_update=True)
+            if fresh is None or (fresh.start, fresh.end, _track_ends(fresh.data or {})) != (
+                event.start, event.end, _track_ends(event.data or {}),
+            ):  # fmt: skip
+                return None
+            if not await labels.set_auto(db, fresh, *found, at):
+                return False
+            await db.commit()
+        return True
 
     async def _load_satellites(self) -> None:
         """Load (or fail to load) the satellite catalogue before a database session is
@@ -888,17 +914,11 @@ class Watch:
         if found is None:
             self._checked_new[key] = _now()
             return False
-        async with self._maker() as db:
-            # Read again: the owner may have labelled it, the camera sent a longer track.
-            fresh = await db.get(EventRecord, event.id, with_for_update=True)
-            if fresh is None or (fresh.start, fresh.end, _track_ends(fresh.data or {})) != (
-                event.start, event.end, ends,
-            ):  # fmt: skip
-                return False  # the new version comes with a check of its own
+        marked = await self._mark(event, found, _now())
+        if marked is not None:
             self._checked_new[key] = _now()
-            if not await labels.set_auto(db, fresh, *found, _now()):
-                return False
-            await db.commit()
+        if not marked:
+            return False
         labels.deliver_later(self._maker, self._registry, device_id)
         return True
 

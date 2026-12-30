@@ -236,3 +236,36 @@ async def test_nights_stacked_with_the_white_balance_twice_are_stacked_again(
     # What was stacked with the right gains is left alone.
     await migrate()
     assert await _decision(app, dev.device_id) is not None
+
+
+async def test_stacks_are_built_again_with_clouds_weighted(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """Migration 0076: only nights whose linear frames are still here."""
+    path = Path(__file__).parents[1] / "migrations/versions/20261230_0076_stack_clouds.py"
+    spec = importlib.util.spec_from_file_location("migration_0076", path)
+    assert spec is not None
+    assert spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _night(app, dev.device_id, 24)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    assert await LinearStacker(maker, app.state.images).run_once(END + dt.timedelta(hours=1)) == 1
+
+    async def migrate() -> None:
+        async with maker() as db:
+            await db.execute(text(migration.AGAIN))
+            await db.commit()
+
+    async with maker() as db:  # the frames are gone: the stack stays as it is
+        await db.execute(update(LinearNight).values(cleared_at=END))
+        await db.commit()
+    await migrate()
+    assert await _decision(app, dev.device_id) is not None
+    async with maker() as db:
+        await db.execute(update(LinearNight).values(cleared_at=None))
+        await db.commit()
+    await migrate()
+    assert await _decision(app, dev.device_id) is None

@@ -181,7 +181,9 @@ def test_night_white_balance_scales_the_normal_values() -> None:
 
 
 class RawAsi(FakeAsi):
-    """The fake SDK with a raw mode: RGGB, red 200, green 100, blue 10 in the upper byte."""
+    """The fake SDK with a raw mode: RGGB, red 200, green 100, blue 10 in the upper byte at
+    a white balance of 50, which sits in the raw values as in the SDK's own picture (measured
+    on the reference camera, SPEC §4.15)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -197,14 +199,16 @@ class RawAsi(FakeAsi):
         if self.roi[3] != ImageType.RAW16:
             return super().read_data(camera_id, size)
         raw = np.empty((self.roi[1], self.roi[0]), dtype="<u2")
-        raw[0::2, 0::2], raw[1::2, 1::2] = 200 << 8, 10 << 8
+        red = 200 * self.values.get(Control.WB_R, 50) // 50
+        blue = 10 * self.values.get(Control.WB_B, 50) // 50
+        raw[0::2, 0::2], raw[1::2, 1::2] = red << 8, blue << 8
         raw[0::2, 1::2], raw[1::2, 0::2] = 100 << 8, 100 << 8
         return raw.tobytes()
 
 
 def test_zwo_takes_a_raw_frame_and_makes_the_same_picture() -> None:
     api = RawAsi()
-    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=50, wb_b=50, wb_unity_r=50, wb_unity_b=50))
+    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=50, wb_b=50))
     plain = cam.capture(CaptureRequest(1_000_000, 100.0))
     assert plain.bayer is None
     frame = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
@@ -225,29 +229,24 @@ def test_zwo_changes_the_image_type_only_when_asked() -> None:
     assert api.types == [ImageType.RGB24, ImageType.RAW16, ImageType.RGB24]
 
 
-def test_zwo_develops_with_the_white_balance_in_force() -> None:
+def test_zwo_puts_the_white_balance_on_only_once() -> None:
+    """SPEC §4.15: it already sits in the raw values. Multiplied again, the night of
+    2026-12-28 turned green, and green cloud was reported as aurora."""
     api = RawAsi()
-    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=50, wb_b=100, wb_unity_r=50, wb_unity_b=50))
-    assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 2] == 20
-    cam.set_white_balance(0.5, 1.0)  # SPEC §4.11: factors on the normal values
-    assert cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10, 0] == 100
-
-
-def test_zwo_white_balance_gain_has_a_unity_per_channel() -> None:
-    """SPEC §4.15: the SDK's gain is 1 at another value for red than for blue."""
-    api = RawAsi()
-    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=40, wb_b=100, wb_unity_r=80, wb_unity_b=100))
-    pixel = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True)).image[10, 10].tolist()
-    assert pixel == [100, 100, 10]  # raw 200, 100, 10: red halved, blue as it is
+    cam, _ = make(api, ZwoSettings(bayer=0, wb_r=50, wb_b=50))
+    cam.set_white_balance(0.5, 1.2)  # SPEC §4.11: factors on the normal values
+    frame = cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
+    assert frame.image[10, 10].tolist() == [100, 100, 12]
+    assert frame.wb == (1.0, 1.0)  # nothing left for whoever stacks
 
 
 def test_zwo_develops_with_the_values_written_at_open() -> None:
     """Whatever the process before left in the camera does not reach the raw picture."""
     api = RawAsi()
     api.values[Control.WB_R] = 87
-    cam, _ = make(api, ZwoSettings(bayer=0, wb_unity_r=50, wb_unity_b=50))
+    cam, _ = make(api, ZwoSettings(bayer=0))
     cam.capture(CaptureRequest(1_000_000, 100.0, raw=True))
-    assert api.values[Control.WB_R] == 0  # the fake's default, as `_wb_gain` assumes
+    assert api.values[Control.WB_R] == 0  # the fake's default
 
 
 class SkyAsi(FakeAsi):
@@ -285,7 +284,7 @@ def _raw(exposure_us: int = 30_000_000, gain: float = 100.0) -> CaptureRequest:
 def test_zwo_measures_the_pattern_whatever_the_sdk_says(truth: Bayer) -> None:
     """SPEC §4.15: the SDK says RGGB; on the reference camera the mosaic is BGGR."""
     api = SkyAsi(truth)
-    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50, wb_unity_r=50, wb_unity_b=50))
+    cam, _ = make(api, ZwoSettings(wb_r=50, wb_b=50))
     first = cam.capture(_raw())
     assert first.bayer is None  # a colour frame, stored like any other
     assert cam.bayer is None

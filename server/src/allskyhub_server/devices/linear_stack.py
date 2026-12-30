@@ -72,9 +72,9 @@ def night_end(night_id: str, zone: dt.tzinfo, place: tuple[float, float] | None)
     return (noon + dt.timedelta(days=1)).astimezone(dt.UTC)
 
 
-def _build(store: ImageStore, job: _Job) -> tuple[int, int, int] | None:
+def _build(store: ImageStore, job: _Job) -> tuple[int, int, int, dict[str, Any] | None] | None:
     """In a thread: stack and write the files. Returns (frames, size of the JPEG, size of
-    the TIFF), None when too few frames could be read."""
+    the TIFF, what it shows), None when too few frames could be read."""
 
     def read(f: FrameInfo) -> ls.U16 | None:
         try:
@@ -97,7 +97,7 @@ def _build(store: ImageStore, job: _Job) -> tuple[int, int, int] | None:
     small = image.resize((THUMB_WIDTH, height))
     _replace(thumb, lambda tmp: small.save(tmp, format="JPEG", quality=80))
     _replace(tif, lambda tmp: ls.save_tiff(tmp, stacked))
-    return stacked.frames, jpg.stat().st_size, tif.stat().st_size
+    return stacked.frames, jpg.stat().st_size, tif.stat().st_size, stacked.sights
 
 
 _TIF = ProductKind.DEEPSTACK_LINEAR
@@ -242,7 +242,7 @@ class LinearStacker:
         if built is None:
             await self._decide(device_id, night_id, NONE, len(chosen), few, now)
             return True
-        used, jpg_size, tif_size = built
+        used, jpg_size, tif_size, sights = built
         async with self._maker() as db:
             for kind, size, thumb in (
                 (ProductKind.DEEPSTACK, jpg_size, True),
@@ -262,18 +262,25 @@ class LinearStacker:
                     )
                 )
             await db.commit()
-        await self._decide(device_id, night_id, BUILT, used, "", now)
+        await self._decide(device_id, night_id, BUILT, used, "", now, sights)
         return True
 
     async def _decide(
-        self, device_id: str, night_id: str, state: str, frames: int, note: str, now: dt.datetime
+        self,
+        device_id: str,
+        night_id: str,
+        state: str,
+        frames: int,
+        note: str,
+        now: dt.datetime,
+        sights: dict[str, Any] | None = None,
     ) -> None:
         async with self._maker() as db:
             await db.execute(
                 pg_insert(LinearNight)
                 .values(
                     device_id=device_id, night_id=night_id, state=state, frames=frames,
-                    note=note, built_at=now,
+                    note=note, built_at=now, sights=sights,
                 )
                 .on_conflict_do_nothing()
             )  # fmt: skip

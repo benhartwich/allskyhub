@@ -47,6 +47,7 @@ from allskyhub_server.devices import (
     sightings,
     sky_history,
     sky_overlay,
+    stack_sights,
     star_size,
 )
 from allskyhub_server.devices import settings as settings_mod
@@ -651,6 +652,22 @@ async def products(
         # The stack before stretching is a 32-bit TIFF: no app shows it (SPEC §5.2).
         if p.kind != ProductKind.DEEPSTACK_LINEAR.value
     ]
+
+
+@router.get("/cameras/{device_id}/nights/{night_id}/sights")
+async def night_sights(
+    db: DbSession,
+    user: AppUser,
+    device_id: str,
+    night_id: Annotated[str, Path(pattern=archive.NIGHT_ID)],
+) -> stack_sights.Drawing:
+    """What the night's Milky Way picture shows (SPEC §5.2 "What it shows"), placed on a
+    square of ``side`` units and in the app's language; 404 when nothing was named."""
+    device = await _own(db, user, device_id)
+    found = await stack_sights.of_night(db, device.id, night_id, english=english())
+    if found is None:
+        raise HTTPException(404)
+    return found
 
 
 @router.get("/cameras/{device_id}/products/{night_id}/{name}", response_model=None)

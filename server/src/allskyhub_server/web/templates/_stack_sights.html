@@ -1,0 +1,6 @@
+{# Names over the Milky Way picture (devices/stack_sights.py, SPEC §5.2 "What it shows"); needs `sights`. #}
+<svg class="sights" viewBox="0 0 {{ sights.side }} {{ sights.side }}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <path class="sky-lines" d="{{ sights.path }}"/>
+  {% for r in sights.rings %}<circle class="sight-ring{% if r.faint %} faint{% endif %}" cx="{{ r.x }}" cy="{{ r.y }}" r="{{ r.r }}"/>{% endfor %}
+  {% for l in sights.labels %}<text class="{{ l.css }}" x="{{ l.x }}" y="{{ l.y }}" text-anchor="{{ l.anchor }}" font-size="{{ l.size }}">{{ l.text }}</text>{% endfor %}
+</svg>

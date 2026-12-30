@@ -20,7 +20,7 @@ from fastapi.responses import (
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from allskyhub_protocol import EVENT_ID_PATTERN, EventVariant, FrameVariant
+from allskyhub_protocol import EVENT_ID_PATTERN, EventVariant, FrameVariant, ProductKind
 from allskyhub_server.auth import ratelimit
 from allskyhub_server.auth.sessions import SessionInfo
 from allskyhub_server.devices import (
@@ -45,6 +45,7 @@ from allskyhub_server.devices import (
     sky_history,
     sky_overlay,
     sqm_trend,
+    stack_sights,
     stats,
     target,
     tonight,
@@ -550,7 +551,14 @@ async def _product_state(
             device.id, night_id, name, FrameVariant.FULL
         )
         state = "fetching" if requested else "offline"
-    return {"device": device, "night_id": night_id, "product": product, "state": state}
+    sights = None
+    if product.kind == ProductKind.DEEPSTACK.value and state == "ready":
+        en = lang.is_en(request)
+        sights = await stack_sights.of_night(db, device.id, night_id, english=en)
+    return {
+        "device": device, "night_id": night_id, "product": product, "state": state,
+        "sights": sights,
+    }  # fmt: skip
 
 
 @router.get("/cameras/{device_id}/events")

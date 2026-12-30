@@ -30,6 +30,7 @@ import struct
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -72,6 +73,8 @@ class LinearStack:
     # The large-scale rest taken off the middle frame, as a picture (dark to bright over
     # its own range): to see on a real night whether it takes the Milky Way's glow too.
     rest: U8 | None = None
+    # What the picture shows (sights.py), on the hub only.
+    sights: dict[str, Any] | None = None
 
 
 def usable(frames: list[FrameInfo]) -> list[FrameInfo]:

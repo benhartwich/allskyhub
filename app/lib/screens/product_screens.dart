@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 
 import '../api/hub_client.dart';
 import '../l10n.dart';
+import 'night_sights.dart';
 import 'timelapse_player.dart';
 
 Map<String, String> get productTitles => {
@@ -374,10 +375,64 @@ class ProductImageScreen extends StatefulWidget {
 
 class _ProductImageScreenState extends State<ProductImageScreen>
     with _FetchesProduct<ProductImageScreen> {
+  final _zoom = TransformationController();
+  NightSights? _sights;
+  bool _named = false;
+
   @override
   void initState() {
     super.initState();
     fetch(widget.client, widget.cameraId, widget.nightId, widget.product);
+    if (widget.product.kind == 'deepstack') _loadSights();
+  }
+
+  Future<void> _loadSights() async {
+    try {
+      final found = await widget.client.sights(widget.cameraId, widget.nightId);
+      if (mounted) setState(() => _sights = found);
+    } on Exception {
+      // The picture stands on its own; without names there are just no buttons.
+    }
+  }
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
+  }
+
+  Widget _picture() {
+    final image = Image.network(
+      widget.client
+          .productUrl(widget.cameraId, widget.nightId, widget.product.name)
+          .toString(),
+      headers: widget.client.authHeaders,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => Text(
+        tr(
+          'Das Bild konnte nicht geladen werden.',
+          'The image could not be loaded.',
+        ),
+        style: const TextStyle(color: Colors.white70),
+      ),
+    );
+    final sights = _sights;
+    if (sights == null) return image;
+    // The hub's picture is a square, like the names' places.
+    return AspectRatio(
+      aspectRatio: 1,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          image,
+          if (_named)
+            CustomPaint(
+              key: const Key('sights'),
+              painter: SightsPainter(sights, _zoom),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -388,6 +443,22 @@ class _ProductImageScreenState extends State<ProductImageScreen>
       foregroundColor: Colors.white,
       title: Text(productTitles[widget.product.kind] ?? widget.product.kind),
       actions: [
+        if (_sights case final sights? when ready) ...[
+          IconButton(
+            key: const Key('sights-toggle'),
+            tooltip: tr('Beschriftung', 'Names'),
+            isSelected: _named,
+            icon: const Icon(Icons.label_outline),
+            selectedIcon: const Icon(Icons.label),
+            onPressed: () => setState(() => _named = !_named),
+          ),
+          IconButton(
+            key: const Key('sights-list'),
+            tooltip: tr('Das ist zu sehen', 'What it shows'),
+            icon: const Icon(Icons.list),
+            onPressed: () => showSightsList(context, sights),
+          ),
+        ],
         shareButton(
           widget.client,
           widget.cameraId,
@@ -401,26 +472,8 @@ class _ProductImageScreenState extends State<ProductImageScreen>
         ? waiting(widget.product)
         : InteractiveViewer(
             maxScale: 8,
-            child: Center(
-              child: Image.network(
-                widget.client
-                    .productUrl(
-                      widget.cameraId,
-                      widget.nightId,
-                      widget.product.name,
-                    )
-                    .toString(),
-                headers: widget.client.authHeaders,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => Text(
-                  tr(
-                    'Das Bild konnte nicht geladen werden.',
-                    'The image could not be loaded.',
-                  ),
-                  style: const TextStyle(color: Colors.white70),
-                ),
-              ),
-            ),
+            transformationController: _zoom,
+            child: Center(child: _picture()),
           ),
   );
 }

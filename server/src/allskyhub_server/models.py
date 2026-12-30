@@ -755,6 +755,8 @@ class LinearNight(Base):
     note: Mapped[str] = mapped_column(String(128))
     built_at: Mapped[dt.datetime] = mapped_column(_tz())
     cleared_at: Mapped[dt.datetime | None] = mapped_column(_tz())
+    # What the stack shows (allskyhub_stack.sights), None when the stars did not fit.
+    sights: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class RenderJob(Base):

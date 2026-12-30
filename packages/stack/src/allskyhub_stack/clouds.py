@@ -34,7 +34,8 @@ import math
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import TypeVar
+from datetime import datetime
+from typing import Any, TypeVar
 
 import cv2
 import numpy as np
@@ -44,6 +45,7 @@ from allskyhub_protocol import FrameInfo
 from allskyhub_solve.solve import sidereal_deg
 from allskyhub_stack import deepstack as ds
 from allskyhub_stack import linear as ls
+from allskyhub_stack import sights
 
 log = logging.getLogger(__name__)
 
@@ -775,7 +777,27 @@ def _stack(
         f"linear frames ({len(clear)} of {len(frames)} with a clear sky)", True, shown,
         ", black level from the sky's darkest pixels" if prepare.from_sky else "",
     )  # fmt: skip
-    return ls.LinearStack(result, covered, image, used)
+    return ls.LinearStack(
+        result, covered, image, used, sights=_sights(result, covered, fine_sky, k, place, ref)
+    )
+
+
+def _sights(
+    result: F32, covered: Mask, fine_sky: Mask, k: float, place: ds.Place, at: datetime
+) -> dict[str, Any] | None:
+    x, y, radius, half = _window(fine_sky, k * FINE)
+    # The fine grid's pixel 2n lies on the stack's pixel n.
+    cut = sights.Cut(
+        (x - half + 0.5) / FINE, (y - half + 0.5) / FINE, 2 * half / FINE, radius / FINE
+    )
+    try:
+        seen = sights.look(result, covered, cut, place.sol, place.lat, place.lon, at)
+    except Exception:  # a picture without names is better than none
+        log.exception("deep stack: naming what it shows failed")
+        return None
+    if seen is None:
+        log.info("deep stack: the catalogue does not fit the stars, nothing is named")
+    return seen
 
 
 def _gradient(image: F32, covered: Mask, band: Mask, k: float) -> F32:
@@ -836,11 +858,17 @@ def _circle(covered: Mask) -> tuple[int, int, float]:
     return x, y, float(far[y, x])
 
 
-def _cut(picture: F32, covered: Mask, k: float) -> U8:
-    """The circle as a square picture, black around it."""
+def _window(covered: Mask, k: float) -> tuple[int, int, float, int]:
+    """The picture's circle, a little inside the sky's: its middle and radius, and half the
+    side of the square around it."""
     x, y, radius = _circle(covered)
     radius = max(radius - RIM * k, radius / 2)
-    half = math.ceil(radius + 2 * RIM_SOFT * k)
+    return x, y, radius, math.ceil(radius + 2 * RIM_SOFT * k)
+
+
+def _cut(picture: F32, covered: Mask, k: float) -> U8:
+    """The circle as a square picture, black around it."""
+    x, y, radius, half = _window(covered, k)
     h, w = covered.shape
     out = np.zeros((2 * half, 2 * half, 3), np.uint8)
     top, left = max(y - half, 0), max(x - half, 0)

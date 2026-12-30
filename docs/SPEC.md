@@ -600,8 +600,8 @@ Each can be switched off (`product_keogram`, `product_startrails`, `product_time
     never more than faint, because the stars in it may be what is seen. A planet counts when a
     point lies within 0.6 px of its place and the chance of a star there is below 1 %;
     Uranus and Neptune are never more than faint.
-    The night's page of the picture has a switch that draws constellations, star names and
-    these objects over it, and lists them; the picture itself stays as it is. Only who sees
+    The picture's page on the hub and in the app has a switch that draws constellations,
+    star names and these objects over it, and lists them; the picture itself stays as it is. Only who sees
     the picture sees them.
 - **Panorama** `panorama.mp4` (roadmap R7, Benjamin 2026-12-04; `product_panorama`, default
   off): the horizon unwrapped as a 360° strip from 0° up to 40° altitude through the lens

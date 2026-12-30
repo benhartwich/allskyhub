@@ -8,6 +8,9 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from allskyhub_server.models import LinearNight
 from allskyhub_sky import constellations, deepsky, describe
 from allskyhub_sky.objects import PLANETS, PLANETS_EN
 
@@ -45,10 +48,18 @@ class Find:
 @dataclass(frozen=True)
 class Drawing:
     side: int
-    path: str
+    # Pieces of the constellations' lines: x, y, x, y.
+    lines: list[tuple[float, float, float, float]] = field(
+        default_factory=lambda: list[tuple[float, float, float, float]]()
+    )
     rings: list[Ring] = field(default_factory=lambda: list[Ring]())
     labels: list[Text] = field(default_factory=lambda: list[Text]())
     finds: list[Find] = field(default_factory=lambda: list[Find]())
+
+    @property
+    def path(self) -> str:
+        """The lines for an SVG path."""
+        return "".join(f"M{a} {b}L{c} {d}" for a, b, c, d in self.lines)
 
 
 _Box = tuple[float, float, float, float]
@@ -93,6 +104,16 @@ def _known(key: str, english: bool) -> tuple[str, str] | None:
     return (found.name_en if english else found.name_de), found.kind
 
 
+async def of_night(
+    db: AsyncSession, device_id: str, night_id: str, *, english: bool
+) -> Drawing | None:
+    """The drawing for a night's picture, None when nothing was named in it."""
+    stacked = await db.get(LinearNight, (device_id, night_id))
+    if stacked is None or stacked.sights is None:
+        return None
+    return drawing(stacked.sights, english=english)
+
+
 def drawing(sights: dict[str, Any], *, english: bool) -> Drawing:
     placer = _Placer()
     rings: list[Ring] = []
@@ -121,7 +142,7 @@ def drawing(sights: dict[str, Any], *, english: bool) -> Drawing:
             x, y = (float(v) * SIDE for v in star["at"])
             labels.append(placer.put(x, y, 8, STAR_PX, stars[star["key"]], "sight-star"))
     names = constellations(latin=english)
-    path: list[str] = []
+    lines: list[tuple[float, float, float, float]] = []
     for key, pieces in sights["lines"].items():
         ends: list[tuple[float, float]] = []
         for x0, y0, x1, y1 in pieces:
@@ -132,9 +153,11 @@ def drawing(sights: dict[str, Any], *, english: bool) -> Drawing:
                 continue
             gap = 5 / length  # the stars themselves stay free
             dx, dy = (b[0] - a[0]) * gap, (b[1] - a[1]) * gap
-            path.append(f"M{a[0] + dx:.1f} {a[1] + dy:.1f}L{b[0] - dx:.1f} {b[1] - dy:.1f}")
+            ends_at = (a[0] + dx, a[1] + dy, b[0] - dx, b[1] - dy)
+            px0, py0, px1, py1 = (round(v, 1) for v in ends_at)
+            lines.append((px0, py0, px1, py1))
         if ends and key in names:
             mx = sum(e[0] for e in ends) / len(ends)
             my = sum(e[1] for e in ends) / len(ends)
             labels.append(placer.put(mx, my, 4, CON_PX, names[key][0].upper(), "sight-con"))
-    return Drawing(SIDE, "".join(path), rings, [t for t in labels if t is not None], finds)
+    return Drawing(SIDE, lines, rings, [t for t in labels if t is not None], finds)

@@ -180,6 +180,110 @@ void main() {
     expect(shared, [('deepstack-20261006.jpg', '1,2,3', 'image/jpeg')]);
   });
 
+  Future<void> openStack(WidgetTester tester, http.Response sights) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProductImageScreen(
+          client: HubClient(
+            baseUrl: 'https://hub.example',
+            token: 'tok',
+            httpClient: MockClient((request) async {
+              expect(
+                request.url.path,
+                endsWith('/cameras/cam/nights/20261006/sights'),
+              );
+              return sights;
+            }),
+          ),
+          cameraId: 'cam',
+          nightId: '20261006',
+          product: Product(
+            kind: 'deepstack',
+            name: 'deepstack.jpg',
+            contentType: 'image/jpeg',
+            size: 3,
+            hasFull: true,
+            hasThumb: true,
+            pending: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  testWidgets('the Milky Way picture says what it shows (SPEC §5.2)', (
+    tester,
+  ) async {
+    final body = jsonEncode({
+      'side': 1000,
+      'lines': [
+        [300, 300.5, 400, 350],
+      ],
+      'rings': [
+        {'x': 320, 'y': 410, 'r': 13.5, 'faint': false},
+        {'x': 460, 'y': 320, 'r': 9, 'faint': true},
+      ],
+      'labels': [
+        for (final (css, anchor) in [
+          ('sight-name', 'start'),
+          ('sight-name faint', 'end'),
+          ('sight-star', 'middle'),
+          ('sight-con', 'middle'),
+        ])
+          {
+            'x': 340,
+            'y': 410,
+            'size': 15,
+            'text': 'M31',
+            'css': css,
+            'anchor': anchor,
+          },
+      ],
+      'finds': [
+        {
+          'name': 'M31 Andromedagalaxie',
+          'kind': 'Spiralgalaxie',
+          'text': 'Unsere Nachbarin.',
+          'clear': true,
+        },
+        {
+          'name': 'M33 Dreiecksgalaxie',
+          'kind': 'Spiralgalaxie',
+          'text': 'Blass.',
+          'clear': false,
+        },
+      ],
+    });
+    await openStack(
+      tester,
+      http.Response(
+        body,
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
+    // The picture as it is, until the switch is on.
+    expect(find.byKey(const Key('sights')), findsNothing);
+    await tester.tap(find.byKey(const Key('sights-toggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('sights')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('sights-list')));
+    await tester.pumpAndSettle();
+    expect(find.text('Das ist zu sehen'), findsOneWidget);
+    expect(find.text('M31 Andromedagalaxie'), findsOneWidget);
+    expect(find.text('Spiralgalaxie · schwach'), findsOneWidget);
+  });
+
+  testWidgets('without names the picture has no such buttons', (tester) async {
+    await openStack(tester, http.Response('{}', 404));
+    expect(find.byKey(const Key('share-product')), findsOneWidget);
+    expect(find.byKey(const Key('sights-toggle')), findsNothing);
+    expect(find.byKey(const Key('sights-list')), findsNothing);
+  });
+
   test('download streams to the file and fails cleanly', () async {
     final temp = Directory.systemTemp.createTempSync('products-test-');
     addTearDown(() => temp.deleteSync(recursive: true));

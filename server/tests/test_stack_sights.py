@@ -13,6 +13,9 @@ from allskyhub_protocol import FrameVariant
 from allskyhub_server.devices import stack_sights
 from allskyhub_server.models import LinearNight, Product
 from tests.fake_device import FakeDevice
+from tests.helpers import make_account
+from tests.test_app_api import _app_login as login  # pyright: ignore[reportPrivateUsage]
+from tests.test_push import _app_login as app_login  # pyright: ignore[reportPrivateUsage]
 from tests.ws_helpers import paired_token
 
 NIGHT = "20261010"
@@ -99,3 +102,25 @@ async def test_without_names_the_page_shows_the_picture_alone(
     page = (await client.get(f"/cameras/{dev.device_id}/products/{NIGHT}/deepstack.jpg")).text
     assert "product-image" in page
     assert 'data-overlay-toggle="sights"' not in page
+
+
+async def test_the_app_gets_it_in_its_language(
+    app: FastAPI, client: httpx.AsyncClient, new_client: httpx.AsyncClient
+) -> None:
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _picture(app, dev.device_id, SIGHTS)
+    url = f"/api/v1/cameras/{dev.device_id}/nights/{NIGHT}/sights"
+    auth = await app_login(app, client, dev.device_id)
+    answer = await client.get(url, headers={**auth, "Accept-Language": "en"})
+    assert answer.status_code == 200
+    data = answer.json()
+    assert data["side"] == 1000
+    assert data["finds"][0]["name"] == "M31 Andromeda Galaxy"
+    assert len(data["lines"]) == 1
+    assert {"x", "y", "size", "text", "css", "anchor"} == set(data["labels"][0])
+    assert {"x", "y", "r", "faint"} == set(data["rings"][0])
+    assert (await client.get(url.replace(NIGHT, "20261011"), headers=auth)).status_code == 404
+    # Another account does not see it.
+    other = await login(new_client, await make_account(new_client))
+    assert (await new_client.get(url, headers=other)).status_code == 404

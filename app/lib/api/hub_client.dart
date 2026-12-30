@@ -186,6 +186,115 @@ class Product {
   bool get isVideo => contentType == 'video/mp4';
 }
 
+/// What a night's Milky Way picture shows (SPEC §5.2 "What it shows"), placed by the hub on
+/// a square of `side` units.
+class NightSights {
+  NightSights({
+    required this.side,
+    required this.lines,
+    required this.rings,
+    required this.labels,
+    required this.finds,
+  });
+
+  factory NightSights.fromJson(Map<String, dynamic> json) => NightSights(
+    side: (json['side'] as num).toDouble(),
+    lines: [
+      for (final l in json['lines'] as List<dynamic>)
+        [for (final v in l as List<dynamic>) (v as num).toDouble()],
+    ],
+    rings: [
+      for (final r
+          in (json['rings'] as List<dynamic>).cast<Map<String, dynamic>>())
+        SightRing(
+          (r['x'] as num).toDouble(),
+          (r['y'] as num).toDouble(),
+          (r['r'] as num).toDouble(),
+          faint: r['faint'] as bool,
+        ),
+    ],
+    labels: [
+      for (final l
+          in (json['labels'] as List<dynamic>).cast<Map<String, dynamic>>())
+        SightLabel(
+          (l['x'] as num).toDouble(),
+          (l['y'] as num).toDouble(),
+          size: (l['size'] as num).toDouble(),
+          text: l['text'] as String,
+          css: l['css'] as String,
+          anchor: l['anchor'] as String,
+        ),
+    ],
+    finds: [
+      for (final f
+          in (json['finds'] as List<dynamic>).cast<Map<String, dynamic>>())
+        SightFind(
+          name: f['name'] as String,
+          kind: f['kind'] as String,
+          text: f['text'] as String,
+          clear: f['clear'] as bool,
+        ),
+    ],
+  );
+
+  final double side;
+
+  /// Pieces of the constellations' lines: x, y, x, y.
+  final List<List<double>> lines;
+  final List<SightRing> rings;
+  final List<SightLabel> labels;
+  final List<SightFind> finds;
+}
+
+class SightRing {
+  SightRing(this.x, this.y, this.r, {required this.faint});
+
+  final double x;
+  final double y;
+  final double r;
+  final bool faint;
+}
+
+class SightLabel {
+  SightLabel(
+    this.x,
+    this.y, {
+    required this.size,
+    required this.text,
+    required this.css,
+    required this.anchor,
+  });
+
+  final double x;
+  final double y;
+  final double size;
+  final String text;
+
+  /// `sight-name` (with `faint`), `sight-star` or `sight-con`, as on the website.
+  final String css;
+
+  /// `start`, `middle` or `end` of the text lies at `x`.
+  final String anchor;
+
+  bool get isFind => css.startsWith('sight-name');
+  bool get isStar => css == 'sight-star';
+  bool get isFaint => css.contains('faint');
+}
+
+class SightFind {
+  SightFind({
+    required this.name,
+    required this.kind,
+    required this.text,
+    required this.clear,
+  });
+
+  final String name;
+  final String kind;
+  final String text;
+  final bool clear;
+}
+
 /// An archived frame (SPEC §4.4). Without `hasFull` only the thumbnail is left.
 class FrameItem {
   FrameItem({
@@ -682,6 +791,19 @@ class HubClient {
         await _send('GET', '/cameras/$cameraId/nights/$nightId/products')
             as List<dynamic>;
     return [for (final p in json) Product.fromJson(p as Map<String, dynamic>)];
+  }
+
+  /// Null when nothing was named in the picture, or the hub is older than this.
+  Future<NightSights?> sights(String cameraId, String nightId) async {
+    try {
+      return NightSights.fromJson(
+        await _send('GET', '/cameras/$cameraId/nights/$nightId/sights')
+            as Map<String, dynamic>,
+      );
+    } on HubException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   Uri productUrl(

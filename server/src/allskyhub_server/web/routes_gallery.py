@@ -62,7 +62,6 @@ from allskyhub_server.models import (
     Device,
     EventRecord,
     Frame,
-    LinearNight,
     NightStat,
     RenderJob,
 )
@@ -554,9 +553,8 @@ async def _product_state(
         state = "fetching" if requested else "offline"
     sights = None
     if product.kind == ProductKind.DEEPSTACK.value and state == "ready":
-        stacked = await db.get(LinearNight, (device.id, night_id))
-        if stacked is not None and stacked.sights is not None:
-            sights = stack_sights.drawing(stacked.sights, english=lang.is_en(request))
+        en = lang.is_en(request)
+        sights = await stack_sights.of_night(db, device.id, night_id, english=en)
     return {
         "device": device, "night_id": night_id, "product": product, "state": state,
         "sights": sights,

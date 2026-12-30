@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 import json
+from pathlib import Path
 
 import cv2
 import httpx
 import numpy as np
 import numpy.typing as npt
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_protocol import FrameVariant
@@ -189,3 +191,48 @@ async def test_too_few_frames_give_no_stack(app: FastAPI, client: httpx.AsyncCli
     maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
     async with maker() as db:
         assert (await db.scalars(select(Product))).first() is None
+
+
+async def test_nights_stacked_with_the_white_balance_twice_are_stacked_again(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """Migration 0075: agent 0.1.21 sent gains the raw values already carried."""
+    path = Path(__file__).parents[1] / "migrations/versions/20261230_0075_linear_white_balance.py"
+    spec = importlib.util.spec_from_file_location("migration_0075", path)
+    assert spec is not None
+    assert spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    async def migrate() -> None:
+        async with maker() as db:
+            await db.execute(text(migration.AGAIN))
+            await db.execute(text(migration.GAINS))
+            await db.commit()
+
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _night(app, dev.device_id, 24)
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    stacker = LinearStacker(maker, app.state.images)
+    later = END + dt.timedelta(hours=1)
+    assert await stacker.run_once(later) == 1
+    async with maker() as db:
+        first = await db.scalar(select(Frame).where(Frame.device_id == dev.device_id).limit(1))
+        assert first is not None
+        first.wb = None  # one without gains stays without
+        await db.commit()
+
+    await migrate()
+    assert await _decision(app, dev.device_id) is None
+    async with maker() as db:
+        found = list(await db.scalars(select(Frame.wb).where(Frame.device_id == dev.device_id)))
+    assert found.count(None) == 1
+    assert found.count({"red": 1.0, "blue": 1.0}) == 23
+    assert await stacker.run_once(later) == 1
+    decision = await _decision(app, dev.device_id)
+    assert decision is not None
+    assert (decision.state, decision.frames) == ("built", 24)
+    # What was stacked with the right gains is left alone.
+    await migrate()
+    assert await _decision(app, dev.device_id) is not None

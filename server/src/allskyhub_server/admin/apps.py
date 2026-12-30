@@ -423,10 +423,16 @@ def pending(commits: list[dict[str, str]] | None, sha: str, at: str) -> int | No
     return sum(1 for c in commits if (d := _when(c["date"])) is not None and d > base)
 
 
+def live_busy(stores: Stores) -> bool:
+    """Apple, Google and GitHub are being asked right now: what the page shows is from
+    before, so it reloads itself until the answers are there."""
+    task = stores.jobs.get(LIVE_JOB)
+    return task is not None and not task.done()
+
+
 def start_live(stores: Stores, *, force: bool = False) -> bool:
     """Refresh in the background when the last answers are older than LIVE_MAX_AGE."""
-    task = stores.jobs.get(LIVE_JOB)
-    if (task is not None and not task.done()) or not (force or _stale(stores)):
+    if live_busy(stores) or not (force or _stale(stores)):
         return False
 
     async def run() -> Report:

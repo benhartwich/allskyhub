@@ -86,6 +86,7 @@ async def apps_page(
             "cards": cards,
             "titles": titles(),
             "android_busy": stores.android_building(),
+            "live_busy": apps.live_busy(stores),
             "accounts": [
                 e
                 for e in stores.vault.entries()
@@ -119,7 +120,25 @@ async def app_card(
     return render(
         request,
         "_app_card.html",
-        {"card": found[0], "titles": titles(), "android_busy": stores.android_building()},
+        {
+            "card": found[0],
+            "titles": titles(),
+            "android_busy": stores.android_building(),
+            "live_busy": apps.live_busy(stores),
+        },
+        session=session,
+    )
+
+
+@router.get("/admin/apps/todo")
+async def apps_todo(request: Request, session: CurrentSession, settings: SettingsDep) -> Response:
+    """The overview at the top, polled by itself while the stores and GitHub are asked."""
+    admin_only(session, settings)
+    stores: admin_stores.Stores = request.app.state.stores
+    return render(
+        request,
+        "_apps_todo.html",
+        {"cards": await apps.cards(stores), "live_busy": apps.live_busy(stores)},
         session=session,
     )
 

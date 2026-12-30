@@ -209,13 +209,25 @@ async def test_apps_page_and_actions(
     hub = stores.Stores(tmp_path / "store", "benhartwich/allskyhub", release_out=out)
     monkeypatch.setitem(app_state(app), "stores", hub)
     assert (await client.get("/admin/apps")).status_code == 404  # admins only
+    assert (await client.get("/admin/apps/todo")).status_code == 404
     monkeypatch.setattr(settings, "admin_emails", email)
     page = await client.get("/admin/apps")
     assert page.status_code == 200
     assert 'id="app-allskyhub"' in page.text
     assert 'id="app-bortle"' in page.text
     assert f"Version {appstore.VERSION}" in page.text  # app/pubspec.yaml
-    assert "hx-trigger" not in page.text  # nothing on its way: no card polls
+    # Apple, Google and GitHub are asked anew in the background: until they have answered the
+    # page says so and reloads itself (Benjamin, 2026-12-30: it showed "aktuell" from before).
+    assert "Wird gerade neu geprüft" in page.text
+    assert 'hx-get="/admin/apps/todo"' in page.text
+    assert 'hx-get="/admin/apps/card/bortle"' in page.text
+    await hub.jobs[apps.LIVE_JOB]
+    for url in ("/admin/apps", "/admin/apps/todo", "/admin/apps/card/bortle"):
+        done = await client.get(url)
+        assert done.status_code == 200
+        assert "hx-trigger" not in done.text  # nothing on its way: nothing polls
+        assert "Wird gerade neu geprüft" not in done.text
+    assert "<html" not in (await client.get("/admin/apps/todo")).text
     token = csrf_from(page.text)
 
     def act(app_key: str, action: str) -> dict[str, str]:

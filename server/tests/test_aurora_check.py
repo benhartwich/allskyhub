@@ -117,7 +117,9 @@ async def test_the_round_labels_and_takes_back(app: FastAPI, client: httpx.Async
             return {e.event_id: (e.label, events.dismissed(e)) for e in rows}
 
     async with app.state.sessionmaker() as db:
-        assert await aurora_check.check(db, kp(3.0, 3.0, 4.0, 4.33), now) == {device_id}
+        assert await aurora_check.check(db, kp(3.0, 3.0, 4.0, 4.33), now) == {
+            (device_id, FALSE_ONE): "labelled"
+        }
     assert await state() == {
         FALSE_ONE: ("false_positive", True),
         "aurora-mine": ("confirmed", False),
@@ -127,8 +129,8 @@ async def test_the_round_labels_and_takes_back(app: FastAPI, client: httpx.Async
         "aurora-old": (None, False),
     }
     async with app.state.sessionmaker() as db:
-        assert await aurora_check.check(db, kp(3.0, 3.0, 4.0, 4.33), now) == set()  # once
-        assert await aurora_check.check(db, kp(3.0, 3.0), now) == set()  # unknown: stays
+        assert await aurora_check.check(db, kp(3.0, 3.0, 4.0, 4.33), now) == {}  # once
+        assert await aurora_check.check(db, kp(3.0, 3.0), now) == {}  # unknown: stays
         event = await db.scalar(select(EventRecord).where(EventRecord.event_id == FALSE_ONE))
         assert event is not None
         label = labels.stored(event)
@@ -136,8 +138,60 @@ async def test_the_round_labels_and_takes_back(app: FastAPI, client: httpx.Async
         assert (label.auto, label.detail) == (True, aurora_check.DETAIL)
     # NOAA's estimate rose to a storm.
     async with app.state.sessionmaker() as db:
-        assert await aurora_check.check(db, kp(3.0, 3.0, 7.0, 7.0), now) == {device_id}
+        assert await aurora_check.check(db, kp(3.0, 3.0, 7.0, 7.0), now) == {
+            (device_id, FALSE_ONE): "lifted"
+        }
     assert (await state())[FALSE_ONE] == (None, False)
+
+
+async def test_a_lifted_label_is_told_as_news(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NOAA's estimate lags behind a storm: the push must come once it has caught up."""
+    device_id = await _camera(app, client)
+    async with app.state.sessionmaker() as db:
+        db.add(_row(device_id, FALSE_ONE))
+        await db.commit()
+    told: list[tuple[str, str]] = []
+
+    async def tell(device: str, name: str) -> None:
+        told.append((device, name))
+
+    answers = [kp(3.0, 3.0, 4.0, 4.33), kp(3.0, 3.0, 7.0, 7.0), kp(3.0, 3.0, 7.0, 7.0)]
+    rounds = 0
+
+    async def get(self: KpCache) -> KpForecast:
+        nonlocal rounds
+        if rounds == len(answers):
+            raise asyncio.CancelledError
+        rounds += 1
+        return answers[rounds - 1]
+
+    monkeypatch.setattr(KpCache, "get", get)
+    monkeypatch.setattr(aurora_check, "EVERY", dt.timedelta(0))
+    monkeypatch.setattr(aurora_check, "LOOK_BACK", dt.timedelta(days=36500))
+    with pytest.raises(asyncio.CancelledError):
+        await aurora_check.run_forever(
+            app.state.sessionmaker, app.state.kp, app.state.connections, tell
+        )
+    assert told == [(device_id, FALSE_ONE)]  # not while labelled, and only once
+
+
+async def test_the_notifier_tells_of_a_lifted_event(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: list[str] = []
+
+    async def event(device_id: str, name: str) -> None:
+        said.append(f"push {name}")
+
+    async def seen(device_id: str, name: str) -> None:
+        said.append(f"around {name}")
+
+    monkeypatch.setattr(app.state.notifier, "event", event)
+    monkeypatch.setattr(app.state.notifier, "aurora_seen", seen)
+    await app.state.notifier.lifted("d", "e")
+    assert said == ["push e", "around e"]
 
 
 async def test_an_event_is_judged_before_anyone_hears_of_it(

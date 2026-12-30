@@ -12,7 +12,8 @@ import asyncio
 import datetime as dt
 import logging
 import math
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -22,6 +23,11 @@ from allskyhub_server.devices.connections import ConnectionRegistry
 from allskyhub_server.devices.space_weather import KpCache, KpForecast, needed_kp
 from allskyhub_server.models import Device, EventRecord
 
+# "labelled": it cannot be aurora; "lifted": our label went off again; None: no change.
+Verdict = Literal["labelled", "lifted"] | None
+# Tells people of an event nobody heard of while the label was on: device, event.
+Tell = Callable[[str, str], Awaitable[None]]
+
 log = logging.getLogger(__name__)
 
 DETAIL = "zu ruhiges Erdmagnetfeld (Kp)"
@@ -30,7 +36,7 @@ MARGIN = 2.0
 STEP = dt.timedelta(hours=3)  # a Kp value holds for three hours
 # NOAA's list goes back about a week.
 LOOK_BACK = dt.timedelta(days=6)
-EVERY = dt.timedelta(hours=1)
+EVERY = dt.timedelta(minutes=10)
 # The north geomagnetic pole of the centred dipole (IGRF-14, 2025).
 POLE_LAT, POLE_LON = 80.8, -72.8
 
@@ -77,28 +83,30 @@ def _ours(event: EventRecord) -> bool:
     return event.label_auto and event.label_detail == DETAIL
 
 
-async def judge(db: AsyncSession, event: EventRecord, forecast: KpForecast) -> bool:
+async def judge(db: AsyncSession, event: EventRecord, forecast: KpForecast) -> Verdict:
     """Labels one aurora event, or takes the label off again when the Kp has risen since.
-    True if the label changed; the caller commits and delivers."""
+    The caller commits, delivers the label and tells people of a lifted one."""
     if event.kind != "aurora" or (event.data or {}).get("imported"):
-        return False
+        return None
     device = await db.get(Device, event.device_id)
     place = place_of(device) if device is not None else None
     if place is None:
-        return False
+        return None
     verdict = possible(forecast, place, event.start, event.end)
     now = dt.datetime.now(dt.UTC)
     if verdict is False:
-        return await labels.set_auto(db, event, "other", DETAIL, now)
-    if verdict is True and _ours(event):
-        return await labels.clear_auto(db, event, now)
-    return False
+        return "labelled" if await labels.set_auto(db, event, "other", DETAIL, now) else None
+    if verdict is True and _ours(event) and await labels.clear_auto(db, event, now):
+        return "lifted"
+    return None
 
 
-async def check(db: AsyncSession, forecast: KpForecast, now: dt.datetime) -> set[str]:
+async def check(
+    db: AsyncSession, forecast: KpForecast, now: dt.datetime
+) -> dict[tuple[str, str], Verdict]:
     """All aurora events the values reach back to, without the owner's own label. Commits;
-    returns the cameras whose labels changed."""
-    changed: set[str] = set()
+    returns the events (camera, id) whose labels changed."""
+    changed: dict[tuple[str, str], Verdict] = {}
     rows = await db.scalars(
         select(EventRecord).where(
             EventRecord.kind == "aurora",
@@ -107,14 +115,15 @@ async def check(db: AsyncSession, forecast: KpForecast, now: dt.datetime) -> set
         )
     )
     for event in list(rows):
-        if await judge(db, event, forecast):
-            changed.add(event.device_id)
+        verdict = await judge(db, event, forecast)
+        if verdict is not None:
+            changed[event.device_id, event.event_id] = verdict
     await db.commit()
     return changed
 
 
 async def run_forever(
-    maker: async_sessionmaker[AsyncSession], kp: KpCache, registry: ConnectionRegistry
+    maker: async_sessionmaker[AsyncSession], kp: KpCache, registry: ConnectionRegistry, tell: Tell
 ) -> None:
     while True:
         try:
@@ -122,9 +131,12 @@ async def run_forever(
             if forecast is not None:
                 async with maker() as db:
                     changed = await check(db, forecast, dt.datetime.now(dt.UTC))
-                for device_id in changed:
+                for device_id in {device for device, _ in changed}:
                     if registry.is_online(device_id):
                         labels.deliver_later(maker, registry, device_id)
+                for (device_id, event_id), verdict in changed.items():
+                    if verdict == "lifted":
+                        await tell(device_id, event_id)
         except Exception:  # never let one bad round end the loop
             log.exception("aurora check failed")
         await asyncio.sleep(EVERY.total_seconds())

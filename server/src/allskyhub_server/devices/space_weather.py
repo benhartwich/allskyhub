@@ -1,6 +1,6 @@
 """Kp forecast for the aurora box on public pages (NOAA SWPC, public domain data).
 
-Fetched at most once an hour and kept in memory; the page never waits long for it and
+Fetched at most every 15 minutes (SPEC §7.14: aurora news must not wait an hour) and kept in memory; the page never waits long for it and
 shows nothing when NOAA is unreachable."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import httpx
 from allskyhub_server.devices.refresh import Refreshing
 
 KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json"
-MAX_AGE_S = 3600
+MAX_AGE_S = 900
 TIMEOUT_S = 4.0
 
 
@@ -75,7 +75,7 @@ def needed_kp(latitude: float) -> float:
 
 
 class KpCache:
-    """At most once an hour; a page never waits for NOAA (``refresh``)."""
+    """At most every 15 minutes; a page never waits for NOAA (``refresh``)."""
 
     def __init__(self, client: httpx.AsyncClient | None = None) -> None:
         self._client = client

@@ -1940,8 +1940,10 @@ centred dipole, not the geographic one. If it is not possible, the event gets th
 label `false_positive`/`other` with detail `zu ruhiges Erdmagnetfeld (Kp)` (§6.4 Labels),
 which goes to the camera with `label_event`: it then counts nowhere (summary, pushes, public
 page, statistics) and stays in the list of dismissed events. The hub checks an event when it
-arrives, before anyone is told of it, and all events of the last six days once an hour, as
-NOAA's values are estimates at first; when they rise enough the label is taken off again.
+arrives, before anyone is told of it, and all events of the last six days every 10 minutes
+(the values are at most 15 minutes old), as NOAA's values are estimates at first; when they
+rise enough the label is taken off again and the event is told like a new one (push, Discord,
+cameras around it), unless it is too old for that by then.
 Labels set by the owner win as always.
 
 Not checked and never labelled: imported events, cameras without a place, and events the

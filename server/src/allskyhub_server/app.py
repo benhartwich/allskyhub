@@ -355,7 +355,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             asyncio.create_task(StallWatch().run_forever()),
             asyncio.create_task(
                 aurora_check.run_forever(
-                    app.state.sessionmaker, app.state.kp, app.state.connections
+                    app.state.sessionmaker,
+                    app.state.kp,
+                    app.state.connections,
+                    app.state.notifier.lifted,
                 )
             ),  # SPEC §7.14
             asyncio.create_task(

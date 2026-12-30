@@ -1060,15 +1060,15 @@ async def _on_event(
             .where(EventRecord.device_id == conn.device_id, EventRecord.event_id == body.id)
             .execution_options(populate_existing=True)
         )
-        relabelled = (
-            stored is not None
-            and activity is not None
-            and await aurora_check.judge(db, stored, activity)
+        verdict = (
+            await aurora_check.judge(db, stored, activity)
+            if stored is not None and activity is not None
+            else None
         )
         await db.commit()
     if stored is None:
         return
-    if relabelled:
+    if verdict is not None:
         labels.deliver_later(maker, registry, conn.device_id)
     if replaced:
         # Never serve (or let browsers cache) the old picture under the new revision.
@@ -1076,6 +1076,9 @@ async def _on_event(
             await asyncio.to_thread(
                 store.delete_event, conn.device_id, body.night_id, body.id, variant
             )
+    if verdict == "lifted":
+        # The Kp has risen since: nobody has heard of it yet.
+        _background(notifier.lifted(conn.device_id, body.id))
     if is_new:
         # Roadmap #6; in its own task so a slow push service never delays the device.
         _background(notifier.event(conn.device_id, body.id))

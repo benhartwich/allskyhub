@@ -107,3 +107,16 @@ def test_the_catalogue_has_the_stars_where_they_are() -> None:
         off = min(math.hypot((r[0] - ra) * math.cos(math.radians(dec)), r[1] - dec) for r in rows)
         assert off < 0.03, star.key
     assert len({c.key for c in deepsky.candidates()}) == len(deepsky.candidates())
+
+
+def test_the_circles_have_the_objects_size() -> None:
+    # Two places a degree apart near the zenith, against the scale used for the circles.
+    x, y = SOL.project(np.array([88.0, 87.0]), np.array([40.0, 40.0]))
+    degree = math.hypot(float(x[1] - x[0]), float(y[1] - y[0]))
+    scale = sights._px_per_deg(SOL)  # pyright: ignore[reportPrivateUsage]
+    assert scale == pytest.approx(degree, rel=0.01)
+    seen = _look(_sky(glow=("Mel25",)))
+    assert seen is not None
+    # The Hyades are 5 degrees wide in the catalogue; the stack is half the solved frame.
+    sizes = {o["key"]: o["r"] for o in seen["objects"]}
+    assert sizes["Mel25"] * W == pytest.approx(2.5 * degree / 2, rel=0.02)

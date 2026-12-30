@@ -21,7 +21,8 @@ class Candidate:
     radec: tuple[float, float]
     kind: str  # as in objects.SkyObject
     size_deg: float
-    # A nebula among stars: what stands out there may be the stars alone.
+    # A dim nebula in the Milky Way: what stands out there may be the stars alone. Named
+    # only where it would count as clear, and then as faint.
     doubtful: bool = False
 
 

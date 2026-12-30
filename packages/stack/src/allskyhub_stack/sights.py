@@ -168,6 +168,11 @@ def _align(sky: _Sky, peaks: F32, covered: Mask) -> tuple[int, float] | None:
     return int(keep.sum()), rms
 
 
+def _px_per_deg(sol: Solution) -> float:
+    """In the middle of the solved frame: `a1` is the pixels to 90° from there."""
+    return abs(sol.a1) / 90.0
+
+
 def _stands_out(
     grey: F32, covered: Mask, x: float, y: float, r: float, k: float
 ) -> tuple[float, float]:
@@ -257,14 +262,15 @@ def look(
     seen: list[dict[str, Any]] = []
     wanted = deepsky.candidates()
     pts, alt = sky.places([o.radec for o in wanted])
-    scale = abs(sol.a1) / sky.to_sol * math.pi / 180  # px per degree in the middle
+    scale = _px_per_deg(sol) / sky.to_sol
     for obj, (x, y), up in zip(wanted, pts.tolist(), alt.tolist(), strict=True):
         if up <= MIN_ALT_DEG or not shown(x, y, 6 * k):
             continue
         r = min(max(obj.size_deg / 2 * scale, 3.5 * k), 16 * k)
         rank, by = _stands_out(grey, covered, x, y, r, k)
-        if rank >= FAINT and by >= FAINT_BY:
-            clear = rank >= CLEAR and by >= CLEAR_BY and not obj.doubtful
+        strong = rank >= CLEAR and by >= CLEAR_BY
+        if strong or (rank >= FAINT and by >= FAINT_BY and not obj.doubtful):
+            clear = strong and not obj.doubtful
             ring = max(obj.size_deg / 2 * scale, 9 * k) / cut.side
             seen.append({"key": obj.key, "at": share(x, y), "r": round(ring, 5), "clear": clear})
     pts, alt = sky.places([objects.planet_radec(p, sky.at) for p in objects.PLANETS])

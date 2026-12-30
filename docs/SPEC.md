@@ -409,8 +409,14 @@ detections, the JPEG, the hub's latest image, the other products) works on that 
 on any other. Cadence, exposure and gain do not change. Before a release with this
 section the two conversions are compared on the reference camera by a script in `tools/`
 that takes the same exposure and gain first the old way, then raw: the frame means must
-agree within 2 % per channel, at more than one white balance value, and the plate solve and the star count must not get worse.
+agree within 2 % per channel, and the plate solve and the star count must not get worse.
 Star shapes are not compared; how the camera's own conversion demosaics is not known.
+The colour is also compared at several white balance values, one frame each way: red and blue
+over green must agree within 5 % (wider than the 2 %, as these are single frames, darker at
+the low values, under a sky that changes between the two). A comparison at one value alone
+hid that the white balance was put on twice (0.1.21). Release 0.1.22, which corrects that,
+does not wait for this run, it follows on the first suitable night: raw red already rose by
+13.1 % on 2026-12-27 when the control went from 87 to 99 (13.8 %).
 
 **The linear frame.** Besides, the raw frame is written as
 `<data>/linear/<night-id>/<name>.png`, `<name>` being the stored frame's name without

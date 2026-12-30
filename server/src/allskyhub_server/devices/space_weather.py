@@ -1,7 +1,7 @@
 """Kp forecast for the aurora box on public pages (NOAA SWPC, public domain data).
 
-Fetched at most every 15 minutes (SPEC §7.14: aurora news must not wait an hour) and kept in memory; the page never waits long for it and
-shows nothing when NOAA is unreachable."""
+Fetched at most every 15 minutes (SPEC §7.14: aurora news must not wait an hour) and kept
+in memory; the page never waits long for it and shows nothing when NOAA is unreachable."""
 
 from __future__ import annotations
 

@@ -67,7 +67,7 @@ MIN_SIGMA = ds.MIN_SIGMA / 255.0 * WHITE
 class LinearStack:
     linear: F32  # (h, w, 3): not stretched, in the sensor's 16-bit units, black at 0
     sky: Mask  # where the stack has sky
-    image: U8  # stretched, for `deepstack.jpg`
+    image: U8  # stretched, for `deepstack.jpg`; the hub's is a square cut-out
     frames: int
     # The large-scale rest taken off the middle frame, as a picture (dark to bright over
     # its own range): to see on a real night whether it takes the Milky Way's glow too.

@@ -45,6 +45,7 @@ class Google:
         self.sent: list[tuple[str, str]] = []
         self.commits: list[bool] = []  # with changesNotSentForReview?
         self.may_wait = True
+        self.reviewing = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path, method = request.url.path, request.method
@@ -61,6 +62,11 @@ class Google:
         if method != "GET":
             self.sent.append((method, rest))
         if rest == ":commit":
+            # Never a commit that would cancel a running review.
+            assert request.url.params["changesInReviewBehavior"] == "ERROR_IF_IN_REVIEW"
+            if self.reviewing:
+                text = "You already have changes in review."
+                return httpx.Response(400, json={"error": {"message": text}})
             waits = request.url.params.get("changesNotSentForReview") == "true"
             if waits and not self.may_wait:
                 text = "The query parameter changesNotSentForReview must not be set."
@@ -164,6 +170,15 @@ async def test_another_entry_is_shown_first(tmp_path: Path) -> None:
     assert "Nicht angefasst: fr-FR." in [s.text for s in report.steps]
     [card] = await apps.cards(hub, APP.key)
     assert not card.listing_waits
+
+
+async def test_a_running_review_goes_on(tmp_path: Path) -> None:
+    google = Google(_files())
+    google.reviewing = True
+    report = await _hub(tmp_path, google).push_listing(APP)
+    assert [(s.state, s.text) for s in report.steps] == [("fail", stores.IN_REVIEW)]
+    assert not google.commits
+    assert google.sent[-1] == ("DELETE", "")  # the open edit thrown away
 
 
 async def test_asks_before_google_reviews_at_once(tmp_path: Path) -> None:

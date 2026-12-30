@@ -32,7 +32,7 @@
     const zoomOut = tr("Verkleinern", "Zoom out");
     const zoomIn = tr("Vergrößern", "Zoom in");
     const openOriginal = tr("Original öffnen", "Open original");
-    const close = tr("Schließen", "Close");
+    const closeLabel = tr("Schließen", "Close");
     box.innerHTML = `
       <div class="lb-stage"><img alt=""><p class="lb-status" role="status"></p></div>
       <div class="lb-bar">
@@ -41,7 +41,7 @@
           <button type="button" data-lb="out" aria-label="${zoomOut}" title="${zoomOut} (−)">${icon("M5 12h14")}</button>
           <button type="button" data-lb="in" aria-label="${zoomIn}" title="${zoomIn} (+)">${icon("M12 5v14M5 12h14")}</button>
           <a class="lb-original" target="_blank" rel="noopener" aria-label="${openOriginal}" title="${openOriginal}">${icon("M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5")}</a>
-          <button type="button" data-lb="close" autofocus aria-label="${close}" title="${close} (Esc)">${icon("M6 6l12 12M18 6L6 18")}</button>
+          <button type="button" data-lb="close" autofocus aria-label="${closeLabel}" title="${closeLabel} (Esc)">${icon("M6 6l12 12M18 6L6 18")}</button>
         </div>
       </div>
       <button type="button" class="lb-nav lb-prev" data-lb="prev" aria-label="${tr("Vorheriges Bild", "Previous image")}">${icon("M15 5l-7 7 7 7")}</button>

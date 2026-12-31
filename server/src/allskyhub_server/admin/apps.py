@@ -857,6 +857,19 @@ def ios_steps(
         return way(made, Step("Übertragen", "wait", tr("Die Übertragung zum App Store läuft …",
                                                        "Sending to the App Store …")),
                    Step("Bei Apple", "todo"), Step("Eingereicht", "todo"), verdict)  # fmt: skip
+    refused = pushed_at >= built_at and next(
+        (s for s in steps if s.get("title") == appstore.OLD_BUILD or s.get("state") == "fail"), None
+    )
+    if refused and refused.get("title") == appstore.OLD_BUILD:
+        return way(Step("Gebaut", "current", str(refused.get("text", "")), pushed_at,
+                        action="build-ios", label=_build_release()),
+                   Step("Übertragen", "todo"), Step("Bei Apple", "todo"),
+                   Step("Eingereicht", "todo"), verdict)  # fmt: skip
+    if refused and not fresh:  # else the button just came back, as if nothing had happened
+        return way(made, Step("Übertragen", "fail", tr("Übertragen ging nicht: ", "Sending "
+                   "failed: ") + str(refused.get("text", "")), pushed_at, action="appstore",
+                   label=_send_appstore()), Step("Bei Apple", "todo"),
+                   Step("Eingereicht", "todo"), verdict)  # fmt: skip
     if not fresh:
         return way(made, Step("Übertragen", "current", tr("Der Build ist fertig. Jetzt Texte, "
                    "Screenshots und Build zum App Store übertragen.", "The build is done. Now send "

@@ -1056,6 +1056,26 @@ def _names(way: apps.Steps) -> list[tuple[str, str]]:
     return [(s.name, s.state) for s in way.steps]
 
 
+def test_ios_steps_after_a_push_that_failed() -> None:
+    """Planetarino 0.9.1, 2026-12-31: the push ended in an error and the card offered the
+    same button again without a word."""
+    build: dict[str, Any] = {"id": "CM", "app_id": "A", "status": "finished",
+                             "at": "2026-12-27T04:36:28+00:00"}  # fmt: skip
+
+    def row(title: str, state: str, at: str = "2026-12-31T05:26:38+00:00") -> apps.Row:
+        steps = [{"title": "Versionsnummer", "state": "ok", "text": "0.9.1"},
+                 {"title": title, "state": state, "text": "Warum."}]  # fmt: skip
+        return apps.ios_steps(True, build, {"at": at, "steps": steps}, None, None, "0.9.1").row
+
+    failed = row(appstore.TITLE, "fail")
+    assert (failed.tone, failed.action) == ("fail", "appstore")
+    assert failed.status == "Übertragen ging nicht: Warum."
+    old = row(appstore.OLD_BUILD, "warn")
+    assert (old.tone, old.action, old.status) == ("todo", "build-ios", "Warum.")
+    # Built since: push again.
+    assert row(appstore.OLD_BUILD, "warn", "2026-12-26T00:00:00+00:00").action == "appstore"
+
+
 def test_ios_steps_after_a_rejection() -> None:
     """Benjamin, 2026-11-05: Apple's rejection of what was submitted before must not hide
     where the new build stands (Vinventory 0.1.0 rejected, 1.0.0 built)."""

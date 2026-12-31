@@ -664,6 +664,8 @@ async def test_push_appstore(tmp_path: Path) -> None:
     busy_review: list[bool] = []
     review_notes: list[str] = []
     released: list[dict[str, Any]] = []
+    made_for = [appstore.VERSION]
+    processing: list[dict[str, Any]] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         path, method = request.url.path, request.method
@@ -771,6 +773,12 @@ async def test_push_appstore(tmp_path: Path) -> None:
         elif path.endswith("/ageRatingDeclaration"):
             attrs = {"violenceRealistic": None, "gambling": None, "somethingNew": None}
             return httpx.Response(200, json={"data": {"id": "AGE", "attributes": attrs}})
+        elif path == "/v1/builds/B1/preReleaseVersion":
+            data = {"id": "T", "attributes": {"version": made_for[0]}}
+            return httpx.Response(200, json={"data": data})
+        elif path == "/v1/builds" and request.url.params["filter[processingState]"] != "VALID":
+            assert request.url.params["filter[preReleaseVersion.version]"] == appstore.VERSION
+            found = processing
         elif path == "/v1/builds":
             found = [
                 {"id": "B1", "attributes": {"version": "300", "usesNonExemptEncryption": None}}
@@ -886,6 +894,22 @@ async def test_push_appstore(tmp_path: Path) -> None:
     news = stores.whats_new()
     assert set(news) == {"de-DE", "en-US"}
     assert created["appStoreVersionLocalizations"][0]["whatsNew"] == news["en-US"]
+
+    # Apple's newest build is of the version before: never put into this one, nor to beta
+    # review (Planetarino, 2026-12-31).
+    made_for[0] = "0.0.1"
+    calls.clear()
+    report = await appstore.push_report(hub)
+    assert (report.steps[-1].title, report.steps[-1].state) == (appstore.OLD_BUILD, "warn")
+    assert "(300) ist Version 0.0.1" in report.steps[-1].text
+    assert ("PATCH", "/v1/appStoreVersions/V1/relationships/build") not in calls
+    assert ("POST", "/v1/betaAppReviewSubmissions") not in calls
+    # Its own build is there but not processed yet: just wait.
+    processing.append({"id": "B2", "attributes": {"version": "301"}})
+    report = await appstore.push_report(hub)
+    step = next(s for s in report.steps if s.title == "Build")
+    assert (step.state, "Noch kein fertig verarbeiteter" in step.text) == ("warn", True)
+    assert ("PATCH", "/v1/appStoreVersions/V1/relationships/build") not in calls
 
 
 async def test_a_further_app_shares_the_keys(tmp_path: Path) -> None:

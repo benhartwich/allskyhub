@@ -2504,8 +2504,8 @@ class Stores:
         if r.status_code == 404 and track == TV_PRODUCTION:
             await client.delete(f"{app}/edits/{edit}", headers=auth)
             raise StoreError(
-                "Google kennt für diese App keinen eigenen Track für Android TV; er wird in der "
-                "Play Console eingeschaltet."
+                "Diese App hat bei Google keinen eigenen Release-Track für Android TV. Fernseher "
+                "bekommen sie mit dem Release für Handy und Tablet; hier ist nichts zu tun."
             )
         if r.status_code == 400 and status != "draft" and "draft" in r.text.lower():
             await client.delete(f"{app}/edits/{edit}", headers=auth)

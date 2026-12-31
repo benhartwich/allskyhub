@@ -687,8 +687,15 @@ def android_tv_steps(
     review: dict[str, Any] | None,
     play: dict[str, Any] | None = None,
 ) -> Steps:
-    """Android TV with its own track at Google: the App Bundle of the Android row, but a
-    release of its own (Planetarino, Benjamin 2026-12-30)."""
+    """Android TV: part of the release for phones and tablets, unless the app has its own
+    track for it at Google (``tv:...`` in the track list; an "active" form factor alone
+    is not one). Then the App Bundle of the Android row is a release of its own."""
+    if not any(track.startswith("tv:") for track in play or {}):
+        text = tr("Geht mit dem Release für Handy und Tablet mit; hier ist nichts extra "
+                  "einzureichen.", "Part of the release for phones and tablets; nothing to "
+                  "submit here.") if play else tr("Google wurde noch nicht gefragt.",
+                  "Google has not been asked yet.")  # fmt: skip
+        return Steps("Android TV", version, (Step("Google", "todo", text),))
     latest = job.latest or {}
 
     def way(*done: Step) -> Steps:

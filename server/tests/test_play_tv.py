@@ -160,14 +160,14 @@ async def test_a_new_build_never_cancels_a_review(
     row = apps.android_steps("0.9.2", True, job, None, "").row
     assert (row.tone, row.action) == ("fail", "build-android")
     assert "Google prüft gerade noch" in row.status
-    assert apps.android_tv_steps("0.9.2", job, None).row.action is None
+    assert apps.android_tv_steps("0.9.2", job, None, {"tv:production": []}).row.action is None
 
 
 async def test_without_a_tv_track_or_the_repository(hub: stores.Stores, google: Google) -> None:
     google.has_tv = False
     report = await hub.submit_play(APP.package, tv=True)
     assert report.steps[0].state == "fail"
-    assert "keinen eigenen Track für Android TV" in report.steps[0].text
+    assert "keinen eigenen Release-Track für Android TV" in report.steps[0].text
     assert not google.commits
     google.has_tv, google.repository = True, False
     assert (await hub.submit_play(APP.package, tv=True)).ok
@@ -182,7 +182,9 @@ def test_the_tv_steps() -> None:
             job: stores.AndroidJob = job) -> tuple[str, str | None]:  # fmt: skip
         steps = [{"title": "x", "state": review, "text": "Antwort."}]
         saved = {"at": "2026-12-30T11:00:00+00:00", "steps": steps} if review else None
-        found = apps.android_tv_steps(version, job, saved, play).row
+        found = apps.android_tv_steps(
+            version, job, saved, {"tv:production": [], **(play or {})}
+        ).row
         return found.tone, found.action
 
     def at(status: str) -> dict[str, Any]:
@@ -200,6 +202,16 @@ def test_the_tv_steps() -> None:
     assert row(version="0.9.2") == ("done", None)  # first a new build
     assert row(job=stores.AndroidJob("running", "", latest)) == ("done", None)
     assert row(job=stores.AndroidJob("idle", "", None)) == ("done", None)
+
+
+def test_without_its_own_track_tv_goes_with_the_phones() -> None:
+    """Planetarino, 2026-12-31: Android TV "active" in the Play Console, but no TV track."""
+    job = stores.AndroidJob("ok", "", {"build": 169, "version": "0.9.1"})
+    play = {"production": [{"status": "completed", "codes": ["169"]}], "beta": []}
+    way = apps.android_tv_steps("0.9.1", job, None, play)
+    assert way.row.action is None
+    assert "nichts extra" in way.row.status
+    assert "noch nicht gefragt" in apps.android_tv_steps("0.9.1", job, None).row.status
 
 
 async def test_the_button(
@@ -222,7 +234,7 @@ async def test_the_button(
     ))  # fmt: skip
     now = dt.datetime.now(dt.UTC).isoformat()
     for key in ("allskyhub", *stores.OTHER_APPS):  # the page asks nobody by itself
-        hub.vault.write_json(apps.live_file(key), {"at": now})
+        hub.vault.write_json(apps.live_file(key), {"at": now, "play": {"tv:production": []}})
     monkeypatch.setitem(app_state(app), "stores", hub)
     monkeypatch.setattr(settings, "admin_emails", await make_account(client))
 

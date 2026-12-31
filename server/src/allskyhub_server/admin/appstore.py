@@ -189,6 +189,8 @@ EDITABLE = frozenset(
 WITHDRAWN = "Zurückgezogen"
 OUTDATED = "Versionsnummer"
 TO_PUSH = frozenset({WITHDRAWN, OUTDATED})
+# Step title of a push that found only a build of another version: build first, then push.
+OLD_BUILD = "Build fehlt"
 WITHDRAW_TRIES = 10
 WITHDRAW_PAUSE = 3.0
 # Versions Apple has finished with; after them a new version can be made.
@@ -501,6 +503,22 @@ async def push(
         await _soft(report, "Prüfnotizen", _review_notes(api, str(version["id"]), root))
 
     build = await _newest_build(api, app_id)
+    if build is not None and version is not None:
+        # Apple takes a build only into the version of its number and otherwise answers
+        # 409 "could not be added" (Planetarino 0.9.1 with a build of 0.9.0, 2026-12-31).
+        made_for = await _build_version(api, str(build["id"]))
+        if made_for and made_for != p.version:
+            if await _processing(api, app_id, p.version):
+                build = None
+            else:
+                old = _dict(build.get("attributes")).get("version")
+                report.add(
+                    OLD_BUILD,
+                    "warn",
+                    f"Der neueste Build bei Apple ({old}) ist Version {made_for}, nicht "
+                    f"{p.version}. Erst den iOS-Release bauen, dann noch einmal übertragen.",
+                )
+                return
     if build is not None:
         number = _dict(build.get("attributes")).get("version")
         if version is not None:
@@ -1504,6 +1522,23 @@ async def live(client: httpx.AsyncClient, auth: Auth, p: Profile) -> list[dict[s
         {"version": str(_dict(v.get("attributes")).get("versionString", "")), "state": _state(v)}
         for v in versions
     ]
+
+
+async def _processing(api: _Api, app_id: str, version: str) -> bool:
+    """Whether Apple has an iOS build of ``version`` it is still processing."""
+    return bool(
+        await api.items(
+            "/builds",
+            "Builds",
+            **{
+                "filter[app]": app_id,
+                "filter[preReleaseVersion.platform]": "IOS",
+                "filter[preReleaseVersion.version]": version,
+                "filter[processingState]": "PROCESSING",
+                "limit": "1",
+            },
+        )
+    )
 
 
 async def _build_version(api: _Api, build: str) -> str:

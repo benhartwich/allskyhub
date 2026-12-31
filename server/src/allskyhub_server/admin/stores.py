@@ -1158,6 +1158,11 @@ IN_REVIEW = (
     "Google prüft gerade noch eine Einreichung dieser App; sie läuft unverändert weiter. Sobald "
     "sie fertig ist, noch einmal drücken."
 )
+# The same for a new App Bundle; the apps page knows the build log by this text.
+UPLOAD_WAITS = (
+    "Google prüft gerade noch eine Einreichung dieser App; sie läuft unverändert weiter. Der "
+    "neue Build ist deshalb nicht hochgeladen: nach der Prüfung noch einmal bauen."
+)
 
 
 def in_review(r: httpx.Response) -> bool:
@@ -1168,11 +1173,15 @@ def in_review(r: httpx.Response) -> bool:
 
 
 async def _commit(
-    client: httpx.AsyncClient, edit: str, auth: dict[str, str], keep_review: bool = False
+    client: httpx.AsyncClient,
+    edit: str,
+    auth: dict[str, str],
+    keep_review: bool = False,
+    waits: str = IN_REVIEW,
 ) -> tuple[httpx.Response, bool]:
     """Commit an edit (``.../edits/<id>``); the answer and whether it waits to be sent
     to review in the Play Console (``NOT_SENT``). ``keep_review``: never cancel a review
-    that is under way (``KEEP_REVIEW``)."""
+    that is under way (``KEEP_REVIEW``); then a StoreError with the text ``waits``."""
     params = dict(KEEP_REVIEW) if keep_review else {}
     r = await client.post(f"{edit}:commit", params=params, headers=auth)
     by_hand = r.status_code == 400 and NOT_SENT in r.text
@@ -1180,7 +1189,7 @@ async def _commit(
         r = await client.post(f"{edit}:commit", params={**params, NOT_SENT: "true"}, headers=auth)
     if keep_review and in_review(r):
         await client.delete(edit, headers=auth)
-        raise StoreError(IN_REVIEW)
+        raise StoreError(waits)
     return r, by_hand and r.status_code == 200
 
 
@@ -2207,7 +2216,10 @@ class Stores:
             r = await client.put(track, json={"track": TRACK, "releases": [release]}, headers=auth)
         if r.status_code != 200:
             raise StoreError(f"Interner Test nicht gesetzt ({_message(r)}).")
-        r, by_hand = await _commit(client, f"{app}/edits/{edit}", auth)
+        keep_review = any(a.tv and a.package == package for a in OTHER_APPS.values())
+        r, by_hand = await _commit(
+            client, f"{app}/edits/{edit}", auth, keep_review, waits=UPLOAD_WAITS
+        )
         if r.status_code != 200:
             raise StoreError(f"Abschließen abgelehnt ({_message(r)}).")
         if release["status"] == "draft":
@@ -2800,6 +2812,11 @@ class AndroidJob:
     def build_failed(self) -> bool:
         """The build itself failed (the script's last word), not the upload after it."""
         return self.state == "failed" and "FEHLER beim Bauen." in self.log
+
+    @property
+    def upload_waits(self) -> bool:
+        """Built, but not uploaded: that would have cancelled a review at Google."""
+        return self.state == "failed" and UPLOAD_WAITS in self.log
 
 
 def build_url(build: dict[str, Any]) -> str | None:

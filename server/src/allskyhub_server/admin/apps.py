@@ -621,6 +621,12 @@ def android_steps(
                    "Produktion: bei Google in Prüfung oder schon live.",
                    f"Build {number} ({built}) is in production: in review at Google or already "
                    "live.")))  # fmt: skip
+    if job.upload_waits:
+        return way(Step("Gebaut", "fail", tr("Google prüft gerade noch eine Einreichung; der neue "
+                        "Build ist deshalb nicht hochgeladen. Nach der Prüfung noch einmal bauen.",
+                        "Google is still reviewing a submission, so the new build is not "
+                        "uploaded. Build again after the review."), action="build-android",
+                        label=_build_again()))  # fmt: skip
     if job.state == "failed":
         return way(Step("Gebaut", "fail", tr("Der letzte Build ist fehlgeschlagen (Protokoll "
                         "unten).", "The last build failed (log below)."), action="build-android",
@@ -690,7 +696,7 @@ def android_tv_steps(
 
     number, built = str(latest.get("build", "")), str(latest.get("version", ""))
     google = Step("Google", "todo", _older_release(play, number, TV_PRODUCTION))
-    if not latest or job.busy or job.build_failed or job.state == "built" or built != version:
+    if not latest or job.busy or job.state in ("built", "failed") or built != version:
         first = tr("Erst muss der Android-Build im internen Test sein.",
                    "The Android build has to be in internal testing first.")  # fmt: skip
         return way(Step("Interner Test", "todo", first), Step("Eingereicht", "todo"), google)

@@ -48,6 +48,8 @@ class Google:
         if rest == "/E" and method == "DELETE":
             self.deleted += 1
             return httpx.Response(204)
+        if rest == "/E/bundles":
+            return httpx.Response(200, json={"versionCode": 170})
         if rest == "/E/listings":
             return httpx.Response(200, json={"listings": [
                 {"language": "de-DE"}, {"language": "en-GB"}]})  # fmt: skip
@@ -138,6 +140,27 @@ async def test_a_running_review_goes_on(hub: stores.Stores, google: Google) -> N
         assert [(s.state, s.text) for s in report.steps] == [("fail", stores.IN_REVIEW)]
     assert not google.commits
     assert google.deleted == 2
+
+
+async def test_a_new_build_never_cancels_a_review(
+    hub: stores.Stores, google: Google, tmp_path: Path
+) -> None:
+    aab = tmp_path / "planetarino-170.aab"
+    aab.write_bytes(b"x")
+    google.reviewing = True
+    assert await hub.play_upload(aab, APP.package) == (1, stores.UPLOAD_WAITS)
+    assert (google.commits, google.deleted) == ([], 1)
+    google.reviewing = False
+    assert await hub.play_upload(aab, APP.package) == (0, "Version 170 ist im internen Test.")
+    assert google.commits == [stores.KEEP_REVIEW]
+
+    # The card says why, and TV waits for a build that is at Google.
+    latest = {"build": 170, "version": "0.9.2", "built_at": "2026-12-31T10:00:00+00:00"}
+    job = stores.AndroidJob("failed", f"Building\n{stores.UPLOAD_WAITS}", latest)
+    row = apps.android_steps("0.9.2", True, job, None, "").row
+    assert (row.tone, row.action) == ("fail", "build-android")
+    assert "Google prüft gerade noch" in row.status
+    assert apps.android_tv_steps("0.9.2", job, None).row.action is None
 
 
 async def test_without_a_tv_track_or_the_repository(hub: stores.Stores, google: Google) -> None:

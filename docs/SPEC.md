@@ -1382,7 +1382,7 @@ may narrow that down:
 Nothing in this section changes the device protocol beyond the optional `system` field;
 a notice never sends a command to a camera.
 
-### 6.11 A night photo without stars (proposal, 2027-01-02, hub only)
+### 6.11 A night photo without stars (2027-01-02, hub only)
 
 In the large view of an archived night frame (`mode` `night`, the full picture on the hub)
 the button "Ohne Sterne" shows the photo without its stars; a second click shows the photo

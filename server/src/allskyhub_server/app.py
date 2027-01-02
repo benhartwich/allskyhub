@@ -77,6 +77,7 @@ from allskyhub_server.devices.satellite_match import SatelliteCatalogue
 from allskyhub_server.devices.satellites import TleCache
 from allskyhub_server.devices.sky_photos import SkyPhotos
 from allskyhub_server.devices.space_weather import KpCache, OvationCache
+from allskyhub_server.devices.starless import Starless
 from allskyhub_server.devices.stations import SecretKey
 from allskyhub_server.devices.tonight import ForecastCache
 from allskyhub_server.devices.youtube import YouTube
@@ -432,6 +433,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.connections = ConnectionRegistry()
     app.state.images = ImageStore(settings.image_dir)
+    app.state.starless = Starless()
     app.state.kp = KpCache()
     app.state.network = network.OverviewCache()
     app.state.hosts = HostMap()

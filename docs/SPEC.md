@@ -1382,6 +1382,25 @@ may narrow that down:
 Nothing in this section changes the device protocol beyond the optional `system` field;
 a notice never sends a command to a camera.
 
+### 6.11 A night photo without stars (proposal, 2027-01-02, hub only)
+
+In the large view of an archived night frame (`mode` `night`, the full picture on the hub)
+the button "Ohne Sterne" shows the photo without its stars; a second click shows the photo
+again. Everybody who sees the camera's archive has it; the public page does not.
+
+- *What goes.* Small, round points of light: 4.5 times above the noise around them, at most
+  60 px long at 3840 px width and about as wide as long, with their light around them (7 to
+  75 px, by brightness). Each place is filled from its surroundings, with the grain of the
+  photo beside it. Star clusters and small galaxies go with the stars.
+- *What stays.* Every other pixel. Trails, branches and clouds are no points. Within 7° of
+  the moon's place, worked out from the frame's time, the camera's place and its
+  orientation at that time (§4.8), and within 150 px of a large bright light nothing is
+  taken out. Without a place or an orientation, large points stay, as one may be the moon.
+- *Nothing is kept.* The hub works the picture out when asked, one at a time and with at
+  most four requests waiting (then 503), and does not store it. The photo in the archive
+  stays as it is, "open original" always opens the photo, and no measurement uses the
+  picture without stars. The camera and the protocol do not change.
+
 ## 7. Local web UI
 
 A small mobile-first page served by the agent on the local network (default port 8080,

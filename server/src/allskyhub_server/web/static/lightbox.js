@@ -4,6 +4,8 @@
 // Delegated from the document, so links swapped in by htmx work without rebinding.
 // A link with data-full shows its preview while the hub fetches that full picture from
 // the camera (202 meanwhile), then the full one (archive frames, 2026-11-24).
+// A link with data-starless has a button "Ohne Sterne" (SPEC §6.11): the hub works that
+// picture out when asked, which takes some seconds; a second click shows the photo again.
 (() => {
   const MAX_SCALE = 8;
   const FETCH_EVERY_MS = 2000;
@@ -18,6 +20,8 @@
   let counter = null;
   let original = null;
   let status = null;
+  let stars = null; // the button "Ohne Sterne"
+  let photo = ""; // the address of the photo with its stars
   let links = [];
   let index = 0;
   let scale = 1;
@@ -44,6 +48,7 @@
           <button type="button" data-lb="close" autofocus aria-label="${closeLabel}" title="${closeLabel} (Esc)">${icon("M6 6l12 12M18 6L6 18")}</button>
         </div>
       </div>
+      <button type="button" class="lb-stars" data-lb="stars" aria-pressed="false" hidden>${icon("M12 4l2.2 5 5.3.5-4 3.6 1.2 5.3L12 15.600l-4.700 2.800 1.200-5.300-4-3.600 5.300-.5z")}<span class="lb-stars-text"></span></button>
       <button type="button" class="lb-nav lb-prev" data-lb="prev" aria-label="${tr("Vorheriges Bild", "Previous image")}">${icon("M15 5l-7 7 7 7")}</button>
       <button type="button" class="lb-nav lb-next" data-lb="next" aria-label="${tr("Nächstes Bild", "Next image")}">${icon("M9 5l7 7-7 7")}</button>`;
     document.body.append(box);
@@ -52,6 +57,7 @@
     counter = box.querySelector(".lb-counter");
     original = box.querySelector(".lb-original");
     status = box.querySelector(".lb-status");
+    stars = box.querySelector(".lb-stars");
     const stage = box.querySelector(".lb-stage");
 
     box.addEventListener("click", (e) => {
@@ -61,6 +67,7 @@
       else if (action === "next") go(1);
       else if (action === "in") zoomBy(1.6);
       else if (action === "out") zoomBy(1 / 1.6);
+      else if (action === "stars") toggleStars();
     });
     box.addEventListener("cancel", (e) => {
       e.preventDefault();
@@ -274,6 +281,9 @@
     box.classList.toggle("lb-single", links.length < 2);
     box.classList.remove("lb-fetching");
     const current = ++shown;
+    photo = a.href;
+    // Of a preview there is none: the button comes with the full picture.
+    offerStars(Boolean(a.dataset.starless) && !a.dataset.full);
     if (a.dataset.full) fetchFull(a.dataset.full, current);
     // Fetch the neighbours ahead, so browsing feels instant.
     for (const n of [index + 1, index - 1]) {
@@ -313,12 +323,65 @@
       status.textContent = "";
       img.src = url;
       original.href = url;
+      photo = url;
+      offerStars(Boolean(links[index].dataset.starless));
     } else {
       status.textContent = tr(
         "Nur Vorschau: die Kamera hat das Vollbild nicht mehr oder ist nicht erreichbar.",
         "Preview only: the camera no longer has the full image or cannot be reached.",
       );
     }
+  };
+
+  const starsText = (text) => {
+    stars.querySelector(".lb-stars-text").textContent = text;
+  };
+
+  const offerStars = (on) => {
+    stars.hidden = !on;
+    stars.ariaDisabled = "false";
+    stars.ariaPressed = "false";
+    box.classList.remove("lb-note");
+    starsText(tr("Ohne Sterne", "Without stars"));
+  };
+
+  const toggleStars = async () => {
+    const url = links[index].dataset.starless;
+    if (!url || stars.ariaDisabled === "true") return;
+    box.classList.remove("lb-note");
+    status.textContent = "";
+    if (stars.ariaPressed === "true") {
+      stars.ariaPressed = "false";
+      img.src = photo;
+      return;
+    }
+    const current = shown;
+    // Not `disabled`: that takes the focus, and with it the arrow keys, from the viewer.
+    stars.ariaDisabled = "true";
+    starsText(tr("Sterne werden entfernt …", "Removing the stars …"));
+    box.classList.add("lb-loading");
+    let code = 0;
+    try {
+      const answer = await fetch(url, { credentials: "same-origin" });
+      await answer.blob(); // all of it, so that the picture comes from the browser's cache
+      code = answer.status;
+    } catch {
+      code = 0;
+    }
+    if (current !== shown) return; // another picture by now
+    stars.ariaDisabled = "false";
+    starsText(tr("Ohne Sterne", "Without stars"));
+    if (code === 200) {
+      stars.ariaPressed = "true";
+      img.src = url;
+      return;
+    }
+    box.classList.remove("lb-loading");
+    box.classList.add("lb-note");
+    status.textContent = code === 503
+      ? tr("Der Hub rechnet gerade an anderen Bildern. Bitte gleich noch einmal.",
+           "The hub is busy with other pictures. Please try again in a moment.")
+      : tr("Das hat nicht geklappt.", "That did not work.");
   };
 
   const go = (step) => {

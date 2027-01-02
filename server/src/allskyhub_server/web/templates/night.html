@@ -43,7 +43,7 @@
 <ul class="thumbs">
   {% for f in frames %}
   <li>
-    <a href="/cameras/{{ device.id }}/frames/{{ night_id }}/{{ f.name }}/{{ 'full' if f.has_full else 'thumb' }}.jpg"{% if not f.has_full %} data-full="/cameras/{{ device.id }}/frames/{{ night_id }}/{{ f.name }}/full.jpg"{% endif %} data-lightbox="frames" data-caption="{% if en %}Image at {{ f.captured_at | clock }}{{ ' · moon HDR' if f.hdr }}{% else %}Aufnahme {{ f.captured_at | clock }} Uhr{{ ' · Mond-HDR' if f.hdr }}{% endif %}" title="{{ f.captured_at | clock }}">
+    <a href="/cameras/{{ device.id }}/frames/{{ night_id }}/{{ f.name }}/{{ 'full' if f.has_full else 'thumb' }}.jpg"{% if not f.has_full %} data-full="/cameras/{{ device.id }}/frames/{{ night_id }}/{{ f.name }}/full.jpg"{% endif %}{% if f.mode == "night" %} data-starless="/cameras/{{ device.id }}/frames/{{ night_id }}/{{ f.name }}/ohne-sterne.jpg"{% endif %} data-lightbox="frames" data-caption="{% if en %}Image at {{ f.captured_at | clock }}{{ ' · moon HDR' if f.hdr }}{% else %}Aufnahme {{ f.captured_at | clock }} Uhr{{ ' · Mond-HDR' if f.hdr }}{% endif %}" title="{{ f.captured_at | clock }}">
       <img src="/cameras/{{ device.id }}/frames/{{ night_id }}/{{ f.name }}/thumb.jpg" alt="{{ t('Aufnahme', 'Image at') }} {{ f.captured_at | clock }}" loading="lazy">
       <span>{{ f.captured_at | clock }}</span>
     </a>

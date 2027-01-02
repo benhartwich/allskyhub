@@ -105,3 +105,79 @@ def test_every_way_closes_the_viewer(tmp_path: Path) -> None:
     assert json.loads(done.stdout) == {
         "button": closed, "escape": closed, "back": closed, "beside": closed,
     }  # fmt: skip
+
+
+STARS = r"""
+const wait = () => new Promise((r) => setTimeout(r, 5));
+const tap = (kind) => {
+  const b = new Node_();
+  b.dataset.lb = kind;
+  b.closest = () => b;
+  box.fire("click", { target: b });
+};
+(async () => {
+  const seen = {};
+  const asked = [];
+  let code = 200;
+  globalThis.fetch = async (url) => {
+    asked.push(url);
+    return { status: code, blob: async () => 0 };
+  };
+  page.fire("click", { target: link });
+  const stars = box.querySelector(".lb-stars");
+  const img = box.querySelector(".lb-stage img");
+  seen.without = stars.hidden; // a picture that has no such view
+  box.close();
+  link.dataset.starless = "/ohne-sterne.jpg";
+  page.fire("click", { target: link });
+  seen.offered = !stars.hidden;
+  tap("stars");
+  seen.busy = stars.ariaDisabled;
+  await wait();
+  seen.on = [img.src, stars.ariaPressed, stars.ariaDisabled];
+  tap("stars");
+  await wait();
+  seen.off = [img.src, stars.ariaPressed];
+  code = 503;
+  tap("stars");
+  await wait();
+  seen.failed = [img.src, stars.ariaPressed, stars.ariaDisabled,
+    box.querySelector(".lb-status").textContent.includes("gleich noch einmal")];
+  code = 200;
+  tap("stars");
+  box.close(); // closed while the hub works: its answer changes nothing
+  await wait();
+  seen.late = img.src;
+  // The camera still has the full picture: the button comes with it.
+  link.dataset.full = "/full.jpg";
+  page.fire("click", { target: link });
+  seen.preview = stars.hidden;
+  await wait();
+  seen.fetched = !stars.hidden;
+  tap("stars");
+  await wait();
+  tap("stars");
+  seen.back = img.src;
+  seen.asked = asked;
+  console.log(JSON.stringify(seen));
+})();
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_button_without_stars(tmp_path: Path) -> None:
+    """SPEC §6.11: a second click shows the photo again, and a late answer changes nothing."""
+    assert NODE is not None
+    harness = tmp_path / "harness.js"
+    harness.write_text(HARNESS.split("const ways = {")[0] + STARS)
+    done = subprocess.run(
+        [NODE, str(harness), str(SCRIPT)], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    photo, starless = "http://hub.test/picture.jpg", "/ohne-sterne.jpg"
+    assert json.loads(done.stdout) == {
+        "without": True, "offered": True, "busy": "true", "on": [starless, "true", "false"],
+        "off": [photo, "false"], "failed": [photo, "false", "false", True], "late": photo,
+        "preview": True, "fetched": True, "back": "/full.jpg",
+        "asked": [starless, starless, starless, "/full.jpg", starless],
+    }  # fmt: skip

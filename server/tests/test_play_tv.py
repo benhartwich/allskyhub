@@ -64,7 +64,7 @@ class Google:
             return httpx.Response(200, json={})
         assert rest == "/E:commit"
         params = dict(request.url.params)
-        if self.reviewing:
+        if self.reviewing and "changesInReviewBehavior" in params:
             return httpx.Response(400, json={"error": {
                 "message": "You already have changes in review.",
                 "details": [{"reason": "CHANGES_ALREADY_IN_REVIEW"}]}})  # fmt: skip
@@ -140,6 +140,31 @@ async def test_a_running_review_goes_on(hub: stores.Stores, google: Google) -> N
         assert [(s.state, s.text) for s in report.steps] == [("fail", stores.IN_REVIEW)]
     assert not google.commits
     assert google.deleted == 2
+
+
+async def test_a_running_review_is_replaced_on_request(hub: stores.Stores, google: Google) -> None:
+    """Benjamin, 2027-01-02: 0.9.1 was still under review when 0.9.2 was ready."""
+    google.reviewing = True
+    report = await hub.submit_play(APP.package, replace=True)
+    assert report.ok
+    assert list(google.tracks) == ["production"]
+    assert google.commits == [{}]  # Google's default: cancel the review, send all in again
+
+
+def test_the_card_offers_to_replace_a_running_review() -> None:
+    assert stores.IN_REVIEW.startswith(stores.STILL_REVIEWED)
+    latest = {"build": 202, "version": "0.9.2", "built_at": "2027-01-02T08:28:18Z"}
+    job = stores.AndroidJob("ok", "", latest)
+
+    def row(text: str) -> apps.Row:
+        steps = [{"title": "x", "state": "fail", "text": text}]
+        saved = {"at": "2027-01-02T10:16:12+00:00", "steps": steps}
+        return apps.android_steps("0.9.2", True, job, saved, "").row
+
+    refused = row(stores.IN_REVIEW)
+    assert (refused.tone, refused.action) == ("fail", "review-play-replace")
+    assert "Build 202 (0.9.2)" in refused.status
+    assert row("Etwas anderes.").action == "review-play"
 
 
 async def test_a_new_build_never_cancels_a_review(
@@ -238,9 +263,9 @@ async def test_the_button(
     monkeypatch.setitem(app_state(app), "stores", hub)
     monkeypatch.setattr(settings, "admin_emails", await make_account(client))
 
-    async def press(key: str) -> str:
+    async def press(key: str, action: str = "review-play-tv") -> str:
         page = await client.get("/admin/apps")
-        data = {"csrf_token": csrf_from(page.text), "app": key, "action": "review-play-tv"}
+        data = {"csrf_token": csrf_from(page.text), "app": key, "action": action}
         return (await client.post("/admin/apps", follow_redirects=True, data=data)).text
 
     card = (await client.get("/admin/apps/card/planetarino")).text
@@ -254,3 +279,17 @@ async def test_the_button(
     assert list(google.tracks) == ["tv:production"]
     assert hub.vault.read_json("review-planetarino-play-tv.json") is not None
     assert hub.vault.read_json("review-planetarino-play.json") is None  # phones: their own
+
+    # Google still reviews: the card offers to replace, and only that button cancels.
+    google.commits.clear()
+    google.reviewing = True
+    assert "läuft unverändert weiter" in await press("planetarino", "review-play")
+    assert not google.commits
+    card = (await client.get("/admin/apps/card/planetarino?lang=de")).text
+    assert 'value="review-play-replace"' in card
+    assert "Prüfung abbrechen und neu einreichen" in card
+    assert "ist eingereicht" in await press("planetarino", "review-play-replace")
+    assert google.commits == [{}]
+    saved = hub.vault.read_json("review-planetarino-play.json")
+    assert saved is not None
+    assert saved["steps"][0]["state"] == "ok"

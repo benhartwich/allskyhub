@@ -36,6 +36,7 @@ from allskyhub_server.admin.stores import (
     OTHER_APPS,
     PACKAGE,
     PRODUCTION,
+    STILL_REVIEWED,
     TV_PRODUCTION,
     AndroidJob,
     OtherApp,
@@ -53,7 +54,7 @@ ACTIONS = (
     "setup", "build-android", "build-ios", "play-listing", "appstore",
     "review-play", "review-appstore", "apk", "build-test-apk", "build-screenshots",
     "take-screenshots", "testflight", "play-listing-confirm", "check-tvos", "build-tvos",
-    "appstore-tvos", "review-tvos", "review-play-tv",
+    "appstore-tvos", "review-tvos", "review-play-tv", "review-play-replace",
 )  # fmt: skip
 # What the stores say, kept this long before the page asks again.
 LIVE_MAX_AGE = dt.timedelta(minutes=10)
@@ -664,6 +665,15 @@ def android_steps(
     if review and str(review.get("at", "")) > at:
         steps: list[dict[str, Any]] = review.get("steps") or []
         state, sent_at = _state(steps), str(review.get("at", ""))
+        if state == "fail" and _text(steps).startswith(STILL_REVIEWED):
+            return way(made, tested, Step("Eingereicht", "fail", tr(
+                       "Google prüft noch eine frühere Einreichung. Warten und danach einreichen, "
+                       f"oder jetzt abbrechen: dann prüft Google gleich Build {number} ({built}).",
+                       "Google is still reviewing an earlier submission. Wait and submit then, or "
+                       f"cancel it now: Google then reviews build {number} ({built}) instead."),
+                       sent_at, action="review-play-replace",
+                       label=tr("Prüfung abbrechen und neu einreichen",
+                                "Cancel review and submit again")), google)  # fmt: skip
         if state == "fail":
             return way(made, tested, Step("Eingereicht", "fail", _submit_failed() +
                        f"{_text(steps)}", sent_at, action="review-play",

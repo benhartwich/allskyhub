@@ -42,6 +42,7 @@ TITLES = {
     "appstore-tvos": "App Store für Apple TV übertragen",
     "review-tvos": "Apple TV zur Prüfung einreichen",
     "review-play-tv": "Android TV zur Prüfung einreichen",
+    "review-play-replace": "Laufende Google-Prüfung abbrechen und neu einreichen",
 }
 TITLES_EN = {
     "setup": "Set up",
@@ -62,6 +63,7 @@ TITLES_EN = {
     "appstore-tvos": "Send to App Store for Apple TV",
     "review-tvos": "Submit Apple TV for review",
     "review-play-tv": "Submit Android TV for review",
+    "review-play-replace": "Cancel Google's running review and submit again",
 }
 
 
@@ -326,9 +328,11 @@ async def apps_action(
                 "Der Server baut die Test-APK (gut 10 Minuten).",
                 "The server builds the test APK (a good 10 minutes)."))  # fmt: skip
         else:
-            store = action.removeprefix("review-")
+            replace = action == "review-play-replace"
+            store = "play" if replace else action.removeprefix("review-")
             if store == "play":
-                report = await stores.submit_play(other.package if other else admin_stores.PACKAGE)
+                package = other.package if other else admin_stores.PACKAGE
+                report = await stores.submit_play(package, replace=replace)
             else:
                 report = await appstore.submit_report(stores, other)
             withdrawn = any(x.title == appstore.WITHDRAWN for x in report.steps)
@@ -340,7 +344,8 @@ async def apps_action(
                     "drücken.")  # fmt: skip
             apps.save_review(stores, other.key if other else "allskyhub", store, by, report)
             log.info(
-                "review %s %s submitted by %s: %s", store, name, by,
+                "review %s %s submitted by %s%s: %s", store, name, by,
+                " in place of the running one" if replace else "",
                 [(x.title, x.state, x.text) for x in report.steps],
             )  # fmt: skip
             return await apps_page(

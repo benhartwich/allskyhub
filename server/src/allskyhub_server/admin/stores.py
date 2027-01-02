@@ -1158,6 +1158,9 @@ IN_REVIEW = (
     "Google prüft gerade noch eine Einreichung dieser App; sie läuft unverändert weiter. Sobald "
     "sie fertig ist, noch einmal drücken."
 )
+# The apps page knows a refused submission by this start of IN_REVIEW, and offers to put the
+# new version in place of the one under review (``submit_play(replace=True)``).
+STILL_REVIEWED = "Google prüft gerade noch eine Einreichung"
 # The same for a new App Bundle; the apps page knows the build log by this text.
 UPLOAD_WAITS = (
     "Google prüft gerade noch eine Einreichung dieser App; sie läuft unverändert weiter. Der "
@@ -2413,9 +2416,13 @@ class Stores:
             "signiert; zum Herunterladen unter /download/" + f"{key}.apk.",
         )  # fmt: skip
 
-    async def submit_play(self, package: str = PACKAGE, tv: bool = False) -> Report:
+    async def submit_play(
+        self, package: str = PACKAGE, tv: bool = False, replace: bool = False
+    ) -> Report:
         """The newest App Bundle of the internal test into production, which sends it to
-        Google's review; with ``tv`` into the production of Android TV, nothing else."""
+        Google's review; with ``tv`` into the production of Android TV, nothing else. A TV
+        app's running review goes on, unless ``replace``: then Google cancels it and reviews
+        everything anew with this version (Benjamin, 2027-01-02)."""
         report = Report()
         title = "Google Play: Android TV" if tv else "Google Play: Produktion"
         if not self.vault.has("play"):
@@ -2428,7 +2435,7 @@ class Stores:
         try:
             async with self.play_edits:
                 state, text = await self._submit_play(
-                    client, package, TV_PRODUCTION if tv else PRODUCTION
+                    client, package, TV_PRODUCTION if tv else PRODUCTION, replace
                 )
             report.add(title, state, text)
         except StoreError as exc:
@@ -2440,13 +2447,13 @@ class Stores:
         return report
 
     async def _submit_play(
-        self, client: httpx.AsyncClient, package: str, track: str
+        self, client: httpx.AsyncClient, package: str, track: str, replace: bool
     ) -> tuple[str, str]:
         where = "Produktion für Android TV" if track == TV_PRODUCTION else "Produktion"
         # An app never published takes draft releases only; Google says so when the
         # track is set or only at the commit, which spoils the edit: then once more.
         for status in ("completed", "draft"):
-            code, refused, by_hand = await self._production(client, package, status, track)
+            code, refused, by_hand = await self._production(client, package, status, track, replace)
             if not refused:
                 break
         else:
@@ -2464,7 +2471,7 @@ class Stores:
         return "ok", f"Version {code} ist{on} eingereicht und geht nach Googles Prüfung live."
 
     async def _production(
-        self, client: httpx.AsyncClient, package: str, status: str, track: str
+        self, client: httpx.AsyncClient, package: str, status: str, track: str, replace: bool
     ) -> tuple[str, bool, bool]:
         """One edit: the internal test's newest version code to ``track`` with
         ``status``. Returns the code, whether Google wants a draft instead and whether
@@ -2512,7 +2519,8 @@ class Stores:
             return code, True, False
         if r.status_code != 200:
             raise StoreError(f"Produktion nicht gesetzt ({_message(r)}).")
-        r, by_hand = await _commit(client, f"{app}/edits/{edit}", auth, other is not None)
+        keep = other is not None and not replace
+        r, by_hand = await _commit(client, f"{app}/edits/{edit}", auth, keep)
         if r.status_code == 400 and status != "draft" and "draft" in r.text.lower():
             return code, True, False
         if r.status_code != 200:

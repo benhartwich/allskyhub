@@ -47,6 +47,8 @@ from allskyhub_server.devices import (
     sky_overlay,
     sqm_trend,
     stack_sights,
+    starless,
+    station_solve,
     stats,
     target,
     tonight,
@@ -79,6 +81,7 @@ ProductName = Annotated[str, Path(pattern=archive.PRODUCT_NAME)]
 EventId = Annotated[str, Path(pattern=EVENT_ID_PATTERN)]
 # The sky layers' names follow the page's language (the ash_lang cookie, web/lang.py),
 # which the URL does not carry: a stored copy only for the same cookies.
+STARLESS_HEADERS = {"Cache-Control": "private, max-age=3600"}
 SKY_HEADERS = {"Cache-Control": "private, max-age=300", "Vary": "Cookie"}
 PRODUCT_TITLES = {
     "keogram": "Keogramm",
@@ -464,6 +467,44 @@ async def sky_history_time(
         db, device, at, satellites, night_events, english=lang.is_en(request)
     )
     return JSONResponse(drawn or {}, headers=SKY_HEADERS)
+
+
+@router.get("/cameras/{device_id}/frames/{night_id}/{name}/ohne-sterne.jpg")
+async def frame_without_stars(
+    request: Request,
+    db: DbSession,
+    session: CurrentSession,
+    device_id: str,
+    night_id: NightId,
+    name: Annotated[str, Path(pattern=archive.FRAME_NAME)],
+) -> Response:
+    """SPEC §6.11: a stored night frame without its stars, worked out now and not kept."""
+    device = await _own(db, session, device_id)
+    frame = await db.scalar(
+        select(Frame).where(
+            Frame.device_id == device.id, Frame.night_id == night_id, Frame.name == name
+        )
+    )
+    store: ImageStore = request.app.state.images
+    path = store.frame_path(device.id, night_id, name, FrameVariant.FULL)
+    if frame is None or frame.mode != "night" or not path.is_file():
+        raise HTTPException(404)
+    found = await sky_history.orientation_at(db, device, frame.captured_at)
+    moon = starless.moon_at(
+        frame.captured_at,
+        sky_history_place(device),
+        station_solve.from_orientation(found) if found else None,
+    )
+    # Seconds of work: the connection to the database goes back first.
+    await db.close()
+    worker: starless.Starless = request.app.state.starless
+    try:
+        body = await worker.jpeg(path, moon)
+    except starless.Busy:
+        return JSONResponse({"status": "busy"}, status_code=503, headers={"Retry-After": "10"})
+    except ValueError:
+        raise HTTPException(404) from None
+    return Response(body, media_type="image/jpeg", headers=STARLESS_HEADERS)
 
 
 @router.get("/cameras/{device_id}/frames/{night_id}/{name}/{variant}.jpg")

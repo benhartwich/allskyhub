@@ -380,6 +380,17 @@ html.lb-open { overflow: hidden; }
 .lb-status { position: absolute; margin: 0; color: var(--text-2); }
 .lb-fetching .lb-status { bottom: 12px; padding: 4px 10px; border-radius: 6px;
   background: rgb(0 0 0 / .65); color: #fff; font-size: .9rem; }
+.lb-note .lb-status { bottom: 70px; padding: 4px 10px; border-radius: 6px; margin: 0 16px;
+  background: rgb(0 0 0 / .65); color: #fff; font-size: .9rem; }
+/* "Ohne Sterne" over the picture's lower edge, above the bar (44 + 20 px). Not inside the
+   stage, which takes every pointer for panning and a click beside the picture as "close". */
+.lightbox .lb-stars { position: absolute; left: 50%; translate: -50% 0; bottom: calc(78px + env(safe-area-inset-bottom));
+  display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 0 18px 0 14px; border-radius: 22px;
+  background: rgb(10 14 30 / .72); font: inherit; font-size: .95rem; white-space: nowrap; }
+.lightbox .lb-stars[hidden] { display: none; }
+.lightbox .lb-stars:hover { background: rgb(40 48 80 / .8); }
+.lightbox .lb-stars[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #0b1020; font-weight: 600; }
+.lightbox .lb-stars[aria-disabled="true"] { opacity: .8; cursor: progress; }
 .lb-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   background: linear-gradient(transparent, rgb(0 0 0 / .7)); }
 .lb-caption { flex: 1; margin: 0; min-width: 0; display: flex; gap: 10px; align-items: baseline;
@@ -404,6 +415,7 @@ html.lb-open { overflow: hidden; }
 a[data-lightbox] { cursor: zoom-in; }
 [data-theme="red"] .lightbox button, [data-theme="red"] .lb-original { background: rgb(60 0 0 / .5);
   border-color: rgb(255 40 40 / .3); color: var(--text); }
+[data-theme="red"] .lightbox .lb-stars[aria-pressed="true"] { background: rgb(150 0 0 / .8); color: var(--text); }
 
 /* Admin page: deploy */
 .commit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }

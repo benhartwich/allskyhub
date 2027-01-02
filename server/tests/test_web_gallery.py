@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import io
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from PIL import Image as PILImage
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from allskyhub_protocol import CommandName, FrameVariant, UploadProductArgs
+from allskyhub_server.devices import starless
 from allskyhub_server.devices.images import ImageStore
 from allskyhub_server.models import Frame, Product
 from allskyhub_server.web.templating import night_title
@@ -114,3 +117,55 @@ async def test_gallery_night_and_products(
         f"{base}/products/{NIGHT}/keogram.jpg",
     ):
         assert (await new_client.get(path)).status_code == 404
+
+
+async def test_a_night_photo_without_stars(
+    app: FastAPI, client: httpx.AsyncClient, live_app: str, new_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """SPEC §6.11: of night frames whose full picture the hub has, for who sees the camera;
+    nothing is stored."""
+    dev = FakeDevice()
+    await paired_token(client, dev)
+    await _seed(app, dev.device_id)
+    store: ImageStore = app.state.images
+    buf = io.BytesIO()
+    PILImage.new("RGB", (400, 300), (20, 20, 30)).save(buf, format="JPEG")
+    full = store.frame_path(dev.device_id, NIGHT, "a.jpg", FrameVariant.FULL)
+    full.write_bytes(buf.getvalue())
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    async with maker() as db:
+        for name, mode in (("day.jpg", "day"), ("far.jpg", "night")):
+            db.add(
+                Frame(device_id=dev.device_id, night_id=NIGHT, name=name,
+                      captured_at=dt.datetime(2026, 10, 6, 15, 0, tzinfo=dt.UTC), mode=mode,
+                      exposure_us=1000, gain=0, mean=0.4, sun_elevation=5,
+                      has_full=mode == "day", has_thumb=True)
+            )  # fmt: skip
+        await db.commit()
+    store.save_frame(dev.device_id, NIGHT, "day.jpg", FrameVariant.FULL, buf.getvalue())
+    base = f"/cameras/{dev.device_id}/frames/{NIGHT}"
+    page = (await client.get(f"/cameras/{dev.device_id}/nights/{NIGHT}")).text
+    assert f'data-starless="{base}/a.jpg/ohne-sterne.jpg"' in page
+    assert f'data-starless="{base}/far.jpg/ohne-sterne.jpg"' in page  # once it was fetched
+    assert f'data-starless="{base}/day.jpg' not in page
+
+    before = sorted(p for p in store.root.rglob("*") if p.is_file())
+    found = await client.get(f"{base}/a.jpg/ohne-sterne.jpg")
+    assert found.status_code == 200
+    assert found.headers["content-type"] == "image/jpeg"
+    assert found.headers["cache-control"].startswith("private")
+    with PILImage.open(io.BytesIO(found.content)) as im:
+        assert im.size == (400, 300)
+    assert sorted(p for p in store.root.rglob("*") if p.is_file()) == before
+    for other in ("day.jpg", "far.jpg", "none.jpg"):
+        assert (await client.get(f"{base}/{other}/ohne-sterne.jpg")).status_code == 404
+
+    async def busy(*_: object) -> bytes:
+        raise starless.Busy
+
+    monkeypatch.setattr(app.state.starless, "jpeg", busy)
+    assert (await client.get(f"{base}/a.jpg/ohne-sterne.jpg")).status_code == 503
+    # Somebody else's camera does not exist for them.
+    await make_account(new_client, "fremd@example.org")
+    assert (await new_client.get(f"{base}/a.jpg/ohne-sterne.jpg")).status_code == 404
